@@ -1,0 +1,11 @@
+[3:v]delogo=x=568:y=1200:w=148:h=79,scale=1080:1920:flags=lanczos[bg];
+[0:v]format=rgba,fade=t=in:st=3.7:d=0.45:alpha=1,fade=t=out:st=9.7:d=0.45:alpha=1[c1];
+[1:v]format=rgba,fade=t=in:st=12.45:d=0.35:alpha=1,fade=t=out:st=14.5:d=0.35:alpha=1[c2];
+[2:v]format=rgba,fade=t=in:st=14.72:d=0.4:alpha=1[c3];
+[bg][c1]overlay=0:0[o1];
+[o1][c2]overlay=0:0[o2];
+[o2][c3]overlay=0:0,fade=t=out:st=17.7:d=0.47,format=yuv420p[v];
+[3:a]asplit=2[aa][ab];
+[aa]atrim=0:9.088,asetpts=PTS-STARTPTS[a0];
+[ab]atrim=9.088,asetpts=PTS-STARTPTS,volume=6dB[a1];
+[a0][a1]concat=n=2:v=0:a=1,volume=0.9,alimiter=limit=0.9[aout]
