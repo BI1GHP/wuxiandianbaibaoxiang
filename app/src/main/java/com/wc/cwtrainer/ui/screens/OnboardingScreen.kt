@@ -103,7 +103,7 @@ fun OnboardingScreen(app: AppState, onFinish: (AppScreen) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "CW练考通",
+                            text = "蛤蟆HAM宝典",
                             color = TextMain,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Black,

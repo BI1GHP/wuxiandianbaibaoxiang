@@ -26,12 +26,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppScreen
 import com.wc.cwtrainer.AppState
+import com.wc.cwtrainer.core.AccountStore
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Cyan
 import com.wc.cwtrainer.ui.Green
@@ -47,6 +50,8 @@ import com.wc.cwtrainer.ui.TextMain
 @Composable
 fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
     val s = app.prefs.data
+    val ctx = LocalContext.current
+    val loggedIn = AccountStore.load(ctx).accessToken.isNotBlank()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -85,7 +90,7 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "CW练考通",
+                        text = "蛤蟆HAM宝典",
                         color = TextMain,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Black,
@@ -99,6 +104,10 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
+                Pill(if (loggedIn) "我的" else "登录", false) {
+                    onOpen(if (loggedIn) AppScreen.PROFILE else AppScreen.ACCOUNT)
+                }
+                Spacer(Modifier.width(8.dp))
                 Pill("设置", false) { onOpen(AppScreen.SETTINGS) }
             }
         }
@@ -223,6 +232,7 @@ private fun subjectTitle(screen: AppScreen): String = when (screen) {
     AppScreen.CALLSIGN -> "呼号牌"
     AppScreen.SYNC -> "进度同步"
     AppScreen.ACCOUNT -> "账号云同步"
+    AppScreen.PROFILE -> "个人中心"
     AppScreen.MEMBER -> "会员与支付"
     AppScreen.HOME -> "首页"
 }

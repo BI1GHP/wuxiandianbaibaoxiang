@@ -34,8 +34,8 @@ import java.net.URL
  * 发版约定：
  * - GitHub / Gitee 均发 Release + 上传 .apk asset
  * - tag_name 格式统一 "V主.次"（如 V2.06, V2.07）
- * - Gitee APK 附件名统一 "CW练考通_{tag}.apk"（网页探测拿不到资产列表，
- *   只能按约定拼下载地址，附件名不一致会 404）。
+ * - Gitee APK 附件名随版本命名（当前为 "蛤蟆HAM宝典_{tag}.apk"）；
+ *   网页探测拿不到资产列表时按当前名和历史名依次探测，避免改名后 404。
  */
 object UpdateManager {
 
@@ -178,7 +178,7 @@ object UpdateManager {
     /**
      * Gitee 最新 Release。
      * 优先用匿名 Releases API 取实际 APK 资产直链：附件名由每次发版决定，
-     * 硬编码文件名一旦改名就会 404（历史问题：CW练考通_* 已改为 CW百宝箱_*）。
+     * 硬编码文件名一旦改名就会 404，附件名随发版变化。
      * API 不可用时退回网页 /releases/latest 解析 tag，再按当前/旧两套命名探测。
      */
     private fun fetchGitee(): Parsed? {
@@ -215,15 +215,10 @@ object UpdateManager {
         val tag = Regex("/releases/tag/([^/?#]+)").find(finalUrl)
             ?.groupValues?.get(1) ?: return null
 
-        var apkUrl = "https://gitee.com/$OWNER/$REPO/releases/download/$tag/" +
-            Uri.encode("CW百宝箱_$tag.apk")
-        var size = headSize(apkUrl)
-        if (size <= 0L) {
-            // 兼容 V3.1.1 及以前的附件命名
-            apkUrl = "https://gitee.com/$OWNER/$REPO/releases/download/$tag/" +
-                Uri.encode("CW练考通_$tag.apk")
-            size = headSize(apkUrl)
-        }
+        // 按当前附件命名拼直链（仅 API 不可用时兜底）
+        val apkUrl = "https://gitee.com/$OWNER/$REPO/releases/download/$tag/" +
+            Uri.encode("蛤蟆HAM宝典_$tag.apk")
+        val size = headSize(apkUrl)
         return Parsed(
             tag = tag,
             htmlUrl = finalUrl,

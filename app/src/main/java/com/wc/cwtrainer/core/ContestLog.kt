@@ -73,7 +73,7 @@ class ContestLogStore(context: Context) {
     /** 生成 ADIF 3.1.4 文本；字段长度按 UTF-8 字节数计算 */
     fun toAdif(operatorCall: String, sinceMs: Long = 0L): String {
         val sb = StringBuilder()
-        sb.append("ADIF export from CW练考通\n")
+        sb.append("ADIF export from 蛤蟆HAM宝典\n")
         sb.append(field("ADIF_VER", "3.1.4")).append('\n')
         sb.append(field("PROGRAMID", "CW TRAINER")).append('\n')
         sb.append("<EOH>\n\n")

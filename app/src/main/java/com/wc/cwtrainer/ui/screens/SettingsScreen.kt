@@ -76,8 +76,7 @@ fun SettingsScreen(
     onPreviewTheme: () -> Unit,
     onOpenSkins: () -> Unit,
     onOpenSync: () -> Unit,
-    onOpenAccount: () -> Unit,
-    onOpenMember: () -> Unit
+    onOpenAccount: () -> Unit
 ) {
     val s = app.prefs.data
     var showLicense by remember { mutableStateOf(false) }
@@ -538,31 +537,9 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
 
             SectionCard {
-                SectionTitle("会员与支付")
-                Text(
-                    text = "会员功能默认暂未开放，由管理后台统一开启或关闭；当前全部训练功能免费使用。",
-                    color = TextDim,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Pill("会员中心", false) { onOpenMember() }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (app.member.enabled) "已开放" else "暂未开放",
-                        color = if (app.member.enabled) Green else TextDim,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            SectionCard {
                 SectionTitle("关于")
                 Text(
-                    text = "CW练考通  ${BuildConfig.VERSION_NAME}",
+                    text = "蛤蟆HAM宝典  ${BuildConfig.VERSION_NAME}",
                     color = TextMain,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -585,7 +562,7 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Text(
-                    text = "版权 © BI1GHP <2026> · <CW练考通>",
+                    text = "版权 © BI1GHP <2026> · <蛤蟆HAM宝典>",
                     color = TextDim,
                     fontSize = 11.sp,
                     modifier = Modifier

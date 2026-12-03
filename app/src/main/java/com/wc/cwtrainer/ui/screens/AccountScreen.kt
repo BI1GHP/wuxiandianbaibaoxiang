@@ -81,7 +81,7 @@ private fun formatAccountTime(ms: Long): String =
  * 与「进度同步」的同步码模式并存，离线训练不受影响。
  */
 @Composable
-fun AccountScreen(app: AppState, onBack: () -> Unit) {
+fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}) {
     val context = LocalContext.current
     val sp = remember { context.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE) }
     // 服务器地址默认沿用进度同步里填过的同一台服务
@@ -197,6 +197,7 @@ fun AccountScreen(app: AppState, onBack: () -> Unit) {
                             else -> "已登录，云端还没有进度"
                         }
                     }
+                    onLoggedIn()
                 }
                 .onFailure {
                     status = "${if (register) "注册" else "登录"}失败：${it.message}"

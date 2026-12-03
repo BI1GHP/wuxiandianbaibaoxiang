@@ -16,7 +16,7 @@ object Backup {
 
     fun export(context: Context): String {
         val root = JSONObject()
-        root.put("app", "CW练考通")
+        root.put("app", "蛤蟆HAM宝典")
         root.put("version", BuildConfig.VERSION_NAME)
         root.put("exportedAt", System.currentTimeMillis())
         val all = JSONObject()
@@ -38,7 +38,7 @@ object Backup {
         val root = runCatching { JSONObject(json) }
             .getOrElse { throw IllegalArgumentException("文件内容不是有效的 JSON") }
         val prefs = root.optJSONObject("prefs")
-            ?: throw IllegalArgumentException("不是 CW练考通 的备份文件")
+            ?: throw IllegalArgumentException("不是 蛤蟆HAM宝典 的备份文件")
 
         var count = 0
         PREFS.forEach { name ->

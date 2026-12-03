@@ -377,7 +377,7 @@ private fun QslCard(data: QslData) {
                 )
             }
             Text(
-                text = "CW练考通 · 业余无线电训练与考证",
+                text = "蛤蟆HAM宝典 · 业余无线电训练与考证",
                 color = QslDim.copy(alpha = 0.85f),
                 fontSize = 7.sp,
                 fontFamily = FontFamily.Monospace,

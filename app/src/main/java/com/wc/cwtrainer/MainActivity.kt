@@ -70,6 +70,7 @@ import com.wc.cwtrainer.ui.screens.ExamScreen
 import com.wc.cwtrainer.ui.screens.HomeScreen
 import com.wc.cwtrainer.ui.screens.LearnScreen
 import com.wc.cwtrainer.ui.screens.MemberScreen
+import com.wc.cwtrainer.ui.screens.ProfileScreen
 import com.wc.cwtrainer.ui.screens.OnboardingScreen
 import com.wc.cwtrainer.ui.screens.SettingsScreen
 import com.wc.cwtrainer.ui.screens.SkinStoreScreen
@@ -124,7 +125,7 @@ class MainActivity : ComponentActivity() {
                         screen != AppScreen.THEME_PREVIEW && screen != AppScreen.SKIN_STORE &&
                         screen != AppScreen.CALLSIGN && screen != AppScreen.SYNC &&
                         screen != AppScreen.COACH && screen != AppScreen.ACCOUNT &&
-                        screen != AppScreen.MEMBER
+                        screen != AppScreen.PROFILE && screen != AppScreen.MEMBER
                     ) {
                         app.prefs.recordScreen(screen.name)
                     }
@@ -297,8 +298,7 @@ class MainActivity : ComponentActivity() {
                                     onPreviewTheme = { screen = AppScreen.THEME_PREVIEW },
                                     onOpenSkins = { screen = AppScreen.SKIN_STORE },
                                     onOpenSync = { screen = AppScreen.SYNC },
-                                    onOpenAccount = { screen = AppScreen.ACCOUNT },
-                                    onOpenMember = { screen = AppScreen.MEMBER }
+                                    onOpenAccount = { screen = AppScreen.ACCOUNT }
                                 )
                                 AppScreen.THEME_PREVIEW -> ThemePreviewScreen(app) {
                                     screen = AppScreen.SETTINGS
@@ -312,12 +312,20 @@ class MainActivity : ComponentActivity() {
                                 AppScreen.SYNC -> SyncScreen(app) {
                                     screen = AppScreen.SETTINGS
                                 }
-                                AppScreen.ACCOUNT -> AccountScreen(app) {
-                                    screen = AppScreen.SETTINGS
-                                }
-                                AppScreen.MEMBER -> MemberScreen(
+                                AppScreen.ACCOUNT -> AccountScreen(
                                     app = app,
                                     onBack = { screen = AppScreen.SETTINGS },
+                                    onLoggedIn = { screen = AppScreen.PROFILE }
+                                )
+                                AppScreen.PROFILE -> ProfileScreen(
+                                    app = app,
+                                    onBack = { screen = AppScreen.HOME },
+                                    onOpenMember = { screen = AppScreen.MEMBER },
+                                    onLoggedOut = { screen = AppScreen.HOME }
+                                )
+                                AppScreen.MEMBER -> MemberScreen(
+                                    app = app,
+                                    onBack = { screen = AppScreen.PROFILE },
                                     onOpenAccount = { screen = AppScreen.ACCOUNT }
                                 )
                             }
@@ -380,7 +388,7 @@ class AppState(context: Context) {
 
 enum class AppScreen {
     HOME, COPY, LEARN, CONTEST, ACCENT, COACH, TRANSLATOR, HANDBOOK, EXAM, SETTINGS, THEME_PREVIEW, SKIN_STORE,
-    CALLSIGN, SYNC, ACCOUNT, MEMBER
+    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER
 }
 
 /** 从小组件 Intent 解析目标页，非法值回落首页 */
