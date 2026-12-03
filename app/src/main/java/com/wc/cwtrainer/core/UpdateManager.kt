@@ -39,6 +39,13 @@ import java.net.URL
  */
 object UpdateManager {
 
+    /** 由 MainActivity 注入，用于读取用户配置的同步服务器（自有更新接口） */
+    private var appContext: Context? = null
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+    }
+
     private const val TAG = "UpdateManager"
     private const val OWNER = "BI1GHP"
     private const val REPO = "wuxiandianbaibaoxiang"
@@ -76,6 +83,23 @@ object UpdateManager {
         // 查询顺序：Gitee 网页端 → GitHub
         // 国内 Gitee 稳定 (<0.3s)，GitHub 常超时 2.5s 白等；
         // 两个源结果统一收集后取 versionCode 最大者，不会因顺序丢新
+
+        // —— 0. 自有更新接口（统一下载链接，后台可切换最新版/强制更新）——
+        try {
+            fetchOwnServer()?.let { parsed ->
+                val code = parseVersionCode(parsed.tag)
+                if (code > 0 && parsed.apkUrl != null) {
+                    candidates += ReleaseInfo(
+                        versionName = parsed.tag, versionCode = code,
+                        htmlUrl = parsed.htmlUrl, apkUrl = parsed.apkUrl,
+                        apkSizeBytes = parsed.apkSize, body = parsed.body, source = "官网"
+                    )
+                    Log.d(TAG, "own server hit: ${parsed.tag}, code=$code")
+                }
+            }
+        } catch (e: Exception) {
+            errors.add("官网: ${e.message}")
+        }
 
         // —— 1. Gitee 网页端（首选；匿名 API 已 403，跟随 302 拿 tag）——
         try {
@@ -121,6 +145,28 @@ object UpdateManager {
         Log.d(TAG, "best source=${best.source} tag=${best.versionName} " +
             "code=${best.versionCode} cur=$currentCode")
         UpdateResult(best.versionCode > currentCode, info = best)
+    }
+
+    // ================== 自有更新接口 ==================
+
+    /** 后台 /api/app/latest 返回：{ok,versionCode,versionName,apkUrl,size,notes,force} */
+    private fun fetchOwnServer(): Parsed? {
+        val base = appContext?.getSharedPreferences("wc_account", Context.MODE_PRIVATE)
+            ?.getString("server", null)?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_SYNC_SERVER
+        val json = httpGet(base.trimEnd('/') + "/api/app/latest", accept = "application/json", timeout = 3000)
+        val root = JSONObject(json)
+        if (!root.optBoolean("ok", true)) return null
+        val versionName = root.optString("versionName", "")
+        val apkUrl = root.optString("apkUrl", "")
+        if (versionName.isBlank() || apkUrl.isBlank()) return null
+        return Parsed(
+            tag = versionName,
+            htmlUrl = root.optString("htmlUrl", apkUrl),
+            body = root.optString("notes", ""),
+            apkUrl = apkUrl,
+            apkSize = root.optLong("size", 0L)
+        )
     }
 
     // ================== 两个 source 的 fetch 函数 ==================
@@ -351,6 +397,7 @@ object UpdateManager {
                     }
                 }
                 _flow.value = _flow.value.copy(status = "installing", message = "📦 正在安装…", progress = 1f)
+                Telemetry.updateDownloaded(context, _flow.value.newVersion ?: "")
                 if (canInstallUnknownApp(context)) {
                     installApk(context, file)
                     // 回到可点击态，避免安装器返回后按钮一直停在 installing

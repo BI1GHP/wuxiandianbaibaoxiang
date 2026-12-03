@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -54,6 +55,7 @@ import com.wc.cwtrainer.core.Speaker
 import com.wc.cwtrainer.core.ExamManager
 import com.wc.cwtrainer.core.MemberStore
 import com.wc.cwtrainer.core.StatsStore
+import com.wc.cwtrainer.core.Telemetry
 import com.wc.cwtrainer.core.UpdateManager
 import com.wc.cwtrainer.widget.CwWidgetProvider
 import com.wc.cwtrainer.ui.SplashScreen
@@ -83,14 +85,26 @@ import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
+    private var sessionStartAt = 0L
+
     override fun onResume() {
         super.onResume()
         // 回到前台时刷新小组件上的码速与最高正确率
         CwWidgetProvider.refresh(this)
+        if (sessionStartAt == 0L) sessionStartAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val start = sessionStartAt
+        sessionStartAt = 0L
+        if (start > 0L) Telemetry.sessionEnd(this, SystemClock.elapsedRealtime() - start)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UpdateManager.init(this)
+        Telemetry.onAppStart(this)
         // Android 13+ 通知权限：拒绝时仍可前台播放，只是通知栏不显示控制
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -106,6 +120,22 @@ class MainActivity : ComponentActivity() {
             WcTheme(app.prefs.data.theme, app.prefs.data.fontScale) {
                 // 小组件可带 screen 参数直达最近科目，冷启动时读取一次
                 var screen by remember { mutableStateOf(screenFromIntent(intent)) }
+
+                // 功能使用埋点：进入训练科目时上报一次（不含任何训练内容）
+                LaunchedEffect(screen) {
+                    val feature = when (screen) {
+                        AppScreen.COPY -> "copy"
+                        AppScreen.LEARN -> "learn"
+                        AppScreen.CONTEST -> "contest"
+                        AppScreen.ACCENT -> "accent"
+                        AppScreen.COACH -> "coach"
+                        AppScreen.TRANSLATOR -> "translator"
+                        AppScreen.HANDBOOK -> "handbook"
+                        AppScreen.EXAM -> "exam"
+                        else -> null
+                    }
+                    if (feature != null) Telemetry.featureOpen(this@MainActivity, feature)
+                }
 
                 // 冷启动先展示 5 秒品牌启动图，之后淡出（旋转等重建不再重复展示）
                 var showSplash by rememberSaveable { mutableStateOf(true) }
