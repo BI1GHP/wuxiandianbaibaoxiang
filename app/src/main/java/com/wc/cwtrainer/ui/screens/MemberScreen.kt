@@ -143,8 +143,11 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = "会员功能默认暂不开放，由管理后台统一开启或关闭；当前全部训练功能免费使用。" +
-                    "开通与支付渠道仍在接入中。",
+                text = when {
+                    !loaded -> "正在读取会员状态…"
+                    member.enabled -> "会员已开放：可使用兑换码开通或续期会员，支付渠道仍在接入中。"
+                    else -> "会员功能暂未开放，由管理后台统一开启或关闭；当前全部训练功能免费使用。"
+                },
                 color = TextDim,
                 fontSize = 10.sp,
                 lineHeight = 15.sp,
@@ -158,7 +161,11 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                     Dot(if (member.enabled) Green else TextDim)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (member.enabled) "已开放" else "暂未开放",
+                        text = when {
+                            !loaded -> "读取中"
+                            member.enabled -> "已开放"
+                            else -> "暂未开放"
+                        },
                         color = if (member.enabled) Green else TextDim,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,

@@ -403,11 +403,12 @@ object UpdateManager {
         val downloadsDir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "updates")
         } else {
-            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "wc-updates")
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "hama-updates")
         }
         if (!downloadsDir.exists()) downloadsDir.mkdirs()
 
-        val apkFile = File(downloadsDir, "cw-update.apk")
+        val versionTag = (_flow.value.newVersion ?: "update").replace("/", "_")
+        val apkFile = File(downloadsDir, "蛤蟆HAM宝典_$versionTag.apk")
         if (apkFile.exists()) apkFile.delete()
 
         // 总长用于进度显示；服务器不给 Content-Length 时为 -1，上层退化为不定态进度

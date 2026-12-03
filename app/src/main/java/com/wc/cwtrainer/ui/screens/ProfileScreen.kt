@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.core.AccountStore
+import com.wc.cwtrainer.core.DEFAULT_SYNC_SERVER
+import com.wc.cwtrainer.core.MemberClient
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.Green
@@ -54,6 +57,15 @@ fun ProfileScreen(
     val email = sp.getString("email", "") ?: ""
     val callsign = app.prefs.data.callsign
     val member = app.member
+
+    // 进入个人中心时拉一次会员开关，后台开通后无需重启 App 即可看到最新状态
+    LaunchedEffect(Unit) {
+        val server = sp.getString("server", null)?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_SYNC_SERVER
+        MemberClient.config(server).onSuccess { cfg ->
+            app.member.save(cfg.enabled, cfg.price, app.member.memberUntil)
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(Bg)) {
         ScreenHeader("个人中心", onBack, subtitle = "PROFILE · MEMBER")
