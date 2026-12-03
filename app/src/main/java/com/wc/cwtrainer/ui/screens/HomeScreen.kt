@@ -21,6 +21,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,8 +35,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.delay
 import com.wc.cwtrainer.AppScreen
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.core.AccountStore
@@ -111,6 +121,9 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
                 Pill("设置", false) { onOpen(AppScreen.SETTINGS) }
             }
         }
+
+        Spacer(Modifier.height(14.dp))
+        UtcBjClockCard()
 
         val last = app.prefs.lastScreen?.let { name ->
             runCatching { AppScreen.valueOf(name) }.getOrNull()
@@ -617,5 +630,65 @@ private fun MenuCard(
             )
         }
         Text(text = "›", color = accent, fontSize = 22.sp)
+    }
+}
+
+/** 首页醒目时钟：UTC 与北京时间每秒刷新 */
+@Composable
+private fun UtcBjClockCard() {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val instant = Instant.ofEpochMilli(now)
+    val utc = instant.atZone(ZoneOffset.UTC)
+    val bj = instant.atZone(ZoneId.of("Asia/Shanghai"))
+    fun two(v: Int) = if (v < 10) "0$v" else "$v"
+    val week = "日一二三四五六"[bj.dayOfWeek.value % 7]
+    val dateText = "${bj.year}-${two(bj.monthValue)}-${two(bj.dayOfMonth)} 周$week"
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(listOf(Amber.copy(alpha = 0.16f), Surface1)))
+            .border(1.dp, Amber.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 18.dp, vertical = 14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("UTC 时间", color = TextDim, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text(
+                    text = "${two(utc.hour)}:${two(utc.minute)}:${two(utc.second)}",
+                    color = Amber,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Box(Modifier.width(1.dp).height(40.dp).background(Line))
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("北京时间", color = TextDim, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text(
+                    text = "${two(bj.hour)}:${two(bj.minute)}:${two(bj.second)}",
+                    color = Amber,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = dateText,
+            color = TextDim,
+            fontSize = 11.sp,
+            letterSpacing = 1.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
