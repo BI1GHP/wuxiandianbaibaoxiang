@@ -77,7 +77,17 @@ class AppPrefs(context: Context) {
         lastScreen = sp.getString("lastScreen", null)
     }
 
-    private fun load(): SettingsData = SettingsData(
+    private fun load(): SettingsData {
+        // 一次性迁移：老版本升级后统一切到默认皮肤「蛤蟆电台」，已解锁皮肤保留
+        if (!sp.getBoolean("frogMigrated", false)) {
+            val unlocked = (sp.getStringSet("unlockedSkins", emptySet()) ?: emptySet()) + "FROG"
+            sp.edit()
+                .putBoolean("frogMigrated", true)
+                .putString("theme", ThemeMode.FROG.name)
+                .putStringSet("unlockedSkins", unlocked)
+                .apply()
+        }
+        return SettingsData(
         wpm = sp.getInt("wpm", 20),
         farnsworth = sp.getInt("farnsworth", 0),
         toneHz = sp.getInt("toneHz", 700),
@@ -104,13 +114,14 @@ class AppPrefs(context: Context) {
         fontScale = sp.getFloat("fontScale", 1f).coerceIn(1f, 1.4f),
         uiSound = sp.getBoolean("uiSound", true),
         unlockedSkins = sp.getStringSet("unlockedSkins", setOf("FROG"))
-            ?.toSet() ?: setOf("FIELD", "CREAM"),
+            ?.toSet() ?: setOf("FROG"),
         spentPoints = sp.getInt("spentPoints", 0),
         callsign = sp.getString("callsign", "BI1GHP") ?: "BI1GHP",
         opClass = sp.getString("opClass", "A") ?: "A",
         motto = sp.getString("motto", "73") ?: "73",
         onboarded = sp.getBoolean("onboarded", false)
     )
+    }
 
     fun update(block: (SettingsData) -> SettingsData) {
         val next = block(data)
