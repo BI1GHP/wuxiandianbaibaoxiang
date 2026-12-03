@@ -45,7 +45,7 @@ import com.wc.cwtrainer.ui.paletteOf
 /**
  * 皮肤商店。
  *
- * 当前版本皮肤全部用「训练积分」兑换：积分由背码题数、听抄最佳正确率与赛事成绩
+ * 除默认的「蛤蟆电台」外，其余皮肤均用「训练积分」兑换：积分由背码题数、听抄最佳正确率与赛事成绩
  * 本地换算（`trainingPoints`），不涉及账号与支付；后续接入内购时可在此替换解锁逻辑。
  */
 @Composable
@@ -119,11 +119,11 @@ fun SkinStoreScreen(app: AppState, onBack: () -> Unit) {
                 SkinRow(
                     skin = skin,
                     active = s.theme == skin.mode,
-                    unlocked = skin.mode.name in s.unlockedSkins,
+                    unlocked = skin.cost == 0 || skin.mode.name in s.unlockedSkins,
                     balance = balance,
                     onClick = {
                         val cost = skin.cost
-                        if (skin.mode.name in s.unlockedSkins) {
+                        if (skin.cost == 0 || skin.mode.name in s.unlockedSkins) {
                             app.prefs.update { it.copy(theme = skin.mode) }
                         } else if (balance >= cost) {
                             app.prefs.update {
@@ -140,7 +140,7 @@ fun SkinStoreScreen(app: AppState, onBack: () -> Unit) {
             }
 
             Text(
-                text = "联名皮肤与内购礼包正在筹备；现有皮肤均可用训练积分兑换，不设付费墙。",
+                text = "蛤蟆电台为默认皮肤，免费使用；其余皮肤均可用训练积分兑换，不设付费墙。",
                 color = TextDim,
                 fontSize = 10.sp,
                 lineHeight = 15.sp,

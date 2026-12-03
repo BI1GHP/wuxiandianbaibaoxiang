@@ -36,13 +36,13 @@ data class SettingsData(
     val contestNoise: Float = 0.12f,
     val ssbStandard: Boolean = false,
     // 外观主题
-    val theme: ThemeMode = ThemeMode.FIELD,
+    val theme: ThemeMode = ThemeMode.FROG,
     // 字号倍率：1.0 标准 / 1.15 大 / 1.3 特大
     val fontScale: Float = 1f,
     // 界面音效（继电器咔嗒 / 旋钮嘀声），可关闭
     val uiSound: Boolean = true,
-    // 已解锁皮肤（ThemeMode.name）
-    val unlockedSkins: Set<String> = setOf("FIELD", "CREAM"),
+    // 已解锁皮肤（ThemeMode.name）：默认仅蛤蟆电台，其余皮肤需训练积分兑换
+    val unlockedSkins: Set<String> = setOf("FROG"),
     // 皮肤商店已花费的训练积分（总积分由练习数据实时计算）
     val spentPoints: Int = 0,
     // 呼号牌：呼号、操作证等级（A/B/C/NONE）、个人格言
@@ -99,11 +99,11 @@ class AppPrefs(context: Context) {
         translatorWpm = sp.getInt("translatorWpm", 20),
         contestNoise = sp.getFloat("contestNoise", 0.12f),
         ssbStandard = sp.getBoolean("ssbStandard", false),
-        theme = runCatching { ThemeMode.valueOf(sp.getString("theme", "FIELD")!!) }
-            .getOrDefault(ThemeMode.FIELD),
+        theme = runCatching { ThemeMode.valueOf(sp.getString("theme", "FROG")!!) }
+            .getOrDefault(ThemeMode.FROG),
         fontScale = sp.getFloat("fontScale", 1f).coerceIn(1f, 1.4f),
         uiSound = sp.getBoolean("uiSound", true),
-        unlockedSkins = sp.getStringSet("unlockedSkins", setOf("FIELD", "CREAM"))
+        unlockedSkins = sp.getStringSet("unlockedSkins", setOf("FROG"))
             ?.toSet() ?: setOf("FIELD", "CREAM"),
         spentPoints = sp.getInt("spentPoints", 0),
         callsign = sp.getString("callsign", "BI1GHP") ?: "BI1GHP",

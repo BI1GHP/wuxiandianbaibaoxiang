@@ -48,11 +48,8 @@ import com.wc.cwtrainer.core.KeyMode
 import com.wc.cwtrainer.core.ThemeMode
 import com.wc.cwtrainer.core.UpdateManager
 import com.wc.cwtrainer.ui.Amber
-import com.wc.cwtrainer.ui.CreamPalette
-import com.wc.cwtrainer.ui.CyberPalette
-import com.wc.cwtrainer.ui.FieldPalette
+import com.wc.cwtrainer.ui.FrogPalette
 import com.wc.cwtrainer.ui.Green
-import com.wc.cwtrainer.ui.LedPalette
 import com.wc.cwtrainer.ui.WcColors
 import com.wc.cwtrainer.ui.LabeledSlider
 import com.wc.cwtrainer.ui.Line
@@ -186,45 +183,19 @@ fun SettingsScreen(
             SectionCard {
                 SectionTitle("外观主题")
                 Text(
-                    text = "四套主题共用同一套操作逻辑，点选立即应用到整个 App；军绿/黄沙/深海与两款新风格可在皮肤商店解锁。",
+                    text = "蛤蟆电台为默认皮肤，免费使用；其他皮肤需在皮肤商店用训练积分兑换。",
                     color = TextDim,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ThemePreviewCard(
-                        title = "野战电台",
-                        subtitle = "金属面板 · 琥珀 LED",
-                        palette = FieldPalette,
-                        selected = s.theme == ThemeMode.FIELD,
-                        modifier = Modifier.weight(1f)
-                    ) { app.prefs.update { it.copy(theme = ThemeMode.FIELD) } }
-                    ThemePreviewCard(
-                        title = "奶油手帐",
-                        subtitle = "纸感圆角 · 珊瑚点缀",
-                        palette = CreamPalette,
-                        selected = s.theme == ThemeMode.CREAM,
-                        modifier = Modifier.weight(1f)
-                    ) { app.prefs.update { it.copy(theme = ThemeMode.CREAM) } }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ThemePreviewCard(
-                        title = "LED 灯珠",
-                        subtitle = "点阵荧光 · 夜训高对比",
-                        palette = LedPalette,
-                        selected = s.theme == ThemeMode.LED,
-                        modifier = Modifier.weight(1f)
-                    ) { app.prefs.update { it.copy(theme = ThemeMode.LED) } }
-                    ThemePreviewCard(
-                        title = "赛博霓虹",
-                        subtitle = "洋红青蓝 · 未来电台",
-                        palette = CyberPalette,
-                        selected = s.theme == ThemeMode.CYBER,
-                        modifier = Modifier.weight(1f)
-                    ) { app.prefs.update { it.copy(theme = ThemeMode.CYBER) } }
-                }
+                ThemePreviewCard(
+                    title = "蛤蟆电台",
+                    subtitle = "琥珀纸感 · 蛙绿电台橙 · 默认",
+                    palette = FrogPalette,
+                    selected = s.theme == ThemeMode.FROG,
+                    modifier = Modifier.fillMaxWidth()
+                ) { app.prefs.update { it.copy(theme = ThemeMode.FROG) } }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Pill("全屏预览", false) { onPreviewTheme() }
