@@ -15,13 +15,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -94,10 +92,13 @@ fun SplashScreen() {
             }
 
             val density = LocalDensity.current
-            val frogSize = 48.dp
-            val frogPx = with(density) { frogSize.toPx() }
-            val hopHeight = with(density) { 18.dp.toPx() }
-            val travel = (constraints.maxWidth - frogPx).coerceAtLeast(0f)
+            // 抠出的整只青蛙，宽高比约 480:448
+            val frogWidth = 56.dp
+            val frogHeight = 52.dp
+            val frogWpx = with(density) { frogWidth.toPx() }
+            val frogHpx = with(density) { frogHeight.toPx() }
+            val hopHeight = with(density) { 14.dp.toPx() }
+            val travel = (constraints.maxWidth - frogWpx).coerceAtLeast(0f)
             val hop = abs(sin(progress.value * 9f * PI)).toFloat() * hopHeight
 
             Image(
@@ -108,11 +109,10 @@ fun SplashScreen() {
                     .offset {
                         IntOffset(
                             (travel * progress.value).roundToInt(),
-                            -(frogPx + hop).roundToInt()
+                            -(frogHpx + hop).roundToInt()
                         )
                     }
-                    .size(frogSize)
-                    .clip(CircleShape)
+                    .size(width = frogWidth, height = frogHeight)
             )
         }
     }
