@@ -11,6 +11,7 @@ data class SkinInfo(
 val Skins = listOf(
     SkinInfo(ThemeMode.FIELD, "野战电台", "军规金属面板 · 默认皮肤", 0),
     SkinInfo(ThemeMode.CREAM, "奶油手帐", "纸感珊瑚 · 柔美主题", 0),
+    SkinInfo(ThemeMode.FROG, "蛤蟆电台", "琥珀纸感 · 蛙绿电台橙", 0),
     SkinInfo(ThemeMode.OLIVE, "丛林军绿", "哑光军绿 · 野战电台", 300),
     SkinInfo(ThemeMode.SAND, "沙漠黄沙", "暖沙面板 · 强光可读", 600),
     SkinInfo(ThemeMode.OCEAN, "深海蓝调", "冷蓝背光 · 夜间守听", 900),

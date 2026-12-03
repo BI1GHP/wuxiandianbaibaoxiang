@@ -178,6 +178,25 @@ val CyberPalette = WcColors(
     onAccent = Color(0xFF14000A)
 )
 
+/** 皮肤 H：蛤蟆电台（品牌图标同源配色：琥珀纸底 + 咖啡描边 + 蛙绿/电台橙） */
+val FrogPalette = WcColors(
+    isDark = false,
+    bg = Color(0xFFF2D9A8),
+    surface1 = Color(0xFFFBEFD2),
+    surface2 = Color(0xFFE6C98F),
+    line = Color(0xFFC9A46A),
+    accent = Color(0xFFD97A2B),
+    accentAlt = Color(0xFF6E9B45),
+    info = Color(0xFF3F7C6A),
+    textMain = Color(0xFF3A2A1A),
+    textDim = Color(0xFF8A7357),
+    danger = Color(0xFFB84A32),
+    ledDim = Color(0xFFD8BE92),
+    metalLight = Color(0xFFFFF6E0),
+    metalDark = Color(0xFFE3CD9F),
+    onAccent = Color(0xFFFFF8EC)
+)
+
 fun paletteOf(mode: ThemeMode): WcColors = when (mode) {
     ThemeMode.FIELD -> FieldPalette
     ThemeMode.CREAM -> CreamPalette
@@ -186,6 +205,7 @@ fun paletteOf(mode: ThemeMode): WcColors = when (mode) {
     ThemeMode.OCEAN -> OceanPalette
     ThemeMode.LED -> LedPalette
     ThemeMode.CYBER -> CyberPalette
+    ThemeMode.FROG -> FrogPalette
 }
 
 /**
