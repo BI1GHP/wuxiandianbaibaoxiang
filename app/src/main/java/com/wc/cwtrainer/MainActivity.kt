@@ -107,11 +107,11 @@ class MainActivity : ComponentActivity() {
                 // 小组件可带 screen 参数直达最近科目，冷启动时读取一次
                 var screen by remember { mutableStateOf(screenFromIntent(intent)) }
 
-                // 冷启动先展示 2 秒品牌启动图，之后淡出（旋转等重建不再重复展示）
+                // 冷启动先展示 5 秒品牌启动图，之后淡出（旋转等重建不再重复展示）
                 var showSplash by rememberSaveable { mutableStateOf(true) }
                 var onboarded by remember { mutableStateOf(app.prefs.data.onboarded) }
                 LaunchedEffect(Unit) {
-                    delay(2000)
+                    delay(5000)
                     showSplash = false
                 }
 
