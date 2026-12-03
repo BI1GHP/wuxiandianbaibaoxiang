@@ -32,8 +32,9 @@
  * 可用环境变量 ADMIN_PASSWORD 覆盖。兑换码落在 server/data/codes.json。
  */
 import http from 'node:http'
+import net from 'node:net'
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
-import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, unlink, writeFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -562,6 +563,235 @@ async function serveStatic(res, pathname) {
   }
 }
 
+// —— 卫星 TLE（Celestrak 代理 + 本地缓存） ——
+
+const SAT_TLE_SETS = {
+  amateur: {
+    file: path.join(DATA_DIR, 'sat-tle.txt'),
+    url: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle',
+    ttl: 60 * 60 * 1000
+  },
+  stations: {
+    file: path.join(DATA_DIR, 'sat-stations.txt'),
+    url: 'https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle',
+    ttl: 6 * 60 * 60 * 1000
+  }
+}
+
+async function fetchSatTle(group = 'amateur') {
+  const set = SAT_TLE_SETS[group] || SAT_TLE_SETS.amateur
+  try {
+    const st = await stat(set.file)
+    if (Date.now() - st.mtimeMs < set.ttl) {
+      return await readFile(set.file, 'utf8')
+    }
+  } catch {}
+  try {
+    const resp = await fetch(set.url, { signal: AbortSignal.timeout(10000) })
+    if (resp.ok) {
+      const text = await resp.text()
+      if (text.includes('1 ') && text.length > 200) {
+        await writeFile(set.file, text, { mode: 0o644 }).catch(() => {})
+        return text
+      }
+    }
+  } catch {}
+  try {
+    return await readFile(set.file, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+// —— APRS-IS 实时数据：只读连接，滚动保存 24 小时供前端按时间筛选 ——
+
+const APRS_HOSTS = (process.env.APRS_HOSTS || process.env.APRS_HOST || 'noam.aprs2.net,euro.aprs2.net')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
+let aprsHostIndex = 0
+const APRS_PORT = Number(process.env.APRS_PORT || 14580)
+const APRS_CALLSIGN = (process.env.APRS_CALLSIGN || 'N0CALL').toUpperCase()
+/** 默认收东亚 4500 km 范围；可用 APRS_FILTER 覆盖 APRS-IS 过滤表达式 */
+const APRS_FILTER = process.env.APRS_FILTER || 'r/35/105/4500'
+const APRS_DISABLED = process.env.APRS_DISABLE === '1'
+const APRS_KEEP_MS = 24 * 3600_000
+const APRS_MAX_TRACK = 600
+const aprsStore = new Map()
+const aprsState = { connected: false, since: 0, lastLineAt: 0, error: '' }
+let aprsSocket = null
+let aprsRetryTimer = null
+
+function aprsBase91(s) {
+  let n = 0
+  for (let i = 0; i < 4; i++) n = n * 91 + (s.charCodeAt(i) - 33)
+  return n
+}
+
+/** 解析 APRS 位置包（未压缩 / 压缩两种格式） */
+function parseAprsPayload(payload) {
+  const ind = payload.charAt(0)
+  if (ind !== '!' && ind !== '=' && ind !== '@' && ind !== '/') return null
+  let rest = payload.slice(1)
+  if (ind === '@' || ind === '/') rest = rest.slice(7)
+  let lat = null
+  let lon = null
+  let tail = ''
+  let table = '/'
+  const pos = rest.match(/^(\d{2})(\d{2}\.\d{2})([NS])(.)(\d{3})(\d{2}\.\d{2})([EW])/)
+  if (pos) {
+    lat = Number(pos[1]) + Number(pos[2]) / 60
+    if (pos[3] === 'S') lat = -lat
+    lon = Number(pos[5]) + Number(pos[6]) / 60
+    if (pos[7] === 'W') lon = -lon
+    table = pos[4]
+    tail = rest.slice(pos[0].length)
+  } else if (rest.length >= 9 && /^[\x21-\x7b]{8}$/.test(rest.slice(1, 9))) {
+    lat = 90 - aprsBase91(rest.slice(1, 5)) / 380926
+    lon = -180 + aprsBase91(rest.slice(5, 9)) / 190463
+    table = rest.charAt(0)
+    tail = rest.slice(9)
+  } else {
+    return null
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null
+  const sym = tail.charAt(0)
+  let body = tail.slice(1)
+  let course = null
+  let speed = null
+  let alt = null
+  const cs = body.match(/^(\d{3})\/(\d{3})/)
+  if (cs) {
+    course = Number(cs[1])
+    speed = Number(cs[2]) * 1.852
+    body = body.slice(cs[0].length)
+  }
+  const altMatch = body.match(/\/A=(\d{6})/)
+  if (altMatch) alt = Number(altMatch[1]) * 0.3048
+  let comment = body.replace(/\/A=\d{6}/, '').replace(/[|~].*$/, '').trim()
+  if (comment.length > 80) comment = comment.slice(0, 80)
+  return { lat, lon, table, sym, course, speed, alt, comment }
+}
+
+function aprsIngest(line) {
+  const gt = line.indexOf('>')
+  const colon = line.indexOf(':')
+  if (gt <= 0 || colon <= gt) return
+  const src = line.slice(0, gt).toUpperCase()
+  if (!/^[A-Z0-9]{2,9}(-[0-9]{1,2})?$/.test(src) || src === APRS_CALLSIGN) return
+  const p = parseAprsPayload(line.slice(colon + 1))
+  if (!p) return
+  const now = Date.now()
+  const rec = aprsStore.get(src) || { call: src, track: [] }
+  rec.lat = p.lat
+  rec.lon = p.lon
+  rec.time = now
+  rec.table = p.table
+  rec.sym = p.sym
+  rec.speed = p.speed
+  rec.course = p.course
+  rec.alt = p.alt
+  rec.comment = p.comment
+  const last = rec.track[rec.track.length - 1]
+  if (last && now - last.t < 30000 && Math.abs(last.lat - p.lat) < 1e-5 && Math.abs(last.lon - p.lon) < 1e-5) {
+    last.t = now
+  } else {
+    rec.track.push({ t: now, lat: p.lat, lon: p.lon })
+    if (rec.track.length > APRS_MAX_TRACK) rec.track = rec.track.slice(-APRS_MAX_TRACK)
+  }
+  aprsStore.set(src, rec)
+  aprsState.lastLineAt = now
+}
+
+function aprsSummary(rec) {
+  return {
+    call: rec.call,
+    lat: Number(rec.lat.toFixed(5)),
+    lon: Number(rec.lon.toFixed(5)),
+    time: rec.time,
+    table: rec.table || '/',
+    symbol: rec.sym || '',
+    speed: rec.speed,
+    course: rec.course,
+    alt: rec.alt,
+    comment: rec.comment || ''
+  }
+}
+
+function aprsPrune() {
+  const cutoff = Date.now() - APRS_KEEP_MS
+  for (const [call, rec] of aprsStore) {
+    if (rec.time < cutoff) {
+      aprsStore.delete(call)
+      continue
+    }
+    rec.track = rec.track.filter((p) => p.t >= cutoff)
+  }
+}
+
+function aprsConnect() {
+  if (APRS_DISABLED || aprsSocket) return
+  const host = APRS_HOSTS[aprsHostIndex % APRS_HOSTS.length]
+  const sock = net.createConnection({ host, port: APRS_PORT })
+  console.log(`[aprs] 连接 ${host}`)
+  aprsSocket = sock
+  let buffer = ''
+  sock.setEncoding('utf8')
+  sock.on('connect', () => {
+    aprsState.connected = true
+    aprsState.since = Date.now()
+    aprsState.error = ''
+    sock.write(`user ${APRS_CALLSIGN} pass -1 vers cw-sync 1.0 filter ${APRS_FILTER}\r\n`)
+  })
+  sock.on('data', (chunk) => {
+    buffer += chunk
+    let idx
+    while ((idx = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, idx).replace(/\r$/, '')
+      buffer = buffer.slice(idx + 1)
+      if (line.startsWith('# Login by user not allowed') || line.startsWith('# Login failed')) {
+        aprsState.error = line.slice(1).trim()
+        try { sock.destroy() } catch { /* ignore */ }
+        return
+      }
+      if (!line || line.charAt(0) === '#') continue
+      try { aprsIngest(line) } catch { /* 单包异常忽略 */ }
+    }
+    if (buffer.length > 65536) buffer = ''
+  })
+  const retry = (err) => {
+    aprsState.connected = false
+    if (err) aprsState.error = String(err.message || err)
+    if (aprsSocket === sock) aprsSocket = null
+    try { sock.destroy() } catch { /* ignore */ }
+    aprsHostIndex = (aprsHostIndex + 1) % APRS_HOSTS.length
+    if (!aprsRetryTimer && !APRS_DISABLED) {
+      aprsRetryTimer = setTimeout(() => {
+        aprsRetryTimer = null
+        aprsConnect()
+      }, 30000)
+    }
+  }
+  sock.on('error', retry)
+  sock.on('close', () => retry(null))
+}
+
+if (!APRS_DISABLED) {
+  aprsConnect()
+  setInterval(aprsPrune, 10 * 60_000).unref()
+  // 数据静默超过 3 分钟视为假死连接，主动断开并重连
+  setInterval(() => {
+    if (!aprsSocket) return
+    const last = aprsState.lastLineAt || aprsState.since
+    if (last && Date.now() - last > 180_000) {
+      const sock = aprsSocket
+      aprsSocket = null
+      try { sock.destroy() } catch { /* ignore */ }
+    }
+  }, 60_000).unref()
+}
+
 const server = http.createServer(async (req, res) => {
   const ip = req.socket.remoteAddress || 'unknown'
   if (req.method === 'OPTIONS') {
@@ -576,6 +806,51 @@ const server = http.createServer(async (req, res) => {
   try {
     if (pathname === '/health') {
       return send(res, 200, { ok: true, service: 'cw-sync', time: Date.now() })
+    }
+
+    // ---------- 卫星 TLE（?group=stations 返回载人航天器） ----------
+    if (pathname === '/api/sat/tle' && req.method === 'GET') {
+      const group = url.searchParams.get('group') === 'stations' ? 'stations' : 'amateur'
+      const tle = await fetchSatTle(group)
+      if (!tle) return send(res, 503, { ok: false, error: 'TLE 数据暂不可用' })
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache', ...CORS })
+      return res.end(tle)
+    }
+
+    // APRS 实时台站 / 单台站轨迹（数据来自 APRS-IS 只读连接）
+    if (pathname === '/api/aprs' && req.method === 'GET') {
+      const now = Date.now()
+      const call = String(url.searchParams.get('call') || '').toUpperCase()
+        .replace(/[^A-Z0-9-]/g, '').slice(0, 12)
+      if (call) {
+        const rec = aprsStore.get(call)
+        const hours = Math.min(72, Math.max(1, Number(url.searchParams.get('hours')) || 24))
+        const since = now - hours * 3600_000
+        return send(res, 200, {
+          ok: true,
+          call,
+          connected: aprsState.connected,
+          station: rec ? aprsSummary(rec) : null,
+          track: rec ? rec.track.filter((p) => p.t >= since) : [],
+          time: now
+        })
+      }
+      const win = Math.min(1440, Math.max(1, Number(url.searchParams.get('window')) || 2))
+      const since = now - win * 60_000
+      const stations = []
+      for (const rec of aprsStore.values()) {
+        if (rec.time >= since) stations.push(aprsSummary(rec))
+      }
+      stations.sort((a, b) => b.time - a.time)
+      return send(res, 200, {
+        ok: true,
+        window: win,
+        connected: aprsState.connected,
+        updatedAt: aprsState.lastLineAt || 0,
+        count: stations.length,
+        stations: stations.slice(0, 800),
+        source: 'APRS-IS'
+      })
     }
 
     if (pathname === '/api/sync' && req.method === 'POST') {
