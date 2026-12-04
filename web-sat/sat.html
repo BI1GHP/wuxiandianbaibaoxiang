@@ -1121,6 +1121,9 @@ var els = {
 var state = {
   lat: 39.9042,
   lon: 116.4074,
+  locFixAt: 0,
+  locAuto: true,
+  locPendingRecenter: false,
   sats: [],
   positions: new Map(),
   selected: null,
@@ -2029,7 +2032,14 @@ function setLocation(lat, lon, opts) {
     grid.charAt(2) + grid.charAt(3) + grid.charAt(4).toLowerCase() + grid.charAt(5).toLowerCase();
   els.coordText.textContent = fmtCoord(lat, lon);
   els.gridText.textContent = grid;
-  els.locSource.textContent = opts.source || '手动';
+  var src = opts.source || '手动';
+  els.locSource.textContent = src;
+  if (src === '手机定位' || src.indexOf('自动定位') === 0) {
+    state.locAuto = true;
+    state.locFixAt = Date.now();
+  } else if (src === '手动坐标' || src === '手动') {
+    state.locAuto = false;
+  }
   setLocError('');
   state.passDetail = null;
   state.listOrder = '';
@@ -2064,66 +2074,105 @@ function applyGridInput() {
 }
 
 function locateMe() {
-  if (!navigator.geolocation) {
-    setLocError('当前浏览器不支持定位');
-    showToast('当前浏览器不支持地理定位', true);
-    return;
-  }
   els.geoBtn.disabled = true;
   var oldText = els.geoBtn.textContent;
   els.geoBtn.textContent = '定位中…';
+  var done = function (la, lo) {
+    els.geoBtn.disabled = false;
+    els.geoBtn.textContent = oldText;
+    setLocation(la, lo, { source: 'GPS 定位', recenter: true });
+    showToast('定位成功：' + fmtCoord(la, lo) + '（已换算网格）');
+  };
+  var fail = function (msg) {
+    els.geoBtn.disabled = false;
+    els.geoBtn.textContent = oldText;
+    setLocError(msg);
+    showToast(msg, true);
+  };
+  // APP 内优先使用手机原生定位
+  if (window.CWTrainerAndroid && typeof window.CWTrainerAndroid.requestLocation === 'function') {
+    window.onNativeLocation = function (la, lo) {
+      if (!isNum(la) || !isNum(lo)) return;
+      done(la, lo);
+    };
+    try { window.CWTrainerAndroid.requestLocation(); } catch (e) { /* ignore */ }
+    setTimeout(function () {
+      if (els.geoBtn.disabled) fail('未能获取手机定位，请检查定位权限');
+    }, 15000);
+    return;
+  }
+  if (!navigator.geolocation) {
+    fail('当前浏览器不支持定位，请手动输入坐标');
+    return;
+  }
   navigator.geolocation.getCurrentPosition(function (pos) {
-    els.geoBtn.disabled = false;
-    els.geoBtn.textContent = oldText;
-    setLocation(pos.coords.latitude, pos.coords.longitude, { source: 'GPS 定位', recenter: true });
-    showToast('定位成功：' + fmtCoord(pos.coords.latitude, pos.coords.longitude) + '（已换算网格）');
+    done(pos.coords.latitude, pos.coords.longitude);
   }, function (err) {
-    els.geoBtn.disabled = false;
-    els.geoBtn.textContent = oldText;
     var msg = '定位失败';
     if (err && err.code === 1) msg = '定位被拒绝，请允许浏览器位置权限';
     else if (err && err.code === 2) msg = '无法获取位置，请检查系统定位';
     else if (err && err.code === 3) msg = '定位超时，请重试';
-    setLocError(msg);
-    showToast(msg, true);
+    fail(msg);
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
 }
 
-/** 打开页面时自动定位：APP 原生 → 浏览器 GPS → 服务端 IP 归属地 */
-function autoLocate() {
-  try {
-    if (window.CWTrainerAndroid && typeof window.CWTrainerAndroid.locate === 'function') {
+/** 自动定位：APP 原生 GPS → 浏览器定位 → 服务端 IP 归属地 */
+function autoLocate(recenter) {
+  var wantRecenter = recenter !== false;
+  state.locPendingRecenter = wantRecenter;
+  var waitingNative = false;
+  if (window.CWTrainerAndroid) {
+    window.onNativeLocation = function (la, lo) {
+      if (!isNum(la) || !isNum(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return;
+      setLocation(la, lo, { source: '手机定位', recenter: state.locPendingRecenter });
+      state.locPendingRecenter = false;
+    };
+    try {
       var s = String(window.CWTrainerAndroid.locate() || '');
-      var parts = s.split(',');
-      if (parts.length === 2) {
-        var la = Number(parts[0]);
-        var lo = Number(parts[1]);
-        if (isFinite(la) && isFinite(lo)) {
-          setLocation(la, lo, { source: '手机定位', recenter: true });
-          return;
-        }
+      var p = s.split(',');
+      if (p.length === 2 && isNum(Number(p[0])) && isNum(Number(p[1])) &&
+          Math.abs(Number(p[0])) <= 90 && Math.abs(Number(p[1])) <= 180) {
+        setLocation(Number(p[0]), Number(p[1]), { source: '手机定位', recenter: wantRecenter });
+        return;
       }
+    } catch (e) { /* 原生桥不可用则继续 */ }
+    if (typeof window.CWTrainerAndroid.requestLocation === 'function') {
+      try {
+        window.CWTrainerAndroid.requestLocation();
+        waitingNative = true;
+      } catch (e) { /* ignore */ }
     }
-  } catch (e) { /* 原生桥不可用时继续走浏览器定位 */ }
+  }
 
-  if (navigator.geolocation && (window.isSecureContext || location.protocol === 'https:')) {
-    navigator.geolocation.getCurrentPosition(function (pos) {
-      setLocation(pos.coords.latitude, pos.coords.longitude, { source: '手机定位', recenter: true });
-    }, function () {
-      locateByIp();
-    }, { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 });
+  var fallback = function () {
+    if (navigator.geolocation && (window.isSecureContext || location.protocol === 'https:')) {
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        setLocation(pos.coords.latitude, pos.coords.longitude, { source: '手机定位', recenter: wantRecenter });
+      }, function () {
+        locateByIp(wantRecenter);
+      }, { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 });
+    } else {
+      locateByIp(wantRecenter);
+    }
+  };
+  if (waitingNative) {
+    // 原生 GPS 8 秒内未返回时再用 IP 兜底
+    setTimeout(function () {
+      if (state.locFixAt && Date.now() - state.locFixAt < 30000) return;
+      fallback();
+    }, 8000);
   } else {
-    locateByIp();
+    fallback();
   }
 }
 
 /** 服务端按访问 IP 估算城市级位置，HTTP 页面也能用 */
-function locateByIp() {
+function locateByIp(recenter) {
   fetch('/cw-sync/api/geo').then(function (r) { return r.json(); }).then(function (d) {
     if (!d || !d.ok || !isNum(d.lat) || !isNum(d.lon)) return;
     setLocation(d.lat, d.lon, {
       source: '自动定位' + (d.city ? ' · ' + d.city : ''),
-      recenter: true
+      recenter: recenter !== false
     });
   }).catch(function () { /* 忽略 */ });
 }
@@ -6114,10 +6163,13 @@ function init() {
   tick();
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) tick();
+    if (document.hidden) return;
+    tick();
+    // 回到前台且位置已超过 5 分钟未更新时，自动重新定位（不强制居中）
+    if (state.locAuto && Date.now() - (state.locFixAt || 0) > 5 * 60000) autoLocate(false);
   });
   // 首屏渲染后再自动定位，避免阻塞
-  setTimeout(autoLocate, 600);
+  setTimeout(function () { autoLocate(true); }, 600);
 
   loadTLE().then(function (res) {
     var label = 'TLE ' + res.source + ' · ' + res.sats.length + ' 颗';

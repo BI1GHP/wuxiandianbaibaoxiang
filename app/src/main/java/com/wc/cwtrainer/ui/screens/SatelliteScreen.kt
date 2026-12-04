@@ -47,7 +47,7 @@ import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 
-private const val SAT_URL = "http://103.236.93.96:3000/sat/?v=3.1.15"
+private const val SAT_URL = "http://103.236.93.96:3000/sat/?v=3.1.16"
 
 @Composable
 fun SatelliteScreen(onBack: () -> Unit) {
@@ -113,6 +113,7 @@ fun SatelliteScreen(onBack: () -> Unit) {
                                 callback.invoke(origin, granted, false)
                             }
                         }
+                        val wv = this
                         addJavascriptInterface(object {
                             @android.webkit.JavascriptInterface
                             fun goHome() {
@@ -138,6 +139,39 @@ fun SatelliteScreen(onBack: () -> Unit) {
                                     if (loc == null) "" else "${loc.latitude},${loc.longitude}"
                                 } catch (e: Exception) {
                                     ""
+                                }
+                            }
+
+                            /** 请求一次实时定位，结果通过 window.onNativeLocation 回调网页 */
+                            @Suppress("DEPRECATION")
+                            @android.webkit.JavascriptInterface
+                            fun requestLocation() {
+                                if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) !=
+                                    PackageManager.PERMISSION_GRANTED
+                                ) return
+                                val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                                    ?: return
+                                val listener = object : android.location.LocationListener {
+                                    override fun onLocationChanged(location: android.location.Location) {
+                                        try { lm.removeUpdates(this) } catch (e: Exception) { /* ignore */ }
+                                        wv.post {
+                                            wv.evaluateJavascript(
+                                                "window.onNativeLocation&&onNativeLocation(" +
+                                                    location.latitude + "," + location.longitude + ")",
+                                                null
+                                            )
+                                        }
+                                    }
+                                    override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+                                    override fun onProviderEnabled(provider: String) {}
+                                    override fun onProviderDisabled(provider: String) {}
+                                }
+                                for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+                                    try {
+                                        if (lm.isProviderEnabled(p)) {
+                                            lm.requestSingleUpdate(p, listener, android.os.Looper.getMainLooper())
+                                        }
+                                    } catch (e: Exception) { /* 单个 provider 不可用忽略 */ }
                                 }
                             }
                         }, "CWTrainerAndroid")
