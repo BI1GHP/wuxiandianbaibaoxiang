@@ -125,6 +125,9 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
         Spacer(Modifier.height(14.dp))
         UtcBjClockCard()
 
+        Spacer(Modifier.height(12.dp))
+        SatelliteEntryCard { onOpen(AppScreen.SATELLITE) }
+
         val last = app.prefs.lastScreen?.let { name ->
             runCatching { AppScreen.valueOf(name) }.getOrNull()
         }
@@ -247,7 +250,55 @@ private fun subjectTitle(screen: AppScreen): String = when (screen) {
     AppScreen.ACCOUNT -> "账号云同步"
     AppScreen.PROFILE -> "个人中心"
     AppScreen.MEMBER -> "会员与支付"
+    AppScreen.SATELLITE -> "卫星追踪"
     AppScreen.HOME -> "首页"
+}
+
+/** 首页「卫星追踪 · APRS」入口，放在时钟正下方 */
+@Composable
+private fun SatelliteEntryCard(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF1B2430), Color(0xFF12161C))))
+            .border(1.dp, Amber.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Amber.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "SAT",
+                color = Amber,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "卫星追踪 · APRS",
+                color = TextMain,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "天宫实时轨迹 · 3D 地球 · 过境预报 · APRS 热度",
+                color = TextDim,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+        }
+        Text(text = "›", color = Amber, fontSize = 22.sp)
+    }
 }
 
 /** 首页顶部「继续上次训练」卡片 */

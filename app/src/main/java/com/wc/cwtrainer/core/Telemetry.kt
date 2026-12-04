@@ -24,6 +24,19 @@ object Telemetry {
         Thread(r, "wc-telemetry").apply { isDaemon = true }
     }
 
+    /** 当前安装 ID（邀请码 / 统计共用），首次调用时生成 */
+    fun installId(context: Context): String {
+        val sp = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val existing = sp.getString("installId", null)
+        if (!existing.isNullOrBlank()) return existing
+        val id = UUID.randomUUID().toString()
+        sp.edit()
+            .putString("installId", id)
+            .putLong("firstTs", System.currentTimeMillis())
+            .apply()
+        return id
+    }
+
     /** 冷启动调用一次：补报版本更新事件，再上报 app_start */
     fun onAppStart(context: Context) {
         val ctx = context.applicationContext

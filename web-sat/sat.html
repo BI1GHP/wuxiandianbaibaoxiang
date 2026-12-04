@@ -73,6 +73,14 @@ button{cursor:pointer}
 .clock span{display:inline-flex;align-items:center;gap:5px}
 .clock i{width:5px;height:5px;border-radius:50%;background:var(--green);display:inline-block;font-style:normal}
 .clock b{color:var(--text);font-weight:500}
+.home-link{
+  flex:none;display:inline-flex;align-items:center;gap:3px;
+  height:32px;padding:0 11px;border-radius:9px;
+  border:1px solid var(--line);background:#0f151d;color:var(--muted);
+  font-size:12px;text-decoration:none;white-space:nowrap;
+  transition:color .15s,border-color .15s,background .15s;
+}
+.home-link:hover{color:var(--amber);border-color:rgba(255,200,87,.45);background:rgba(255,200,87,.08)}
 
 /* ---------- Layout ---------- */
 .layout{flex:1;display:flex;min-height:0;position:relative}
@@ -574,11 +582,14 @@ button{cursor:pointer}
 /* ---------- Responsive ---------- */
 @media (max-width:900px){
   .topbar{height:auto;min-height:54px;flex-wrap:wrap;padding:8px 12px;gap:8px 12px}
+  .brand{flex:none}
   .brand-text b{font-size:13px}
   .brand-text small{display:none}
-  .view-tabs{margin-left:auto}
+  .view-tabs{margin-left:0}
   .view-tabs button{padding:5px 12px;font-size:12px}
-  .clock{width:100%;margin-left:0;justify-content:space-between;font-size:10px;order:4}
+  .home-link{order:-1;width:30px;height:28px;padding:0;justify-content:center;font-size:0}
+  .home-link::after{content:"‹";font-size:18px;line-height:1}
+  .clock{width:auto;margin-left:0;justify-content:flex-start;font-size:10px;order:4}
   .layout{flex-direction:column}
   .sidebar{
     width:100%;flex:none;border-right:0;border-bottom:1px solid var(--line);
@@ -631,6 +642,7 @@ button{cursor:pointer}
       <span><i></i><b id="utcClock">UTC --:--:--</b></span>
       <span><b id="bjClock">北京 --:--:--</b></span>
     </div>
+    <a class="home-link" id="homeLink" href="/" aria-label="返回首页">‹ 首页</a>
   </header>
 
   <div class="layout">
@@ -4811,6 +4823,17 @@ function bindUI() {
     (function (btn) {
       btn.addEventListener('click', function () { setView(btn.getAttribute('data-view')); });
     })(els.tabButtons[i]);
+  }
+
+  // 返回首页：浏览器直接跳转；APP WebView 内通过 JS 接口回到 APP 首页
+  var homeLink = document.getElementById('homeLink');
+  if (homeLink) {
+    homeLink.addEventListener('click', function (ev) {
+      if (window.CWTrainerAndroid && typeof window.CWTrainerAndroid.goHome === 'function') {
+        ev.preventDefault();
+        window.CWTrainerAndroid.goHome();
+      }
+    });
   }
 
   els.chips.addEventListener('click', function (ev) {

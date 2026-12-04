@@ -1,6 +1,9 @@
 package com.wc.cwtrainer.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +45,7 @@ import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.core.DEFAULT_SYNC_SERVER
 import com.wc.cwtrainer.core.AccountStore
 import com.wc.cwtrainer.core.MemberClient
+import com.wc.cwtrainer.core.ReferralClient
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.Green
@@ -254,6 +258,9 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
             }
 
             Spacer(Modifier.height(12.dp))
+            InviteCard()
+
+            Spacer(Modifier.height(12.dp))
             SectionCard {
                 SectionTitle("权益对比")
                 BenefitRow("基础训练", "听抄 / 背码 / 发码 / 考试", true)
@@ -428,5 +435,89 @@ private fun MemberButton(
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp
         )
+    }
+}
+
+/** 邀请好友下载：分享统一下载链接（含邀请码），兑换会员接口预留 */
+@Composable
+private fun InviteCard() {
+    val ctx = LocalContext.current
+    val code = remember { ReferralClient.inviteCode(ctx) }
+    val link = remember { ReferralClient.shareUrl(ctx) }
+    var status by remember { mutableStateOf<ReferralClient.Status?>(null) }
+    var message by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        runCatching { ReferralClient.fetchStatus(ctx, code) }.onSuccess { status = it }
+    }
+
+    SectionCard {
+        SectionTitle("邀请好友")
+        Text(
+            text = "分享下载链接给好友，对方通过链接安装使用后计入邀请人数；" +
+                "满 ${status?.required ?: 3} 人可兑换会员（兑换接口预留中）。",
+            color = TextDim,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "邀请码  $code",
+            color = Amber,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 2.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Row {
+            Pill("分享下载链接", true) {
+                scope.launch { ReferralClient.reportShare(ctx, code) }
+                val text = "我在用蛤蟆HAM宝典练 CW，推荐给你：\n$link\n邀请码：$code"
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "蛤蟆HAM宝典")
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                ctx.startActivity(Intent.createChooser(send, "分享下载链接"))
+                message = "已记录本次分享"
+            }
+            Spacer(Modifier.width(8.dp))
+            Pill("复制链接", false) {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("下载链接", link))
+                message = "下载链接已复制"
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "已分享 ${status?.shares ?: 0} 次 · 有效邀请 ${status?.installs ?: 0}/" +
+                "${status?.required ?: 3} 人" +
+                if (status?.enabled == false) " · 安装归因与兑换功能筹备中" else "",
+            color = TextDim,
+            fontSize = 10.sp,
+            lineHeight = 15.sp
+        )
+        if (message.isNotBlank()) {
+            Text(
+                text = message,
+                color = Green,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Pill(if (status?.enabled == true) "兑换会员" else "兑换会员（暂未开放）", false) {
+            if (status?.enabled != true) {
+                message = "邀请兑换功能筹备中，敬请期待"
+                return@Pill
+            }
+            scope.launch {
+                ReferralClient.redeem(ctx, code)
+                    .onSuccess { message = it }
+                    .onFailure { message = it.message ?: "兑换失败" }
+            }
+        }
     }
 }

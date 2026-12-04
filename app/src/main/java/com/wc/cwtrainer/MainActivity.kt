@@ -74,6 +74,7 @@ import com.wc.cwtrainer.ui.screens.LearnScreen
 import com.wc.cwtrainer.ui.screens.MemberScreen
 import com.wc.cwtrainer.ui.screens.ProfileScreen
 import com.wc.cwtrainer.ui.screens.OnboardingScreen
+import com.wc.cwtrainer.ui.screens.SatelliteScreen
 import com.wc.cwtrainer.ui.screens.SettingsScreen
 import com.wc.cwtrainer.ui.screens.SkinStoreScreen
 import com.wc.cwtrainer.ui.screens.SyncScreen
@@ -155,7 +156,8 @@ class MainActivity : ComponentActivity() {
                         screen != AppScreen.THEME_PREVIEW && screen != AppScreen.SKIN_STORE &&
                         screen != AppScreen.CALLSIGN && screen != AppScreen.SYNC &&
                         screen != AppScreen.COACH && screen != AppScreen.ACCOUNT &&
-                        screen != AppScreen.PROFILE && screen != AppScreen.MEMBER
+                        screen != AppScreen.PROFILE && screen != AppScreen.MEMBER &&
+                        screen != AppScreen.SATELLITE
                     ) {
                         app.prefs.recordScreen(screen.name)
                     }
@@ -322,6 +324,7 @@ class MainActivity : ComponentActivity() {
                                 AppScreen.TRANSLATOR -> TranslatorScreen(app) { screen = AppScreen.HOME }
                                 AppScreen.HANDBOOK -> HandbookScreen { screen = AppScreen.HOME }
                                 AppScreen.EXAM -> ExamScreen(app) { screen = AppScreen.HOME }
+                                AppScreen.SATELLITE -> SatelliteScreen { screen = AppScreen.HOME }
                                 AppScreen.SETTINGS -> SettingsScreen(
                                     app = app,
                                     onBack = { screen = AppScreen.HOME },
@@ -418,7 +421,7 @@ class AppState(context: Context) {
 
 enum class AppScreen {
     HOME, COPY, LEARN, CONTEST, ACCENT, COACH, TRANSLATOR, HANDBOOK, EXAM, SETTINGS, THEME_PREVIEW, SKIN_STORE,
-    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER
+    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE
 }
 
 /** 从小组件 Intent 解析目标页，非法值回落首页 */
