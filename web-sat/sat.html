@@ -766,6 +766,19 @@ button{cursor:pointer}
 
   .globe-hint{bottom:10px;font-size:9.5px;max-width:calc(100% - 24px);white-space:normal;text-align:center}
 }
+
+/* ---------- 手机端 / APP WebView 适配（UA 或窄屏均生效） ---------- */
+body.is-mobile .follow-hud{
+  left:8px;right:8px;bottom:8px;width:auto;max-width:none;
+  padding:9px 10px;max-height:34vh;overflow-y:auto;z-index:6;
+}
+body.is-mobile .follow-hud .hud-head{margin-bottom:6px}
+body.is-mobile .hud-grid{grid-template-columns:1fr 1fr 1fr;gap:5px 8px}
+body.is-mobile .hud-item b{font-size:11px}
+body.is-mobile .hud-item span{font-size:9px}
+body.is-mobile .follow-foot{display:none}
+body.is-mobile .follow-hint{bottom:calc(34vh + 14px);right:8px;font-size:9px;padding:4px 7px}
+body.is-mobile .globe-hint{bottom:10px;font-size:9.5px;max-width:calc(100% - 24px);white-space:normal;text-align:center}
 </style>
 </head>
 <body>
@@ -2116,6 +2129,14 @@ function locateMe() {
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
 }
 
+/** 手机端判定：UA 或窄屏，用于适配 APP WebView 布局 */
+function syncMobileClass() {
+  var ua = navigator.userAgent || '';
+  var forced = /[?&]mobile=1(?:&|$)/.test(location.search);
+  var mobile = forced || /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua) || window.innerWidth <= 760;
+  document.body.classList.toggle('is-mobile', mobile);
+}
+
 /** 自动定位：APP 原生 GPS → 浏览器定位 → 服务端 IP 归属地 */
 function autoLocate(recenter) {
   var wantRecenter = recenter !== false;
@@ -3017,6 +3038,8 @@ function tryInitAMap() {
     state.amap = map;
     state.amapLoading = false;
     state.amapReady = false;
+    // WebView 首次布局可能延迟，补一次尺寸刷新，避免地图图层空白
+    setTimeout(function () { if (state.amap) map.resize(); }, 300);
     map.on('zoomend', function () {
       if (state.mapMode === 'aprs' && state.aprsMode === 'beacon') applyAprsDensity();
       if (state.mapMode === 'aprs' && state.aprsMode === 'flight') renderFlightMarkers();
@@ -6167,6 +6190,12 @@ function init() {
     tick();
     // 回到前台且位置已超过 5 分钟未更新时，自动重新定位（不强制居中）
     if (state.locAuto && Date.now() - (state.locFixAt || 0) > 5 * 60000) autoLocate(false);
+  });
+  // 手机端 / APP WebView 自适应标记
+  syncMobileClass();
+  window.addEventListener('resize', function () {
+    syncMobileClass();
+    if (state.amap) setTimeout(function () { state.amap.resize(); }, 200);
   });
   // 首屏渲染后再自动定位，避免阻塞
   setTimeout(function () { autoLocate(true); }, 600);

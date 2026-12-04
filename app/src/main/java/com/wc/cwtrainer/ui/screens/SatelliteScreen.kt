@@ -47,7 +47,7 @@ import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 
-private const val SAT_URL = "http://103.236.93.96:3000/sat/?v=3.1.16"
+private const val SAT_URL = "http://103.236.93.96:3000/sat/?v=3.1.17"
 
 @Composable
 fun SatelliteScreen(onBack: () -> Unit) {
@@ -96,6 +96,10 @@ fun SatelliteScreen(onBack: () -> Unit) {
                             cacheMode = WebSettings.LOAD_DEFAULT
                             builtInZoomControls = false
                             displayZoomControls = false
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            setSupportZoom(false)
+                            textZoom = 100
                             userAgentString = userAgentString + " CWTrainer/" + BuildConfig.VERSION_NAME
                         }
                         webChromeClient = object : WebChromeClient() {
