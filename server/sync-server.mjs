@@ -605,11 +605,15 @@ async function fetchSatTle(group = 'amateur') {
 
 // —— APRS-IS 实时数据：只读连接，滚动保存 24 小时供前端按时间筛选 ——
 
-const APRS_HOSTS = (process.env.APRS_HOSTS || process.env.APRS_HOST || 'noam.aprs2.net,euro.aprs2.net')
+const APRS_HOSTS = (process.env.APRS_HOSTS || process.env.APRS_HOST ||
+  'asia.aprs2.net,rotate.aprs2.net,china.aprs2.net,noam.aprs2.net,euro.aprs2.net')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)
-let aprsHostIndex = 0
+let aprsTryIndex = 0
+let aprsRanked = []
+let aprsRankAt = 0
+let aprsRanking = null
 const APRS_PORT = Number(process.env.APRS_PORT || 14580)
 const APRS_CALLSIGN = (process.env.APRS_CALLSIGN || 'N0CALL').toUpperCase()
 /** 默认收东亚 4500 km 范围；可用 APRS_FILTER 覆盖 APRS-IS 过滤表达式 */
@@ -730,11 +734,53 @@ function aprsPrune() {
   }
 }
 
-function aprsConnect() {
+/** 探测单个 APRS-IS 节点的 TCP 建连延迟 */
+function probeAprsHost(host, timeout = 3000) {
+  return new Promise((resolve) => {
+    const t0 = Date.now()
+    const sock = net.createConnection({ host, port: APRS_PORT })
+    let done = false
+    const finish = (ok) => {
+      if (done) return
+      done = true
+      try { sock.destroy() } catch { /* ignore */ }
+      resolve({ host, ms: ok ? Date.now() - t0 : Infinity })
+    }
+    sock.setTimeout(timeout)
+    sock.on('connect', () => finish(true))
+    sock.on('timeout', () => finish(false))
+    sock.on('error', () => finish(false))
+  })
+}
+
+/** 并行测速并按延迟排序，结果缓存 30 分钟；全部失败时退回原始列表 */
+async function rankAprsHosts() {
+  if (aprsRanking) return aprsRanking
+  if (aprsRanked.length && Date.now() - aprsRankAt < 30 * 60_000) return aprsRanked
+  aprsRanking = (async () => {
+    const results = await Promise.all(APRS_HOSTS.map((h) => probeAprsHost(h)))
+    const usable = results.filter((r) => Number.isFinite(r.ms)).sort((a, b) => a.ms - b.ms)
+    const failed = results.filter((r) => !Number.isFinite(r.ms))
+    aprsRanked = usable.length
+      ? usable.concat(failed)
+      : APRS_HOSTS.map((host) => ({ host, ms: Infinity }))
+    aprsRankAt = Date.now()
+    console.log('[aprs] 节点延迟 ' + aprsRanked.map((r) =>
+      r.host + '=' + (Number.isFinite(r.ms) ? r.ms + 'ms' : '超时')).join(', '))
+    return aprsRanked
+  })().finally(() => { aprsRanking = null })
+  return aprsRanking
+}
+
+async function aprsConnect() {
   if (APRS_DISABLED || aprsSocket) return
-  const host = APRS_HOSTS[aprsHostIndex % APRS_HOSTS.length]
+  const ranked = await rankAprsHosts()
+  if (APRS_DISABLED || aprsSocket || !ranked.length) return
+  if (aprsTryIndex >= ranked.length) aprsTryIndex = 0
+  const chosen = ranked[aprsTryIndex % ranked.length]
+  const host = chosen.host
   const sock = net.createConnection({ host, port: APRS_PORT })
-  console.log(`[aprs] 连接 ${host}`)
+  console.log(`[aprs] 连接 ${host}（${Number.isFinite(chosen.ms) ? chosen.ms + 'ms' : '延迟未知'}）`)
   aprsSocket = sock
   let buffer = ''
   sock.setEncoding('utf8')
@@ -742,6 +788,7 @@ function aprsConnect() {
     aprsState.connected = true
     aprsState.since = Date.now()
     aprsState.error = ''
+    aprsTryIndex = 0
     sock.write(`user ${APRS_CALLSIGN} pass -1 vers cw-sync 1.0 filter ${APRS_FILTER}\r\n`)
   })
   sock.on('data', (chunk) => {
@@ -765,12 +812,19 @@ function aprsConnect() {
     if (err) aprsState.error = String(err.message || err)
     if (aprsSocket === sock) aprsSocket = null
     try { sock.destroy() } catch { /* ignore */ }
-    aprsHostIndex = (aprsHostIndex + 1) % APRS_HOSTS.length
+    aprsTryIndex += 1
+    if (aprsTryIndex >= ranked.length) {
+      // 所有节点都失败，下一轮重新测速
+      aprsTryIndex = 0
+      aprsRanked = []
+      aprsRankAt = 0
+    }
+    const delay = aprsRanked.length ? 1500 : 30000
     if (!aprsRetryTimer && !APRS_DISABLED) {
       aprsRetryTimer = setTimeout(() => {
         aprsRetryTimer = null
         aprsConnect()
-      }, 30000)
+      }, delay)
     }
   }
   sock.on('error', retry)
