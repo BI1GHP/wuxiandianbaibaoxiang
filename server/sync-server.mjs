@@ -883,6 +883,45 @@ async function ipGeo(ip) {
 }
 
 /* =========================================================================
+ * 风云卫星红外云图（国家卫星气象中心 NSMC WMS），服务端自动取最新时次
+ * ========================================================================= */
+const CLOUD_BOUNDS = [70, 15, 140, 55]
+const CLOUD_CODE = 'GEO_MULT_GBAL_L2_GGM_IRX_GLL_YYYYMMDD_HHmm_4000M.PNG'
+let cloudCache = { at: 0, data: null }
+
+async function latestCloud() {
+  if (cloudCache.data && Date.now() - cloudCache.at < 10 * 60_000) return cloudCache.data
+  let dt = ''
+  try {
+    const resp = await fetch(
+      'http://data.nsmc.org.cn/nsmcapi/v1/nsmc/image/animation/datatime/mongodb' +
+        '?dataCode=' + CLOUD_CODE + '&hourRange=3',
+      { signal: AbortSignal.timeout(6000) }
+    )
+    const j = await resp.json()
+    const ds = j && j.ds
+    if (Array.isArray(ds) && ds.length) {
+      const last = ds[ds.length - 1]
+      dt = String(last.dataDate) + String(last.dataTime).slice(0, 4)
+    }
+  } catch {
+    // 时间列表不可用时按当前 UTC 往前推 2 小时兜底
+  }
+  if (!dt) {
+    const d = new Date(Date.now() - 2 * 3600_000)
+    const p = (n) => String(n).padStart(2, '0')
+    dt = `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}00`
+  }
+  const url = 'https://data.nsmc.org.cn/NSMCAPI/v1/nsmc/image/wms/compose' +
+    '?layers=GEOS_IRX&datetime=' + dt +
+    '&request=GetMap&bbox=' + CLOUD_BOUNDS.join(',') +
+    '&width=1400&height=800&version=1.1.0&format=png'
+  const data = { ok: true, time: dt, bounds: CLOUD_BOUNDS, url, source: 'NSMC' }
+  cloudCache = { at: Date.now(), data }
+  return data
+}
+
+/* =========================================================================
  * 全球航班 / 航线（OpenSky 全球状态 + adsbdb 航线资料）
  * ========================================================================= */
 let flightGlobal = { at: 0, data: null, loading: false }
@@ -1110,6 +1149,11 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/route' && req.method === 'GET') {
       const data = await fetchRoute(url.searchParams.get('call') || '')
       return send(res, data.ok ? 200 : 404, data)
+    }
+
+    // 风云卫星云图（国内数据，最新时次）
+    if (pathname === '/api/cloud' && req.method === 'GET') {
+      return send(res, 200, await latestCloud())
     }
 
     // 访问者 IP 归属地（网页自动定位兜底）

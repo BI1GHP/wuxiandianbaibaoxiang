@@ -878,6 +878,7 @@ button{cursor:pointer}
           <button type="button" data-weather="rain" class="active">降水</button>
           <button type="button" data-weather="snow">雪</button>
           <button type="button" data-weather="wind">风</button>
+          <button type="button" data-weather="cloud">云图</button>
         </div>
         <div class="basemap-switch" id="basemapSwitch" role="tablist" aria-label="底图">
           <button type="button" data-base="sat" class="active">卫星地图</button>
@@ -1172,6 +1173,9 @@ var state = {
   baseMap: 'sat',
   amapBase: null,
   weatherTile: null,
+  radarTile: null,
+  cloudLayer: null,
+  weatherTimer: null,
   windMarkers: [],
   windToken: 0,
   flights: [],
@@ -3528,7 +3532,10 @@ function placePopup(el, lon, lat, width) {
 
 function clearWeather() {
   state.windToken++;
+  if (state.weatherTimer) { clearTimeout(state.weatherTimer); state.weatherTimer = null; }
   if (state.weatherTile) { state.weatherTile.setMap(null); state.weatherTile = null; }
+  if (state.radarTile) { state.radarTile.setMap(null); state.radarTile = null; }
+  if (state.cloudLayer) { state.cloudLayer.setMap(null); state.cloudLayer = null; }
   for (var i = 0; i < state.windMarkers.length; i++) state.windMarkers[i].setMap(null);
   state.windMarkers = [];
   if (state.aprsMode !== 'weather') setModeLegend('');
@@ -3550,7 +3557,7 @@ function addGibsLayer(layerId, matrix, maxZoom, opacity) {
 }
 
 function setWeatherLayer(kind) {
-  state.weatherLayer = kind === 'snow' || kind === 'wind' ? kind : 'rain';
+  state.weatherLayer = kind === 'snow' || kind === 'wind' || kind === 'cloud' ? kind : 'rain';
   if (els.weatherModes) {
     var btns = els.weatherModes.querySelectorAll('button');
     for (var i = 0; i < btns.length; i++) {
@@ -3560,14 +3567,111 @@ function setWeatherLayer(kind) {
   clearWeather();
   if (!state.amap || state.mapMode !== 'aprs' || state.aprsMode !== 'weather') return;
   if (state.weatherLayer === 'rain') {
-    addGibsLayer('IMERG_Precipitation_Rate_30min', 'GoogleMapsCompatible_Level6', 6, 0.8);
-    setModeLegend('<b>降水</b> · NASA GIBS IMERG · 近 30 分钟 · 缩放上限 6 级');
+    addGibsLayer('IMERG_Precipitation_Rate_30min', 'GoogleMapsCompatible_Level6', 6, 0.7);
+    loadRadarLayer();
+    setModeLegend('<b>降水</b> · 全球雷达回波（10 分钟）+ NASA IMERG（30 分钟）');
   } else if (state.weatherLayer === 'snow') {
     addGibsLayer('MODIS_Terra_NDSI_Snow_Cover', 'GoogleMapsCompatible_Level8', 8, 0.72);
     setModeLegend('<b>积雪</b> · NASA GIBS MODIS · 每日更新');
+  } else if (state.weatherLayer === 'cloud') {
+    loadCloudLayer();
+    setModeLegend('<b>云图</b> · 风云卫星红外拼图 · 逐小时更新');
   } else {
     loadWindField();
   }
+}
+
+/** 定时刷新当前天气图层（云图 15 分钟、雷达 10 分钟） */
+function scheduleWeatherRefresh(kind, ms) {
+  if (state.weatherTimer) clearTimeout(state.weatherTimer);
+  state.weatherTimer = setTimeout(function () {
+    state.weatherTimer = null;
+    if (state.mapMode === 'aprs' && state.aprsMode === 'weather' && state.weatherLayer === kind) {
+      setWeatherLayer(kind);
+    }
+  }, ms);
+}
+
+/** 全球雷达回波（RainViewer，近 10 分钟），叠加在降水层上 */
+function loadRadarLayer() {
+  var token = state.windToken;
+  fetch('https://api.rainviewer.com/public/weather-maps.json')
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (token !== state.windToken || state.weatherLayer !== 'rain' || !state.amap) return;
+      var past = d && d.radar && d.radar.past;
+      if (!past || !past.length) return;
+      var frame = past[past.length - 1];
+      var host = d.host || 'https://tilecache.rainviewer.com';
+      var tile = new AMap.TileLayer({
+        tileSize: 256,
+        zIndex: 25,
+        opacity: 0.58,
+        zooms: [0, 12],
+        getTileUrl: function (x, y, z) {
+          return host + frame.path + '/256/' + z + '/' + x + '/' + y + '/2/1_1.png';
+        }
+      });
+      tile.setMap(state.amap);
+      state.radarTile = tile;
+      scheduleWeatherRefresh('rain', 10 * 60000);
+    })
+    .catch(function () {
+      scheduleWeatherRefresh('rain', 10 * 60000);
+    });
+}
+
+/** 等经纬度云图逐行重采样到墨卡托，贴合高德底图 */
+function cloudToMercator(img, bounds) {
+  var west = bounds[0], south = bounds[1], east = bounds[2], north = bounds[3];
+  var w = 1400, h = 800;
+  var cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  var c = cv.getContext('2d');
+  var merc = function (lat) {
+    var r = Math.max(-85, Math.min(85, lat)) * Math.PI / 180;
+    return Math.log(Math.tan(Math.PI / 4 + r / 2));
+  };
+  var yN = merc(north), yS = merc(south);
+  var sh = img.naturalHeight || img.height;
+  var sw = img.naturalWidth || img.width;
+  for (var row = 0; row < h; row++) {
+    var my = yN + (yS - yN) * (row / (h - 1));
+    var lat = (2 * Math.atan(Math.exp(my)) - Math.PI / 2) * 180 / Math.PI;
+    var sy = Math.max(0, Math.min(sh - 1, (north - lat) / (north - south) * sh));
+    c.drawImage(img, 0, sy, sw, 1, 0, row, w, 1);
+  }
+  return cv.toDataURL('image/png');
+}
+
+/** 风云卫星云图（国内 NSMC 数据，服务端取最新时次） */
+function loadCloudLayer() {
+  var token = state.windToken;
+  fetch('/cw-sync/api/cloud')
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (token !== state.windToken || state.weatherLayer !== 'cloud' || !state.amap || !d || !d.ok) return;
+      var img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function () {
+        if (token !== state.windToken || !state.amap) return;
+        var url = d.url;
+        try { url = cloudToMercator(img, d.bounds); } catch (e) { /* 跨域受限时直接叠加原图 */ }
+        if (state.cloudLayer) state.cloudLayer.setMap(null);
+        state.cloudLayer = new AMap.ImageLayer({
+          url: url,
+          bounds: new AMap.Bounds([d.bounds[0], d.bounds[1]], [d.bounds[2], d.bounds[3]]),
+          zIndex: 26,
+          opacity: 0.62
+        });
+        state.cloudLayer.setMap(state.amap);
+        scheduleWeatherRefresh('cloud', 15 * 60000);
+      };
+      img.onerror = function () { scheduleWeatherRefresh('cloud', 15 * 60000); };
+      img.src = d.url;
+    })
+    .catch(function () {});
 }
 
 function showWindInfo(lat, lon, speed, dir, temp) {
