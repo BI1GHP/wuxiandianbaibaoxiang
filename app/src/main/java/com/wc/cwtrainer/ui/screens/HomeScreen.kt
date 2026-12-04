@@ -125,7 +125,7 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
         Spacer(Modifier.height(14.dp))
         UtcBjClockCard()
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         SatelliteEntryCard { onOpen(AppScreen.SATELLITE) }
 
         val last = app.prefs.lastScreen?.let { name ->
@@ -261,8 +261,8 @@ private fun SatelliteEntryCard(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF1B2430), Color(0xFF12161C))))
-            .border(1.dp, Amber.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(listOf(Amber.copy(alpha = 0.16f), Surface1)))
+            .border(1.dp, Amber.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             .clickable { onClick() }
             .padding(horizontal = 15.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically

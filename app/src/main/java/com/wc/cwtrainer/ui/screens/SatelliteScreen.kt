@@ -35,11 +35,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.wc.cwtrainer.BuildConfig
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Bg
-import com.wc.cwtrainer.ui.ScreenHeader
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 
-private const val SAT_URL = "http://103.236.93.96:3000/sat/"
+private const val SAT_URL = "http://103.236.93.96:3000/sat/?v=3.1.14"
 
 @Composable
 fun SatelliteScreen(onBack: () -> Unit) {
@@ -59,12 +58,6 @@ fun SatelliteScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Bg)) {
-        ScreenHeader(
-            title = "卫星追踪 · APRS",
-            onBack = onBack,
-            subtitle = "TIANGONG · 3D EARTH · APRS",
-            status = if (loading) "LOAD" else "LIVE"
-        )
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),

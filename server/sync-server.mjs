@@ -792,6 +792,156 @@ if (!APRS_DISABLED) {
   }, 60_000).unref()
 }
 
+/* =========================================================================
+ * 全球航班 / 航线（OpenSky 全球状态 + adsbdb 航线资料）
+ * ========================================================================= */
+let flightGlobal = { at: 0, data: null, loading: false }
+const flightBboxCache = new Map()
+const routeCache = new Map()
+
+function compactFlights(j) {
+  const list = []
+  for (const s of j.states || []) {
+    const call = String(s[1] || '').trim().toUpperCase()
+    const lat = Number(s[6])
+    const lon = Number(s[5])
+    if (!call || !Number.isFinite(lat) || !Number.isFinite(lon) || s[8]) continue
+    const alt = Number.isFinite(s[13]) ? s[13] : s[7]
+    const speed = Number.isFinite(s[9]) ? Math.round(s[9] * 3.6) : 0
+    list.push([s[0], call, Number(lat.toFixed(3)), Number(lon.toFixed(3)),
+      Math.round(alt || 0), speed, Math.round(s[10] || 0), s[2] || '', s[14] || ''])
+  }
+  return { ok: true, updatedAt: (j.time || Math.floor(Date.now() / 1000)) * 1000, count: list.length, f: list }
+}
+
+async function fetchOpenSky(bbox) {
+  let u = 'https://opensky-network.org/api/states/all'
+  if (bbox) {
+    u += '?lamin=' + bbox[0] + '&lomin=' + bbox[1] + '&lamax=' + bbox[2] + '&lomax=' + bbox[3]
+  }
+  const resp = await fetch(u, {
+    signal: AbortSignal.timeout(bbox ? 20_000 : 90_000),
+    headers: { 'user-agent': 'cw-sync/1.0' }
+  })
+  if (!resp.ok) throw new Error('OpenSky HTTP ' + resp.status)
+  return compactFlights(await resp.json())
+}
+
+async function refreshGlobalFlights() {
+  if (flightGlobal.loading) return
+  flightGlobal.loading = true
+  try {
+    const data = await fetchOpenSky(null)
+    flightGlobal = { at: Date.now(), data, loading: false }
+  } catch (err) {
+    flightGlobal.loading = false
+    flightGlobal.error = String(err && err.message || err)
+  }
+}
+
+async function fetchFlights(bbox) {
+  if (bbox) {
+    const key = bbox.join(',')
+    const hit = flightBboxCache.get(key)
+    if (hit && Date.now() - hit.at < 180_000) return hit.data
+    try {
+      const data = await fetchOpenSky(bbox)
+      flightBboxCache.set(key, { at: Date.now(), data })
+      if (flightBboxCache.size > 40) flightBboxCache.delete(flightBboxCache.keys().next().value)
+      return data
+    } catch (err) {
+      if (hit) return { ...hit.data, stale: true, error: String(err && err.message || err) }
+      return { ok: false, error: String(err && err.message || err) }
+    }
+  }
+  if (flightGlobal.data) {
+    return { ...flightGlobal.data, stale: Date.now() - flightGlobal.at > 20 * 60_000, loading: flightGlobal.loading }
+  }
+  return { ok: true, loading: true, count: 0, f: [], error: flightGlobal.error || '' }
+}
+
+function routeAirport(a) {
+  if (!a) return null
+  return {
+    iata: a.iata_code || '',
+    icao: a.icao_code || '',
+    name: a.name || '',
+    city: a.municipality || '',
+    country: a.country_name || '',
+    lat: Number(a.latitude),
+    lon: Number(a.longitude)
+  }
+}
+
+async function fetchRoute(call) {
+  const key = String(call || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
+  if (!key) return { ok: false, error: 'invalid callsign' }
+  const hit = routeCache.get(key)
+  if (hit && Date.now() - hit.at < 86400_000) return hit.data
+  try {
+    const resp = await fetch('https://api.adsbdb.com/v0/callsign/' + encodeURIComponent(key), {
+      signal: AbortSignal.timeout(12_000),
+      headers: { 'user-agent': 'cw-sync/1.0' }
+    })
+    if (!resp.ok) throw new Error('adsbdb HTTP ' + resp.status)
+    const j = await resp.json()
+    const fr = j && j.response && j.response.flightroute
+    if (!fr) throw new Error('no route data')
+    const data = {
+      ok: true,
+      call: key,
+      airline: (fr.airline && fr.airline.name) || '',
+      origin: routeAirport(fr.origin),
+      destination: routeAirport(fr.destination)
+    }
+    routeCache.set(key, { at: Date.now(), data })
+    if (routeCache.size > 500) routeCache.delete(routeCache.keys().next().value)
+    return data
+  } catch (err) {
+    const data = { ok: false, call: key, error: String(err && err.message || err) }
+    routeCache.set(key, { at: Date.now(), data })
+    return data
+  }
+}
+
+/* 实际飞行航迹（OpenSky /tracks/all），按 icao24 缓存 30 秒 */
+const trackCache = new Map()
+
+async function fetchTrack(icao) {
+  const key = String(icao || '').toLowerCase().replace(/[^a-f0-9]/g, '').slice(0, 6)
+  if (key.length !== 6) return { ok: false, error: 'invalid icao24' }
+  const hit = trackCache.get(key)
+  if (hit && Date.now() - hit.at < 30_000) return hit.data
+  try {
+    const resp = await fetch(
+      'https://opensky-network.org/api/tracks/all?icao24=' + key + '&time=0',
+      { signal: AbortSignal.timeout(12_000), headers: { 'user-agent': 'cw-sync/1.0' } }
+    )
+    if (resp.status === 404) throw new Error('暂无航迹')
+    if (!resp.ok) throw new Error('OpenSky HTTP ' + resp.status)
+    const j = await resp.json()
+    const path = (j.path || [])
+      .filter((p) => Array.isArray(p) && Number.isFinite(p[1]) && Number.isFinite(p[2]))
+      .map((p) => [Number(p[0]), Number(p[1]), Number(p[2]),
+        Math.round(Number(p[3]) || 0), Math.round(Number(p[4]) || 0)])
+    const data = {
+      ok: path.length > 0,
+      icao24: key,
+      call: String(j.callsign || '').trim(),
+      startTime: j.startTime || 0,
+      endTime: j.endTime || 0,
+      path
+    }
+    trackCache.set(key, { at: Date.now(), data })
+    if (trackCache.size > 800) trackCache.delete(trackCache.keys().next().value)
+    return data
+  } catch (err) {
+    const data = { ok: false, icao24: key, error: String(err && err.message || err) }
+    trackCache.set(key, { at: Date.now(), data })
+    return data
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   const ip = req.socket.remoteAddress || 'unknown'
   if (req.method === 'OPTIONS') {
@@ -851,6 +1001,31 @@ const server = http.createServer(async (req, res) => {
         stations: stations.slice(0, 800),
         source: 'APRS-IS'
       })
+    }
+
+    // 全球航班实时状态（OpenSky；小范围按视野查询，全球用后台快照）
+    if (pathname === '/api/flights' && req.method === 'GET') {
+      const vals = ['lamin', 'lomin', 'lamax', 'lomax'].map((k) => Number(url.searchParams.get(k)))
+      let bbox = null
+      if (vals.every((v) => Number.isFinite(v))) {
+        const latSpan = vals[2] - vals[0]
+        const lonSpan = vals[3] - vals[1]
+        if (latSpan > 0 && lonSpan > 0 && latSpan <= 80 && lonSpan <= 120) bbox = vals
+      }
+      const data = await fetchFlights(bbox)
+      return send(res, data.ok ? 200 : 503, data)
+    }
+
+    // 航班航线资料（adsbdb，按呼号缓存 1 天）
+    if (pathname === '/api/route' && req.method === 'GET') {
+      const data = await fetchRoute(url.searchParams.get('call') || '')
+      return send(res, data.ok ? 200 : 404, data)
+    }
+
+    // 实际飞行航迹（OpenSky tracks，按 icao24 缓存 30 秒）
+    if (pathname === '/api/track' && req.method === 'GET') {
+      const data = await fetchTrack(url.searchParams.get('icao24') || '')
+      return send(res, data.ok ? 200 : 404, data)
     }
 
     if (pathname === '/api/sync' && req.method === 'POST') {
@@ -1479,6 +1654,10 @@ server.listen(PORT, HOST, async () => {
 
   const removed = await cleanupExpired()
   if (removed) console.log(`启动清理: 删除 ${removed} 条过期记录`)
+
+  // 全球航班后台快照（OpenSky 全量较慢，15 分钟刷新一次）
+  refreshGlobalFlights()
+  setInterval(refreshGlobalFlights, 5 * 60_000).unref()
 
   // 每 6 小时巡检一次；unref 保证定时器不阻止进程退出
   if (TTL_MS) {
