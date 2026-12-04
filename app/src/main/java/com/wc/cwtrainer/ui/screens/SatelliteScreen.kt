@@ -1,7 +1,12 @@
 package com.wc.cwtrainer.ui.screens
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.location.LocationManager
 import android.view.ViewGroup
+import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -9,6 +14,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -20,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,13 +47,22 @@ import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 
-private const val SAT_URL = "http://103.236.93.96:3000/sat/?v=3.1.14"
+private const val SAT_URL = "http://103.236.93.96:3000/sat/?v=3.1.15"
 
 @Composable
 fun SatelliteScreen(onBack: () -> Unit) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    // 进入卫星页时申请定位权限，便于网页取用手机位置
+    LaunchedEffect(Unit) {
+        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            permissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
 
     BackHandler {
         if (webView?.canGoBack() == true) webView?.goBack() else onBack()
@@ -72,6 +90,7 @@ fun SatelliteScreen(onBack: () -> Unit) {
                             javaScriptEnabled = true
                             domStorageEnabled = true
                             databaseEnabled = true
+                            setGeolocationEnabled(true)
                             mediaPlaybackRequiresUserGesture = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                             cacheMode = WebSettings.LOAD_DEFAULT
@@ -83,11 +102,43 @@ fun SatelliteScreen(onBack: () -> Unit) {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loading = newProgress < 100
                             }
+
+                            override fun onGeolocationPermissionsShowPrompt(
+                                origin: String?,
+                                callback: GeolocationPermissions.Callback?
+                            ) {
+                                if (origin == null || callback == null) return
+                                val granted = ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                callback.invoke(origin, granted, false)
+                            }
                         }
                         addJavascriptInterface(object {
                             @android.webkit.JavascriptInterface
                             fun goHome() {
                                 post { onBack() }
+                            }
+
+                            /** 返回上次已知位置 "lat,lon"；无权限或暂无位置时返回空串 */
+                            @android.webkit.JavascriptInterface
+                            fun locate(): String {
+                                return try {
+                                    if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) !=
+                                        PackageManager.PERMISSION_GRANTED
+                                    ) return ""
+                                    val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                                        ?: return ""
+                                    val loc = listOf(
+                                        LocationManager.GPS_PROVIDER,
+                                        LocationManager.NETWORK_PROVIDER,
+                                        LocationManager.PASSIVE_PROVIDER
+                                    ).asSequence().mapNotNull { p ->
+                                        try { lm.getLastKnownLocation(p) } catch (e: Exception) { null }
+                                    }.firstOrNull()
+                                    if (loc == null) "" else "${loc.latitude},${loc.longitude}"
+                                } catch (e: Exception) {
+                                    ""
+                                }
                             }
                         }, "CWTrainerAndroid")
                         webViewClient = object : WebViewClient() {

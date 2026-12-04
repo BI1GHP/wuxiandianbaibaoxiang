@@ -847,6 +847,42 @@ if (!APRS_DISABLED) {
 }
 
 /* =========================================================================
+ * IP 归属地（城市级），供网页“我的位置”自动定位；HTTP 页面无法用 GPS 时兜底
+ * ========================================================================= */
+const geoCache = new Map()
+
+async function ipGeo(ip) {
+  const key = String(ip || '').replace(/^::ffff:/, '')
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(key)) return null
+  if (/^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(key)) return null
+  const hit = geoCache.get(key)
+  if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.data
+  try {
+    const resp = await fetch(
+      'http://ip-api.com/json/' + key + '?fields=status,country,regionName,city,lat,lon&lang=zh-CN',
+      { signal: AbortSignal.timeout(4000) }
+    )
+    const j = await resp.json()
+    const data = j.status === 'success'
+      ? {
+          ok: true,
+          lat: j.lat,
+          lon: j.lon,
+          city: j.city || '',
+          region: j.regionName || '',
+          country: j.country || '',
+          source: 'ip'
+        }
+      : { ok: false }
+    geoCache.set(key, { at: Date.now(), data })
+    if (geoCache.size > 2000) geoCache.delete(geoCache.keys().next().value)
+    return data
+  } catch {
+    return { ok: false }
+  }
+}
+
+/* =========================================================================
  * 全球航班 / 航线（OpenSky 全球状态 + adsbdb 航线资料）
  * ========================================================================= */
 let flightGlobal = { at: 0, data: null, loading: false }
@@ -1074,6 +1110,14 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/route' && req.method === 'GET') {
       const data = await fetchRoute(url.searchParams.get('call') || '')
       return send(res, data.ok ? 200 : 404, data)
+    }
+
+    // 访问者 IP 归属地（网页自动定位兜底）
+    if (pathname === '/api/geo' && req.method === 'GET') {
+      const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+      const ip = fwd || req.socket.remoteAddress || ''
+      const data = await ipGeo(ip)
+      return send(res, 200, data || { ok: false })
     }
 
     // 实际飞行航迹（OpenSky tracks，按 icao24 缓存 30 秒）

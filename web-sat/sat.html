@@ -2085,6 +2085,45 @@ function locateMe() {
   }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
 }
 
+/** 打开页面时自动定位：APP 原生 → 浏览器 GPS → 服务端 IP 归属地 */
+function autoLocate() {
+  try {
+    if (window.CWTrainerAndroid && typeof window.CWTrainerAndroid.locate === 'function') {
+      var s = String(window.CWTrainerAndroid.locate() || '');
+      var parts = s.split(',');
+      if (parts.length === 2) {
+        var la = Number(parts[0]);
+        var lo = Number(parts[1]);
+        if (isFinite(la) && isFinite(lo)) {
+          setLocation(la, lo, { source: '手机定位', recenter: true });
+          return;
+        }
+      }
+    }
+  } catch (e) { /* 原生桥不可用时继续走浏览器定位 */ }
+
+  if (navigator.geolocation && (window.isSecureContext || location.protocol === 'https:')) {
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      setLocation(pos.coords.latitude, pos.coords.longitude, { source: '手机定位', recenter: true });
+    }, function () {
+      locateByIp();
+    }, { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 });
+  } else {
+    locateByIp();
+  }
+}
+
+/** 服务端按访问 IP 估算城市级位置，HTTP 页面也能用 */
+function locateByIp() {
+  fetch('/cw-sync/api/geo').then(function (r) { return r.json(); }).then(function (d) {
+    if (!d || !d.ok || !isNum(d.lat) || !isNum(d.lon)) return;
+    setLocation(d.lat, d.lon, {
+      source: '自动定位' + (d.city ? ' · ' + d.city : ''),
+      recenter: true
+    });
+  }).catch(function () { /* 忽略 */ });
+}
+
 function updateMapHud() {
   var grid = latLonToGrid(state.lat, state.lon);
   els.mapHud.innerHTML = '<b>' + esc(fmtCoord(state.lat, state.lon)) + '</b><br>' +
@@ -5973,6 +6012,8 @@ function init() {
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) tick();
   });
+  // 首屏渲染后再自动定位，避免阻塞
+  setTimeout(autoLocate, 600);
 
   loadTLE().then(function (res) {
     var label = 'TLE ' + res.source + ' · ' + res.sats.length + ' 颗';
