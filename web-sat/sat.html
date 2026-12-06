@@ -779,6 +779,19 @@ body.is-mobile .hud-item span{font-size:9px}
 body.is-mobile .follow-foot{display:none}
 body.is-mobile .follow-hint{bottom:calc(34vh + 14px);right:8px;font-size:9px;padding:4px 7px}
 body.is-mobile .globe-hint{bottom:10px;font-size:9.5px;max-width:calc(100% - 24px);white-space:normal;text-align:center}
+
+/* ---------- 彩云雷达开通面板 ---------- */
+.caiyun-gate{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(300px,calc(100% - 32px));z-index:40;display:none;
+  background:#141b25;border:1px solid var(--line);border-radius:12px;
+  padding:14px;box-shadow:0 12px 40px rgba(0,0,0,.55);
+}
+.caiyun-gate.show{display:block}
+.caiyun-gate b{font-size:13px}
+.caiyun-gate p{margin:6px 0 10px;font-size:11px;color:var(--muted);line-height:1.5}
+.caiyun-gate input{width:100%;margin-bottom:10px}
+.caiyun-gate .gate-actions{display:flex;gap:8px}
 </style>
 </head>
 <body>
@@ -889,9 +902,18 @@ body.is-mobile .globe-hint{bottom:10px;font-size:9.5px;max-width:calc(100% - 24p
         </div>
         <div class="weather-modes" id="weatherModes" role="tablist" aria-label="天气图层">
           <button type="button" data-weather="rain" class="active">降水</button>
-          <button type="button" data-weather="snow">雪</button>
+          <button type="button" data-weather="caiyun">彩云</button>
           <button type="button" data-weather="wind">风</button>
           <button type="button" data-weather="cloud">云图</button>
+        </div>
+        <div class="caiyun-gate" id="caiyunGate">
+          <b>彩云雷达 · 会员图层</b>
+          <p>该图层为会员功能，请管理员输入管理密码开启。</p>
+          <input class="input" id="caiyunPwd" type="password" placeholder="管理密码" autocomplete="off">
+          <div class="gate-actions">
+            <button class="btn btn-amber btn-block" id="caiyunOpen" type="button">开启</button>
+            <button class="btn btn-block" id="caiyunClose" type="button">取消</button>
+          </div>
         </div>
         <div class="basemap-switch" id="basemapSwitch" role="tablist" aria-label="底图">
           <button type="button" data-base="sat" class="active">卫星地图</button>
@@ -1122,6 +1144,10 @@ var els = {
   aprsPopup: $('aprsPopup'),
   aprsModes: $('aprsModes'),
   weatherModes: $('weatherModes'),
+  caiyunGate: $('caiyunGate'),
+  caiyunPwd: $('caiyunPwd'),
+  caiyunOpen: $('caiyunOpen'),
+  caiyunClose: $('caiyunClose'),
   basemapSwitch: $('basemapSwitch'),
   aprsDensity: $('aprsDensity'),
   modeLegend: $('modeLegend'),
@@ -1191,6 +1217,8 @@ var state = {
   weatherTile: null,
   radarTile: null,
   cloudLayer: null,
+  caiyunLayer: null,
+  caiyunTimer: null,
   weatherTimer: null,
   windMarkers: [],
   windToken: 0,
@@ -3608,6 +3636,8 @@ function clearWeather() {
   if (state.weatherTile) { state.weatherTile.setMap(null); state.weatherTile = null; }
   if (state.radarTile) { state.radarTile.setMap(null); state.radarTile = null; }
   if (state.cloudLayer) { state.cloudLayer.setMap(null); state.cloudLayer = null; }
+  stopCaiyunLoop();
+  if (els.caiyunGate) els.caiyunGate.classList.remove('show');
   for (var i = 0; i < state.windMarkers.length; i++) state.windMarkers[i].setMap(null);
   state.windMarkers = [];
   if (state.aprsMode !== 'weather') setModeLegend('');
@@ -3629,7 +3659,7 @@ function addGibsLayer(layerId, matrix, maxZoom, opacity) {
 }
 
 function setWeatherLayer(kind) {
-  state.weatherLayer = kind === 'snow' || kind === 'wind' || kind === 'cloud' ? kind : 'rain';
+  state.weatherLayer = kind === 'caiyun' || kind === 'wind' || kind === 'cloud' ? kind : 'rain';
   if (els.weatherModes) {
     var btns = els.weatherModes.querySelectorAll('button');
     for (var i = 0; i < btns.length; i++) {
@@ -3642,15 +3672,85 @@ function setWeatherLayer(kind) {
     addGibsLayer('IMERG_Precipitation_Rate_30min', 'GoogleMapsCompatible_Level6', 6, 0.7);
     loadRadarLayer();
     setModeLegend('<b>降水</b> · 全球雷达回波（10 分钟）+ NASA IMERG（30 分钟）');
-  } else if (state.weatherLayer === 'snow') {
-    addGibsLayer('MODIS_Terra_NDSI_Snow_Cover', 'GoogleMapsCompatible_Level8', 8, 0.72);
-    setModeLegend('<b>积雪</b> · NASA GIBS MODIS · 每日更新');
+  } else if (state.weatherLayer === 'caiyun') {
+    loadCaiyunLayer();
   } else if (state.weatherLayer === 'cloud') {
     loadCloudLayer();
     setModeLegend('<b>云图</b> · 风云卫星红外拼图 · 逐小时更新');
   } else {
     loadWindField();
   }
+}
+
+/** 彩云雷达图层：会员功能，服务端签名并代理，密钥不下发前端 */
+function loadCaiyunLayer() {
+  var token = state.windToken;
+  fetch('/cw-sync/api/weather/config')
+    .then(function (r) { return r.json(); })
+    .then(function (cfg) {
+      if (token !== state.windToken || state.weatherLayer !== 'caiyun') return;
+      if (!cfg || !cfg.ok || !cfg.caiyun || !cfg.caiyun.enabled) {
+        if (els.caiyunGate) els.caiyunGate.classList.add('show');
+        setModeLegend('<b>彩云雷达</b> · 会员图层 · 需管理员开启');
+        return;
+      }
+      if (els.caiyunGate) els.caiyunGate.classList.remove('show');
+      fetch('/cw-sync/api/weather/caiyun')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (token !== state.windToken || state.weatherLayer !== 'caiyun' || !state.amap) return;
+          if (!d || !d.ok || !d.images || !d.images.length) {
+            var why = (d && d.reason) || '暂无数据';
+            if (/sign|token|unauthorized|rate/i.test(why)) {
+              why = '彩云凭证未获图层权限，请联系彩云开通雷达图层';
+            }
+            setModeLegend('<b>彩云雷达</b> · ' + why);
+            return;
+          }
+          startCaiyunLoop(d, token);
+          scheduleWeatherRefresh('caiyun', 5 * 60000);
+        })
+        .catch(function () {});
+    })
+    .catch(function () {});
+}
+
+function stopCaiyunLoop() {
+  if (state.caiyunTimer) { clearInterval(state.caiyunTimer); state.caiyunTimer = null; }
+  if (state.caiyunLayer) { state.caiyunLayer.setMap(null); state.caiyunLayer = null; }
+}
+
+function startCaiyunLoop(d, token) {
+  stopCaiyunLoop();
+  var frames = d.images;
+  if (!frames.length) return;
+  // 预加载全部帧，轮播时直接命中缓存
+  for (var i = 0; i < frames.length; i++) {
+    var pre = new Image();
+    pre.src = '/cw-sync/api/weather/caiyun/img?i=' + frames[i].i;
+  }
+  var last = frames[frames.length - 1];
+  var when = last && last.t ? new Date(last.t * 1000) : new Date();
+  var hh = ('0' + when.getHours()).slice(-2) + ':' + ('0' + when.getMinutes()).slice(-2);
+  setModeLegend('<b>彩云雷达</b> · 会员图层 · ' + frames.length + ' 帧 · 最近 ' + hh);
+  var idx = frames.length - 1;
+  var show = function () {
+    if (token !== state.windToken || !state.amap || state.weatherLayer !== 'caiyun') return;
+    var f = frames[idx];
+    var b = f.bounds || [3.9, 71.9, 57.9, 150.6];
+    var next = new AMap.ImageLayer({
+      url: '/cw-sync/api/weather/caiyun/img?i=' + f.i,
+      bounds: new AMap.Bounds([b[1], b[0]], [b[3], b[2]]),
+      zIndex: 27,
+      opacity: 0.75
+    });
+    next.setMap(state.amap);
+    if (state.caiyunLayer) state.caiyunLayer.setMap(null);
+    state.caiyunLayer = next;
+    idx = (idx + 1) % frames.length;
+  };
+  show();
+  state.caiyunTimer = setInterval(show, 700);
 }
 
 /** 定时刷新当前天气图层（云图 15 分钟、雷达 10 分钟） */
@@ -6020,6 +6120,33 @@ function bindUI() {
     var btn = ev.target.closest ? ev.target.closest('button') : null;
     if (!btn) return;
     setWeatherLayer(btn.getAttribute('data-weather'));
+  });
+  if (els.caiyunOpen) els.caiyunOpen.addEventListener('click', function () {
+    var pwd = els.caiyunPwd ? els.caiyunPwd.value.trim() : '';
+    if (!pwd) { showToast('请输入管理密码', true); return; }
+    els.caiyunOpen.disabled = true;
+    fetch('/cw-sync/api/admin/weather', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: pwd, enabled: true })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      els.caiyunOpen.disabled = false;
+      if (d && d.ok) {
+        if (els.caiyunPwd) els.caiyunPwd.value = '';
+        if (els.caiyunGate) els.caiyunGate.classList.remove('show');
+        showToast('彩云图层已开启');
+        loadCaiyunLayer();
+      } else {
+        showToast((d && d.error) || '开启失败', true);
+      }
+    }).catch(function () {
+      els.caiyunOpen.disabled = false;
+      showToast('开启失败，请稍后重试', true);
+    });
+  });
+  if (els.caiyunClose) els.caiyunClose.addEventListener('click', function () {
+    if (els.caiyunGate) els.caiyunGate.classList.remove('show');
+    setWeatherLayer('rain');
   });
   if (els.basemapSwitch) els.basemapSwitch.addEventListener('click', function (ev) {
     var btn = ev.target.closest ? ev.target.closest('button') : null;

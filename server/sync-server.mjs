@@ -33,7 +33,7 @@
  */
 import http from 'node:http'
 import net from 'node:net'
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdir, readdir, readFile, unlink, writeFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,6 +65,24 @@ const DEFAULT_MEMBER = { enabled: false, price: 18, updatedAt: 0 }
 /** 兑换码（卡密）：支付渠道接入前的开通方式 */
 const CODES_FILE = path.join(DATA_DIR, 'codes.json')
 
+/** 彩云天气图层：凭证仅保存在服务端，默认关闭，由管理员用管理密码开启 */
+const WEATHER_FILE = path.join(DATA_DIR, 'weather.json')
+let weatherCfg = { caiyun: { enabled: false, appKey: '', appSecret: '', updatedAt: 0 } }
+try {
+  const savedWeather = JSON.parse(await readFile(WEATHER_FILE, 'utf8'))
+  if (savedWeather && savedWeather.caiyun) {
+    weatherCfg.caiyun = { ...weatherCfg.caiyun, ...savedWeather.caiyun }
+  }
+} catch {
+  // 首次运行无配置文件
+}
+if (!weatherCfg.caiyun.appKey && process.env.CAIYUN_APP_KEY) weatherCfg.caiyun.appKey = process.env.CAIYUN_APP_KEY
+if (!weatherCfg.caiyun.appSecret && process.env.CAIYUN_APP_SECRET) weatherCfg.caiyun.appSecret = process.env.CAIYUN_APP_SECRET
+
+async function saveWeatherCfg() {
+  await writeFile(WEATHER_FILE, JSON.stringify(weatherCfg), { encoding: 'utf8', mode: 0o600 })
+}
+
 /** 管理后台密码：默认 Hz@18601044023，可用 ADMIN_PASSWORD 覆盖 */
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Hz@18601044023'
 
@@ -94,8 +112,8 @@ async function cleanupExpired() {
   const files = await readdir(DATA_DIR).catch(() => [])
   for (const name of files) {
     if (!name.endsWith('.json')) continue
-    // 会员开关与兑换码不是同步记录，不参与过期清理
-    if (name === 'member.json' || name === 'codes.json') continue
+    // 会员开关、兑换码、天气图层配置不是同步记录，不参与过期清理
+    if (name === 'member.json' || name === 'codes.json' || name === 'weather.json') continue
     const file = path.join(DATA_DIR, name)
     try {
       const record = JSON.parse(await readFile(file, 'utf8'))
@@ -922,6 +940,83 @@ async function latestCloud() {
 }
 
 /* =========================================================================
+ * 彩云天气雷达图层（增值服务，需管理员开启；AppKey/Secret 不下发前端）
+ * ========================================================================= */
+let caiyunCache = { at: 0, data: null, raw: [] }
+
+/** 彩云 v1 签名：HMAC-SHA256(method:path:query:appKey:nonce:timestamp) → base64url */
+function caiyunSign(appKey, appSecret, pathname, query, padded) {
+  const nonce = randomUUID()
+  const ts = String(Math.floor(Date.now() / 1000))
+  const enc = (s) => encodeURIComponent(String(s))
+    .replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+    .replace(/%20/g, '+')
+  const qs = Object.keys(query).sort().map((k) => `${enc(k)}=${enc(query[k])}`).join('&')
+  const sts = ['GET', pathname, qs, appKey, nonce, ts].join(':')
+  let sig = createHmac('sha256', appSecret).update(sts).digest('base64')
+    .replace(/\+/g, '-').replace(/\//g, '_')
+  if (!padded) sig = sig.replace(/=+$/, '')
+  return { qs, headers: { 'x-cy-nonce': nonce, 'x-cy-timestamp': ts, 'x-cy-signature': sig } }
+}
+
+/** 调用彩云接口：兼容 v1 query token / v1 头部 app-key / 签名 padding 差异 */
+async function caiyunRequest(pathname, query) {
+  const { appKey, appSecret } = weatherCfg.caiyun
+  const attempts = [
+    { mode: 'v1-header', path: pathname, query: { ...query }, headerKey: true }
+  ]
+  let result = { status: 0, data: null, mode: '' }
+  for (const a of attempts) {
+    for (const padded of [true, false]) {
+      const { qs, headers } = caiyunSign(appKey, appSecret, a.path, a.query, padded)
+      if (a.headerKey) headers['x-cy-app-key'] = appKey
+      try {
+        const resp = await fetch(`https://api.caiyunapp.com${a.path}?${qs}`, {
+          headers,
+          signal: AbortSignal.timeout(8000)
+        })
+        const text = await resp.text()
+        try {
+          result = { status: resp.status, data: JSON.parse(text), mode: a.mode }
+        } catch {
+          result = { status: resp.status, data: null, mode: a.mode }
+        }
+        if (resp.status === 200 && result.data && result.data.status === 'ok') return result
+        if (resp.status === 429) return result
+        if (resp.status !== 401 && resp.status !== 403) break
+      } catch {
+        result = { status: 0, data: null, mode: a.mode }
+        break
+      }
+    }
+  }
+  return result
+}
+
+/** 拉取雷达拼图（20 帧），图片地址仅服务端持有 */
+async function caiyunRadar() {
+  const cfg = weatherCfg.caiyun
+  if (!cfg.enabled) return { ok: false, reason: 'disabled' }
+  if (!cfg.appKey || !cfg.appSecret) return { ok: false, reason: '未配置彩云凭证' }
+  if (caiyunCache.data && Date.now() - caiyunCache.at < 60_000) return caiyunCache.data
+  const r = await caiyunRequest('/v1/radar/images', {
+    lon: '116.4', lat: '39.9', level: '2', world_map: 'true'
+  })
+  const j = r.data
+  if (!j || j.status !== 'ok' || !Array.isArray(j.images) || !j.images.length) {
+    const fail = { ok: false, reason: (j && j.msg) || ('http-' + r.status), mode: r.mode || '' }
+    // 失败结果短时缓存，避免频繁触发上游限流
+    caiyunCache = { at: Date.now(), data: fail, raw: [] }
+    return fail
+  }
+  const raw = j.images.map((it) => String(it[0]))
+  const images = j.images.map((it, i) => ({ i, t: Number(it[1]) || 0, bounds: it[2] }))
+  const data = { ok: true, station: j.station || 'CN03', images }
+  caiyunCache = { at: Date.now(), data, raw }
+  return data
+}
+
+/* =========================================================================
  * 全球航班 / 航线（OpenSky 全球状态 + adsbdb 航线资料）
  * ========================================================================= */
 let flightGlobal = { at: 0, data: null, loading: false }
@@ -1149,6 +1244,58 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/route' && req.method === 'GET') {
       const data = await fetchRoute(url.searchParams.get('call') || '')
       return send(res, data.ok ? 200 : 404, data)
+    }
+
+    // 天气图层配置（公开，仅返回开关状态）
+    if (pathname === '/api/weather/config' && req.method === 'GET') {
+      return send(res, 200, { ok: true, caiyun: { enabled: !!weatherCfg.caiyun.enabled } })
+    }
+
+    // 彩云雷达帧列表（会员图层，需管理员开启）
+    if (pathname === '/api/weather/caiyun' && req.method === 'GET') {
+      return send(res, 200, await caiyunRadar())
+    }
+
+    // 彩云雷达图片代理（图片地址与凭证不下发前端）
+    if (pathname === '/api/weather/caiyun/img' && req.method === 'GET') {
+      if (!weatherCfg.caiyun.enabled) return send(res, 403, { ok: false })
+      const idx = Number(url.searchParams.get('i'))
+      const target = Number.isInteger(idx) ? caiyunCache.raw[idx] : ''
+      if (!target) return send(res, 404, { ok: false })
+      if (!/^https?:\/\/[a-z0-9.-]+\.caiyunapp\.com\//i.test(target)) return send(res, 400, { ok: false })
+      const img = await fetch(target, { signal: AbortSignal.timeout(10000) })
+      if (!img.ok) return send(res, 502, { ok: false })
+      const buf = Buffer.from(await img.arrayBuffer())
+      res.writeHead(200, {
+        'content-type': img.headers.get('content-type') || 'image/png',
+        'cache-control': 'public, max-age=180',
+        'access-control-allow-origin': '*'
+      })
+      return res.end(buf)
+    }
+
+    // 管理员开启 / 关闭彩云雷达图层
+    if (pathname === '/api/admin/weather' && req.method === 'POST') {
+      let body = {}
+      try {
+        body = JSON.parse((await readBody(req)) || '{}')
+      } catch {
+        body = {}
+      }
+      if (String((body && body.password) || '') !== ADMIN_PASSWORD) {
+        return send(res, 403, { ok: false, error: '密码错误' })
+      }
+      const c = weatherCfg.caiyun
+      if (typeof body.enabled === 'boolean') {
+        if (body.enabled && (!c.appKey || !c.appSecret)) {
+          return send(res, 400, { ok: false, error: '未配置彩云凭证' })
+        }
+        c.enabled = body.enabled
+      }
+      c.updatedAt = Date.now()
+      await saveWeatherCfg()
+      caiyunCache = { at: 0, data: null, raw: [] }
+      return send(res, 200, { ok: true, enabled: c.enabled })
     }
 
     // 风云卫星云图（国内数据，最新时次）
