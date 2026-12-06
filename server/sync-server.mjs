@@ -960,7 +960,7 @@ async function caiyunWeather(lon, lat) {
   const tokens = [cfg.appKey, cfg.appSecret].filter(Boolean)
   for (const token of tokens) {
     try {
-      const url = `https://api.caiyunapp.com/v2.6/${token}/${lng.toFixed(2)},${lati.toFixed(2)}/weather?alert=false`
+      const url = `https://api.caiyunapp.com/v2.6/${token}/${lng.toFixed(2)},${lati.toFixed(2)}/weather?alert=false&unit=metric:v2`
       const resp = await fetch(url, { signal: AbortSignal.timeout(8000) })
       const j = await resp.json()
       if (!j || j.status !== 'ok' || !j.result) {
@@ -971,7 +971,26 @@ async function caiyunWeather(lon, lat) {
       const r = j.result
       const rt = r.realtime || {}
       const local = (rt.precipitation && rt.precipitation.local) || {}
-      const minutely = (r.minutely && r.minutely.precipitation_2h) || []
+      let minutely = (r.minutely && r.minutely.precipitation_2h) || []
+      // 综合天气接口未带分钟级时，单独补一次分钟级预报
+      if (!minutely.length) {
+        try {
+          const mr = await fetch(
+            `https://api.caiyunapp.com/v2.6/${token}/${lng.toFixed(2)},${lati.toFixed(2)}/minutely?alert=false&unit=metric:v2`,
+            { signal: AbortSignal.timeout(8000) }
+          )
+          const mj = await mr.json()
+          if (mj && mj.status === 'ok' && mj.result && mj.result.minutely) {
+            minutely = mj.result.minutely.precipitation_2h || []
+          }
+        } catch {
+          // 分钟级失败不影响实时降水
+        }
+      }
+      const minutelyArr = minutely.slice(0, 120).map((v) => Number(v) || 0)
+      const hourlyArr = (r.hourly && r.hourly.precipitation)
+        ? r.hourly.precipitation.slice(0, 12).map((v) => Number(v) || 0)
+        : []
       data = {
         ok: true,
         lon: lng,
@@ -980,7 +999,9 @@ async function caiyunWeather(lon, lat) {
         datasource: local.datasource || (r.minutely && r.minutely.datasource) || '',
         temperature: Number(rt.temperature),
         skycon: rt.skycon || '',
-        minutely: minutely.slice(0, 120).map((v) => Number(v) || 0),
+        snow: /SNOW/i.test(rt.skycon || ''),
+        minutely: minutelyArr,
+        hourly: hourlyArr,
         updatedAt: now
       }
       break
@@ -1257,7 +1278,7 @@ const server = http.createServer(async (req, res) => {
       }
       const c = weatherCfg.caiyun
       if (typeof body.enabled === 'boolean') {
-        if (body.enabled && (!c.appKey || !c.appSecret)) {
+        if (body.enabled && !c.appKey) {
           return send(res, 400, { ok: false, error: '未配置彩云凭证' })
         }
         c.enabled = body.enabled

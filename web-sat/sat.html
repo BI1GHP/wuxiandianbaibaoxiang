@@ -3734,11 +3734,17 @@ function loadCaiyunLayer() {
     .catch(function () {});
 }
 
-function caiyunLevel(v) {
-  if (v <= 0.03) return '无降水';
-  if (v < 0.25) return '小雨';
-  if (v < 0.35) return '中雨';
-  if (v < 0.48) return '大雨';
+function caiyunLevel(v, snow) {
+  if (v <= 0.05) return '无降水';
+  if (snow) {
+    if (v < 1) return '小雪';
+    if (v < 3) return '中雪';
+    if (v < 6) return '大雪';
+    return '暴雪';
+  }
+  if (v < 2.5) return '小雨';
+  if (v < 8) return '中雨';
+  if (v < 16) return '大雨';
   return '暴雨';
 }
 
@@ -3760,7 +3766,7 @@ function queryCaiyunPoint(lon, lat) {
 }
 
 function renderCaiyunPoint(d) {
-  var lvl = caiyunLevel(d.intensity);
+  var lvl = caiyunLevel(d.intensity, d.snow);
   var now = new Date(d.updatedAt || Date.now());
   var hh = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
   if (state.caiyunMarker) state.caiyunMarker.setMap(null);
@@ -3771,28 +3777,37 @@ function renderCaiyunPoint(d) {
       Number(d.intensity).toFixed(1) + '</div>'
   });
   state.caiyunMarker.setMap(state.amap);
-  var vals = d.minutely || [];
+  var minute = d.minutely && d.minutely.length ? d.minutely : null;
+  var hourly = (!minute && d.hourly && d.hourly.length) ? d.hourly : null;
+  var vals = minute || hourly || [];
+  var step = minute ? 4 : 1;
+  var count = minute ? Math.ceil(vals.length / step) : vals.length;
   var max = 0.1;
   for (var i = 0; i < vals.length; i++) if (vals[i] > max) max = vals[i];
   var bars = '';
-  for (var j = 0; j < vals.length; j += 4) {
+  for (var j = 0; j < vals.length; j += step) {
     var hgt = Math.max(1, Math.round((vals[j] / max) * 34));
-    bars += '<i style="left:' + (j / 4 * (100 / 30)).toFixed(2) + '%;height:' + hgt + 'px"></i>';
+    var slot = j / step;
+    var wid = minute ? 1.6 : Math.max(2, 100 / count - 2);
+    bars += '<i style="left:' + (slot * (100 / count)).toFixed(2) + '%;width:' +
+      wid.toFixed(2) + '%;height:' + hgt + 'px"></i>';
   }
+  var sub = minute ? '未来 2 小时逐分钟' : (hourly ? '未来 12 小时逐小时' : '未来预报');
+  var src = d.datasource === 'radar' ? '雷达实测' : (d.datasource || '彩云');
   if (els.caiyunPanel) {
     els.caiyunPanel.innerHTML =
-      '<div class="cp-head"><b>彩云分钟级降水</b><span>' + hh + '</span>' +
+      '<div class="cp-head"><b>彩云降水</b><span>' + hh + '</span>' +
       '<button type="button" class="cp-close" id="caiyunPanelClose">×</button></div>' +
       '<div class="cp-now"><b>' + Number(d.intensity).toFixed(2) + '</b> mm/h <em>' + lvl + '</em></div>' +
-      '<div class="cp-sub">未来 2 小时 · ' +
-      (d.datasource === 'radar' ? '雷达实测' : (d.datasource || '彩云')) + '</div>' +
+      '<div class="cp-sub">' + sub + ' · ' + src +
+      (isNum(d.temperature) ? ' · ' + Number(d.temperature).toFixed(1) + '℃' : '') + '</div>' +
       '<div class="cp-bars">' + bars + '</div>' +
       '<div class="cp-foot">' + Number(d.lon).toFixed(3) + ', ' + Number(d.lat).toFixed(3) + '</div>';
     els.caiyunPanel.classList.add('show');
     var cb = document.getElementById('caiyunPanelClose');
     if (cb) cb.addEventListener('click', function () { els.caiyunPanel.classList.remove('show'); });
   }
-  setModeLegend('<b>彩云降水</b> · ' + lvl + ' · 未来 2 小时分钟级预报');
+  setModeLegend('<b>彩云降水</b> · ' + lvl + ' · ' + sub);
 }
 
 function clearCaiyunPoint() {
