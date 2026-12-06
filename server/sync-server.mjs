@@ -33,7 +33,7 @@
  */
 import http from 'node:http'
 import net from 'node:net'
-import { createHash, createHmac, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdir, readdir, readFile, unlink, writeFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -940,79 +940,62 @@ async function latestCloud() {
 }
 
 /* =========================================================================
- * 彩云天气雷达图层（增值服务，需管理员开启；AppKey/Secret 不下发前端）
+ * 彩云天气 v2.6 分钟级降水（点数据，需管理员开启；凭证不下发前端）
  * ========================================================================= */
-let caiyunCache = { at: 0, data: null, raw: [] }
+const caiyunCache = new Map()
 
-/** 彩云 v1 签名：HMAC-SHA256(method:path:query:appKey:nonce:timestamp) → base64url */
-function caiyunSign(appKey, appSecret, pathname, query, padded) {
-  const nonce = randomUUID()
-  const ts = String(Math.floor(Date.now() / 1000))
-  const enc = (s) => encodeURIComponent(String(s))
-    .replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())
-    .replace(/%20/g, '+')
-  const qs = Object.keys(query).sort().map((k) => `${enc(k)}=${enc(query[k])}`).join('&')
-  const sts = ['GET', pathname, qs, appKey, nonce, ts].join(':')
-  let sig = createHmac('sha256', appSecret).update(sts).digest('base64')
-    .replace(/\+/g, '-').replace(/\//g, '_')
-  if (!padded) sig = sig.replace(/=+$/, '')
-  return { qs, headers: { 'x-cy-nonce': nonce, 'x-cy-timestamp': ts, 'x-cy-signature': sig } }
-}
-
-/** 调用彩云接口：兼容 v1 query token / v1 头部 app-key / 签名 padding 差异 */
-async function caiyunRequest(pathname, query) {
-  const { appKey, appSecret } = weatherCfg.caiyun
-  const attempts = [
-    { mode: 'v1-header', path: pathname, query: { ...query }, headerKey: true }
-  ]
-  let result = { status: 0, data: null, mode: '' }
-  for (const a of attempts) {
-    for (const padded of [true, false]) {
-      const { qs, headers } = caiyunSign(appKey, appSecret, a.path, a.query, padded)
-      if (a.headerKey) headers['x-cy-app-key'] = appKey
-      try {
-        const resp = await fetch(`https://api.caiyunapp.com${a.path}?${qs}`, {
-          headers,
-          signal: AbortSignal.timeout(8000)
-        })
-        const text = await resp.text()
-        try {
-          result = { status: resp.status, data: JSON.parse(text), mode: a.mode }
-        } catch {
-          result = { status: resp.status, data: null, mode: a.mode }
-        }
-        if (resp.status === 200 && result.data && result.data.status === 'ok') return result
-        if (resp.status === 429) return result
-        if (resp.status !== 401 && resp.status !== 403) break
-      } catch {
-        result = { status: 0, data: null, mode: a.mode }
-        break
-      }
-    }
-  }
-  return result
-}
-
-/** 拉取雷达拼图（20 帧），图片地址仅服务端持有 */
-async function caiyunRadar() {
+/** 查询指定坐标的彩云实时天气 + 未来 2 小时分钟级降水 */
+async function caiyunWeather(lon, lat) {
   const cfg = weatherCfg.caiyun
   if (!cfg.enabled) return { ok: false, reason: 'disabled' }
-  if (!cfg.appKey || !cfg.appSecret) return { ok: false, reason: '未配置彩云凭证' }
-  if (caiyunCache.data && Date.now() - caiyunCache.at < 60_000) return caiyunCache.data
-  const r = await caiyunRequest('/v1/radar/images', {
-    lon: '116.4', lat: '39.9', level: '2', world_map: 'true'
-  })
-  const j = r.data
-  if (!j || j.status !== 'ok' || !Array.isArray(j.images) || !j.images.length) {
-    const fail = { ok: false, reason: (j && j.msg) || ('http-' + r.status), mode: r.mode || '' }
-    // 失败结果短时缓存，避免频繁触发上游限流
-    caiyunCache = { at: Date.now(), data: fail, raw: [] }
-    return fail
+  if (!cfg.appKey) return { ok: false, reason: '未配置彩云凭证' }
+  const lng = Math.round(lon * 100) / 100
+  const lati = Math.round(lat * 100) / 100
+  const key = lng + ',' + lati
+  const now = Date.now()
+  const hit = caiyunCache.get(key)
+  if (hit && now - hit.at < 120_000) return hit.data
+  let data = { ok: false, reason: 'api' }
+  // 兼容不同控制台签发的凭证：先 AppKey，再尝试 AppSecret 作为 token
+  const tokens = [cfg.appKey, cfg.appSecret].filter(Boolean)
+  for (const token of tokens) {
+    try {
+      const url = `https://api.caiyunapp.com/v2.6/${token}/${lng.toFixed(2)},${lati.toFixed(2)}/weather?alert=false`
+      const resp = await fetch(url, { signal: AbortSignal.timeout(8000) })
+      const j = await resp.json()
+      if (!j || j.status !== 'ok' || !j.result) {
+        data = { ok: false, reason: (j && (j.error || j.status)) || 'api' }
+        if (!/invalid/i.test(String(data.reason))) break
+        continue
+      }
+      const r = j.result
+      const rt = r.realtime || {}
+      const local = (rt.precipitation && rt.precipitation.local) || {}
+      const minutely = (r.minutely && r.minutely.precipitation_2h) || []
+      data = {
+        ok: true,
+        lon: lng,
+        lat: lati,
+        intensity: Number(local.intensity) || 0,
+        datasource: local.datasource || (r.minutely && r.minutely.datasource) || '',
+        temperature: Number(rt.temperature),
+        skycon: rt.skycon || '',
+        minutely: minutely.slice(0, 120).map((v) => Number(v) || 0),
+        updatedAt: now
+      }
+      break
+    } catch {
+      data = { ok: false, reason: '网络异常' }
+      break
+    }
   }
-  const raw = j.images.map((it) => String(it[0]))
-  const images = j.images.map((it, i) => ({ i, t: Number(it[1]) || 0, bounds: it[2] }))
-  const data = { ok: true, station: j.station || 'CN03', images }
-  caiyunCache = { at: Date.now(), data, raw }
+  caiyunCache.set(key, { at: now, data })
+  if (caiyunCache.size > 800) {
+    for (const k of caiyunCache.keys()) {
+      caiyunCache.delete(k)
+      if (caiyunCache.size <= 400) break
+    }
+  }
   return data
 }
 
@@ -1251,27 +1234,14 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, caiyun: { enabled: !!weatherCfg.caiyun.enabled } })
     }
 
-    // 彩云雷达帧列表（会员图层，需管理员开启）
-    if (pathname === '/api/weather/caiyun' && req.method === 'GET') {
-      return send(res, 200, await caiyunRadar())
-    }
-
-    // 彩云雷达图片代理（图片地址与凭证不下发前端）
-    if (pathname === '/api/weather/caiyun/img' && req.method === 'GET') {
-      if (!weatherCfg.caiyun.enabled) return send(res, 403, { ok: false })
-      const idx = Number(url.searchParams.get('i'))
-      const target = Number.isInteger(idx) ? caiyunCache.raw[idx] : ''
-      if (!target) return send(res, 404, { ok: false })
-      if (!/^https?:\/\/[a-z0-9.-]+\.caiyunapp\.com\//i.test(target)) return send(res, 400, { ok: false })
-      const img = await fetch(target, { signal: AbortSignal.timeout(10000) })
-      if (!img.ok) return send(res, 502, { ok: false })
-      const buf = Buffer.from(await img.arrayBuffer())
-      res.writeHead(200, {
-        'content-type': img.headers.get('content-type') || 'image/png',
-        'cache-control': 'public, max-age=180',
-        'access-control-allow-origin': '*'
-      })
-      return res.end(buf)
+    // 彩云分钟级降水（点数据，需管理员开启）
+    if (pathname === '/api/weather/precip' && req.method === 'GET') {
+      const lon = Number(url.searchParams.get('lon'))
+      const lat = Number(url.searchParams.get('lat'))
+      if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+        return send(res, 400, { ok: false, error: '坐标无效' })
+      }
+      return send(res, 200, await caiyunWeather(lon, lat))
     }
 
     // 管理员开启 / 关闭彩云雷达图层
@@ -1294,7 +1264,7 @@ const server = http.createServer(async (req, res) => {
       }
       c.updatedAt = Date.now()
       await saveWeatherCfg()
-      caiyunCache = { at: 0, data: null, raw: [] }
+      caiyunCache.clear()
       return send(res, 200, { ok: true, enabled: c.enabled })
     }
 
