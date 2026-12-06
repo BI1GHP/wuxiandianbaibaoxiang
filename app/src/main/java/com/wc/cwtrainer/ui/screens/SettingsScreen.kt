@@ -43,8 +43,6 @@ import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.BuildConfig
 import com.wc.cwtrainer.core.Backup
-import com.wc.cwtrainer.core.InputMode
-import com.wc.cwtrainer.core.KeyMode
 import com.wc.cwtrainer.core.ThemeMode
 import com.wc.cwtrainer.core.UpdateManager
 import com.wc.cwtrainer.ui.Amber
@@ -312,40 +310,10 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
 
             SectionCard {
-                SectionTitle("发码")
+                SectionTitle("外部解码")
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("手键模式", s.keyMode == KeyMode.STRAIGHT) {
-                        app.prefs.update { it.copy(keyMode = KeyMode.STRAIGHT) }
-                    }
-                    Pill("自动键模式", s.keyMode == KeyMode.PADDLE) {
-                        app.prefs.update { it.copy(keyMode = KeyMode.PADDLE) }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "IAMBIC 记忆（B 模式）",
-                            color = TextMain,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            text = "自动键双桨同时按下时交替发码，并记忆反向桨",
-                            color = TextDim,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Switch(
-                        checked = s.iambicB,
-                        onCheckedChange = { v -> app.prefs.update { it.copy(iambicB = v) } }
-                    )
-                }
                 LabeledSlider(
-                    label = "外部输入灵敏度",
+                    label = "输入灵敏度",
                     value = s.micSensitivity,
                     range = 0f..1f,
                     valueText = "${(s.micSensitivity * 100).roundToInt()}%",
@@ -354,7 +322,7 @@ fun SettingsScreen(
                     app.prefs.update { it.copy(micSensitivity = v) }
                 }
                 LabeledSlider(
-                    label = "外部检测音调频率",
+                    label = "目标音调频率",
                     value = s.extToneHz.toFloat(),
                     range = 300f..900f,
                     valueText = "${s.extToneHz} Hz",
@@ -362,15 +330,11 @@ fun SettingsScreen(
                 ) { v ->
                     app.prefs.update { it.copy(extToneHz = v.roundToInt()) }
                 }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("默认屏幕按键", s.inputSource == InputMode.SCREEN) {
-                        app.prefs.update { it.copy(inputSource = InputMode.SCREEN) }
-                    }
-                    Pill("默认音频接口", s.inputSource == InputMode.AUDIO) {
-                        app.prefs.update { it.copy(inputSource = InputMode.AUDIO) }
-                    }
-                }
+                Text(
+                    text = "麦克风解码与 RTL-SDR 解码共用该音调；空闲时会自动跟频。",
+                    color = TextDim,
+                    fontSize = 11.sp
+                )
             }
 
             Spacer(Modifier.height(10.dp))

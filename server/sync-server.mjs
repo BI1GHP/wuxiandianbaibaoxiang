@@ -581,6 +581,165 @@ async function serveStatic(res, pathname) {
   }
 }
 
+// ---------- WebSocket 桥接：rtl_tcp / rigctld ----------
+// 浏览器无法直接建 TCP 连接，这里做最小 WebSocket 代理：
+//   /ws/iq?host=192.168.1.20&port=1234   → rtl_tcp（二进制透传）
+//   /ws/rig?host=192.168.1.20&port=4532  → hamlib rigctld（文本透传）
+// 仅允许私网 IPv4 / localhost，避免被当成任意 TCP 代理。
+
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+
+function wsFrame(payload, opcode = 2) {
+  const data = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload))
+  const len = data.length
+  let head
+  if (len < 126) {
+    head = Buffer.from([0x80 | opcode, len])
+  } else if (len < 65536) {
+    head = Buffer.alloc(4)
+    head[0] = 0x80 | opcode
+    head[1] = 126
+    head.writeUInt16BE(len, 2)
+  } else {
+    head = Buffer.alloc(10)
+    head[0] = 0x80 | opcode
+    head[1] = 127
+    head.writeUInt32BE(0, 2)
+    head.writeUInt32BE(len, 6)
+  }
+  return Buffer.concat([head, data])
+}
+
+function wsParser(onText, onBinary, onPing, onClose) {
+  let buf = Buffer.alloc(0)
+  return (chunk) => {
+    buf = Buffer.concat([buf, chunk])
+    while (buf.length >= 2) {
+      const b0 = buf[0]
+      const b1 = buf[1]
+      const op = b0 & 0x0f
+      const masked = (b1 & 0x80) !== 0
+      let len = b1 & 0x7f
+      let off = 2
+      if (len === 126) {
+        if (buf.length < 4) return
+        len = buf.readUInt16BE(2)
+        off = 4
+      } else if (len === 127) {
+        if (buf.length < 10) return
+        len = Number(buf.readBigUInt64BE(2))
+        off = 10
+      }
+      const maskLen = masked ? 4 : 0
+      if (buf.length < off + maskLen + len) return
+      let payload = buf.subarray(off + maskLen, off + maskLen + len)
+      if (masked) {
+        const mask = buf.subarray(off, off + 4)
+        payload = Buffer.from(payload)
+        for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3]
+      }
+      buf = buf.subarray(off + maskLen + len)
+      if (op === 0x8) {
+        onClose()
+        return
+      }
+      if (op === 0x9) {
+        onPing(payload)
+        continue
+      }
+      if (op === 0xa) continue
+      if (op === 0x1) onText(payload.toString('utf8'))
+      else if (op === 0x2) onBinary(payload)
+    }
+  }
+}
+
+function isPrivateHost(host) {
+  if (host === 'localhost') return true
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false
+  const p = host.split('.').map(Number)
+  if (p.some((n) => n < 0 || n > 255)) return false
+  return (
+    p[0] === 10 ||
+    p[0] === 127 ||
+    (p[0] === 192 && p[1] === 168) ||
+    (p[0] === 172 && p[1] >= 16 && p[1] <= 31)
+  )
+}
+
+function handleWsUpgrade(req, socket, head) {
+  const url = new URL(req.url || '/', 'http://localhost')
+  if (url.pathname !== '/ws/iq' && url.pathname !== '/ws/rig') {
+    socket.end('HTTP/1.1 404 Not Found\r\n\r\n')
+    return
+  }
+  const host = String(url.searchParams.get('host') || '').trim()
+  const port = Number(url.searchParams.get('port'))
+  if (!isPrivateHost(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
+    return
+  }
+  const key = req.headers['sec-websocket-key']
+  if (!key) {
+    socket.destroy()
+    return
+  }
+  const accept = createHash('sha1').update(key + WS_GUID).digest('base64')
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\r\n' +
+      'Upgrade: websocket\r\n' +
+      'Connection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+  )
+
+  const tcp = net.createConnection({ host, port })
+  tcp.setNoDelay(true)
+  let closed = false
+  const send = (payload, opcode = 2) => {
+    if (!socket.destroyed) {
+      try {
+        socket.write(wsFrame(payload, opcode))
+      } catch {}
+    }
+  }
+  const closeAll = () => {
+    if (closed) return
+    closed = true
+    try {
+      tcp.destroy()
+    } catch {}
+    try {
+      socket.destroy()
+    } catch {}
+  }
+  const parse = wsParser(
+    (t) => {
+      if (!tcp.destroyed) tcp.write(t)
+    },
+    (b) => {
+      if (!tcp.destroyed) tcp.write(b)
+    },
+    (p) => send(p, 0xa),
+    closeAll
+  )
+
+  socket.on('data', parse)
+  socket.on('close', closeAll)
+  socket.on('error', closeAll)
+  tcp.on('data', (d) => send(d, 2))
+  tcp.on('error', (e) => {
+    send(JSON.stringify({ type: 'error', message: e.message || 'TCP 连接失败' }), 1)
+    closeAll()
+  })
+  tcp.on('close', () => {
+    try {
+      socket.write(wsFrame(Buffer.alloc(0), 0x8))
+    } catch {}
+    closeAll()
+  })
+  if (head && head.length) parse(head)
+}
+
 // —— 卫星 TLE（Celestrak 代理 + 本地缓存） ——
 
 const SAT_TLE_SETS = {
@@ -2021,6 +2180,16 @@ const server = http.createServer(async (req, res) => {
     return await serveStatic(res, pathname)
   } catch (error) {
     return send(res, 500, { ok: false, error: error.message || '服务器内部错误' })
+  }
+})
+
+server.on('upgrade', (req, socket, head) => {
+  try {
+    handleWsUpgrade(req, socket, head)
+  } catch {
+    try {
+      socket.destroy()
+    } catch {}
   }
 })
 

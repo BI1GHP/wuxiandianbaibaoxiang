@@ -2,37 +2,28 @@ package com.wc.cwtrainer.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,41 +42,47 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.wc.cwtrainer.AppState
-import com.wc.cwtrainer.core.AudioGate
+import com.wc.cwtrainer.core.AudioIqDecoder
+import com.wc.cwtrainer.core.CwAudioDecoder
+import com.wc.cwtrainer.core.CwChannelState
+import com.wc.cwtrainer.core.CwSdrSource
+import com.wc.cwtrainer.core.CwSnapshot
+import com.wc.cwtrainer.core.CwSpectrumFrame
 import com.wc.cwtrainer.core.Fist
 import com.wc.cwtrainer.core.Morse
-import com.wc.cwtrainer.core.MorseDecoder
-import com.wc.cwtrainer.core.ToneKeyDetector
+import com.wc.cwtrainer.core.RigCtlClient
+import com.wc.cwtrainer.core.RtlSdrUsbDecoder
+import com.wc.cwtrainer.core.RtlTcpCwDecoder
+import com.wc.cwtrainer.core.SdrInput
 import com.wc.cwtrainer.core.VoiceSpec
 import com.wc.cwtrainer.core.buildSegments
 import com.wc.cwtrainer.ui.Amber
+import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.Green
-import com.wc.cwtrainer.ui.Keypad
 import com.wc.cwtrainer.ui.Line
 import com.wc.cwtrainer.ui.Red
 import com.wc.cwtrainer.ui.ScreenHeader
+import com.wc.cwtrainer.ui.SpectrumWaterfall
 import com.wc.cwtrainer.ui.Surface1
-import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.Surface2
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 import kotlinx.coroutines.delay
-import java.util.concurrent.atomic.AtomicReference
 
-enum class TranslatorTab { DECODE, KEY, ENCODE }
+enum class TranslatorTab { DECODE, SDR, ENCODE }
 
-/** 翻译器发码统一使用的基准码速：不再由用户手动调节，解码端会自动匹配实际码速 */
+/** 文本转 CW 统一使用的基准码速：解码端会自动匹配实际码速 */
 private const val AUTO_SEND_WPM = 20.0
 
 @Composable
 fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
-    val s = app.prefs.data
     var tab by remember { mutableStateOf(TranslatorTab.DECODE) }
 
     DisposableEffect(tab) {
@@ -106,7 +102,7 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             TabBtn("🔍 解码", tab == TranslatorTab.DECODE, Modifier.weight(1f)) { tab = TranslatorTab.DECODE }
-            TabBtn("⌨️ 发码", tab == TranslatorTab.KEY, Modifier.weight(1f)) { tab = TranslatorTab.KEY }
+            TabBtn("📡 SDR", tab == TranslatorTab.SDR, Modifier.weight(1f)) { tab = TranslatorTab.SDR }
             TabBtn("📝 文本", tab == TranslatorTab.ENCODE, Modifier.weight(1f)) { tab = TranslatorTab.ENCODE }
         }
 
@@ -114,7 +110,7 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
 
         when (tab) {
             TranslatorTab.DECODE -> DecodeBlock(app)
-            TranslatorTab.KEY -> KeyBlock(app)
+            TranslatorTab.SDR -> SdrBlock(app)
             TranslatorTab.ENCODE -> EncodeBlock(app)
         }
     }
@@ -143,84 +139,66 @@ private fun TabBtn(label: String, selected: Boolean, modifier: Modifier = Modifi
     }
 }
 
-// ============ Tab 1: 实时解码 ============
+// ============ Tab 1: 麦克风 / 侧音实时解码 ============
 @Composable
 private fun DecodeBlock(app: AppState) {
     val ctx = LocalContext.current
     val s = app.prefs.data
     var listening by remember { mutableStateOf(false) }
-    var micLevel by remember { mutableStateOf(0f) }
     var micDenied by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    var estWpm by remember { mutableStateOf(20.0) }
-    var lastDotMs by remember { mutableStateOf(60.0) }
-    // 检测器实例：tick 需要用它的采样时钟，才能和按键事件严格对齐
-    var detector by remember { mutableStateOf<ToneKeyDetector?>(null) }
+    var snap by remember { mutableStateOf(CwSnapshot(status = "未开始")) }
 
-    // 初始码速只作为兜底，实际码速由解码器从电码组合中自动估计
-    val decoder = remember { MorseDecoder(AUTO_SEND_WPM) }
-    // 音频线程的按键事件统一切到主线程处理，避免与 tick/清屏并发修改解码器
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    // 滚动状态 + 自动到底部
+    val decoder = remember { CwAudioDecoder(s.extToneHz.toDouble(), s.micSensitivity) }
     val scrollState = rememberScrollState()
 
-    LaunchedEffect(text) {
-        // 每次 text 变化自动滚到底部
+    LaunchedEffect(s.extToneHz, s.micSensitivity) {
+        decoder.configure(s.extToneHz.toDouble(), s.micSensitivity)
+    }
+    DisposableEffect(Unit) {
+        onDispose { decoder.stop() }
+    }
+    LaunchedEffect(snap.text) {
         val max = scrollState.maxValue
-        if (max > 0 && scrollState.value != max) {
-            scrollState.animateScrollTo(max)
-        }
+        if (max > 0 && scrollState.value != max) scrollState.animateScrollTo(max)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) { micDenied = false; listening = true } else { micDenied = true }
+        if (granted) {
+            micDenied = false
+            listening = true
+        } else {
+            micDenied = true
+        }
     }
+
     fun toggle() {
         if (listening) {
             listening = false
-            // 停止监听时把最后一个字母也解出来，避免末尾电码丢失。
-            // 放到主线程消息队列末尾执行，让检测线程补发的 keyUp 先处理完再结算
-            mainHandler.post {
-                decoder.commit(SystemClock.elapsedRealtime())
-                text = decoder.text
-            }
         } else {
             val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
                 PackageManager.PERMISSION_GRANTED
             if (ok) listening = true else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
+
     fun clearAll() {
-        decoder.reset(); text = ""; estWpm = 20.0; lastDotMs = 60.0
-    }
-    DisposableEffect(listening, s.extToneHz, s.micSensitivity) {
-        val det = ToneKeyDetector(
-            detectorHz = s.extToneHz.toDouble(), sensitivity = s.micSensitivity,
-            onDown = { t -> mainHandler.post { decoder.keyDown(t) } },
-            onUp = { t -> mainHandler.post { decoder.keyUp(t) } },
-            onLevel = { lvl -> mainHandler.post { micLevel = lvl } }
-        )
-        detector = det
-        if (listening) det.start()
-        onDispose {
-            det.stop()
-            if (detector === det) detector = null
-        }
+        decoder.reset()
+        snap = decoder.snapshot()
     }
 
     LaunchedEffect(listening) {
-        while (listening) {
-            // 25ms 结算一次：间隔判定更贴合实际节奏，快速电码不会被拆散
-            delay(25)
-            // 用检测端的采样时钟结算，主线程时钟超前缓冲区时间会把字母拆散
-            val t = detector?.nowMs ?: 0L
-            if (t > 0L) decoder.tick(t)
-            text = decoder.text
-            estWpm = decoder.estimatedWpm
-            lastDotMs = decoder.avgDotMs
+        if (listening) {
+            if (!decoder.start()) listening = false
+        } else {
+            decoder.stop()
         }
+        while (listening) {
+            delay(60)
+            snap = decoder.snapshot()
+        }
+        snap = decoder.snapshot()
     }
 
     Column(
@@ -240,13 +218,16 @@ private fun DecodeBlock(app: AppState) {
                         .padding(8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = if (listening) "■" else "▶", color = if (listening) Green else Amber,
-                        fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (listening) "■" else "▶",
+                        color = if (listening) Green else Amber,
+                        fontSize = 18.sp, fontWeight = FontWeight.Bold
+                    )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = if (listening) "监听中 · 自动码速匹配" else "点击开始监听外部电码",
+                        text = if (listening) "监听中 · 自适应码速" else "点击开始监听外部电码",
                         color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium
                     )
                     Box(
@@ -254,13 +235,12 @@ private fun DecodeBlock(app: AppState) {
                             .clip(RoundedCornerShape(3.dp)).background(Surface2)
                     ) {
                         Box(
-                            modifier = Modifier.fillMaxWidth(micLevel.coerceIn(0.001f, 1f))
+                            modifier = Modifier.fillMaxWidth(snap.level.coerceIn(0.001f, 1f))
                                 .height(6.dp).clip(RoundedCornerShape(3.dp))
-                                .background(if (micLevel > 0.02f) Green else Line)
+                                .background(if (snap.signal) Green else Line)
                         )
                     }
                 }
-                // 清屏按钮（监听中也能点）
                 Box(
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .background(Surface2).border(1.dp, Line, RoundedCornerShape(8.dp))
@@ -273,9 +253,9 @@ private fun DecodeBlock(app: AppState) {
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatChip("估测 ${"%.0f".format(estWpm)} WPM", Green)
-                StatChip("平均点 ${"%.0f".format(lastDotMs)} ms", Amber)
-                StatChip("频率 ${s.extToneHz} Hz", TextDim)
+                StatChip("估测 ${"%.0f".format(snap.wpm)} WPM", Green)
+                StatChip("平均点 ${"%.0f".format(snap.dotMs)} ms", Amber)
+                StatChip("音调 ${"%.0f".format(snap.toneHz)} Hz", TextDim)
             }
             if (micDenied) {
                 Spacer(Modifier.height(6.dp))
@@ -286,15 +266,16 @@ private fun DecodeBlock(app: AppState) {
         Spacer(Modifier.height(10.dp))
 
         Column(
-            modifier = Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(14.dp))
+            modifier = Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(14.dp))
                 .background(Surface2).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("解码结果", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = if (listening) "● 实时" else "○ 停止",
-                    color = if (listening) Green else TextDim, fontSize = 10.sp, fontFamily = FontFamily.Monospace
+                    text = if (snap.signal) "● 信号" else if (listening) "○ 静默" else "○ 停止",
+                    color = if (snap.signal) Green else TextDim,
+                    fontSize = 10.sp, fontFamily = FontFamily.Monospace
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -305,8 +286,8 @@ private fun DecodeBlock(app: AppState) {
                     .padding(12.dp).verticalScroll(scrollState)
             ) {
                 Text(
-                    text = text.ifEmpty { "等待接收电码…" },
-                    color = if (listening) Green else TextDim,
+                    text = snap.text.ifEmpty { "等待接收电码…" },
+                    color = if (snap.text.isEmpty()) TextDim else Green,
                     fontSize = 26.sp, fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 2.sp,
@@ -317,243 +298,594 @@ private fun DecodeBlock(app: AppState) {
 
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "将电台侧音 / 外部键控器 / USB 声卡输出接到手机麦克风输入。检测频率在设置中可改。",
+            text = "将电台侧音 / 键控器 / USB 声卡输出接入手机麦克风。" +
+                "解码器会自适应噪声底、点长与码速；空闲时自动跟踪 350–900 Hz 内的 CW 单音。",
             color = TextDim, fontSize = 11.sp, lineHeight = 16.sp
         )
     }
 }
 
-// ============ Tab 2: 手键 / 自动键 ============
+// ============ Tab 2: RTL-SDR 解码（USB OTG 直连 / rtl_tcp） ============
 @Composable
-private fun KeyBlock(app: AppState) {
+private fun SdrBlock(app: AppState) {
     val s = app.prefs.data
+    val context = LocalContext.current
+    var input by remember { mutableStateOf(s.sdrInput) }
+    var host by remember { mutableStateOf(s.sdrHost) }
+    var port by remember { mutableStateOf(s.sdrPort.toString()) }
+    var freqKHz by remember { mutableStateOf(formatKHz(s.sdrFreqHz)) }
+    var rate by remember { mutableStateOf(s.sdrRate) }
+    var invert by remember { mutableStateOf(s.sdrInvert) }
+    var pitchText by remember { mutableStateOf(s.extToneHz.toString()) }
+    var chanBw by remember { mutableStateOf(s.sdrChanBw.coerceIn(200, 800)) }
+    var maxCh by remember { mutableStateOf(s.sdrMaxChannels.coerceIn(1, 32)) }
+    var rigHostText by remember { mutableStateOf(s.rigHost) }
+    var rigPortText by remember { mutableStateOf(s.rigPort.toString()) }
+    var rigOn by remember { mutableStateOf(false) }
+    var followRig by remember { mutableStateOf(true) }
+    var rigFreq by remember { mutableStateOf<Long?>(null) }
+    var rigStatus by remember { mutableStateOf("未连接") }
+    var pendingAudio by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf(false) }
+    var snap by remember { mutableStateOf(CwSnapshot(status = "未连接")) }
+    var spectrum by remember { mutableStateOf<CwSpectrumFrame?>(null) }
+    var channelList by remember { mutableStateOf<List<CwChannelState>>(emptyList()) }
+    var autoMode by remember { mutableStateOf(true) }
 
-    var dotHeld by remember { mutableStateOf(false) }
-    var dashHeld by remember { mutableStateOf(false) }
-    var keying by remember { mutableStateOf(false) }
-    var currentElem by remember { mutableStateOf<Char?>(null) }
-    // 点/划"记忆"：轻点后即使已经抬起，也会完整发出一个元素。
-    // 注意：必须用 AtomicReference 而不是 Compose state ——
-    // paddling 循环 2ms tick 里写 Compose state 会触发 500Hz 重组，导致界面跳动
-    val tapMemory = remember { AtomicReference<Char?>(null) }
-
-    // 元素时长由 App 按标准码速生成，成组只看发报人的停顿节奏
-    val decoder = remember {
-        MorseDecoder(AUTO_SEND_WPM, trustInitialWpm = true, humanPaced = true)
-    }
+    val usbDecoder = remember { RtlSdrUsbDecoder() }
+    val tcpDecoder = remember { RtlTcpCwDecoder() }
+    val audioDecoder = remember { AudioIqDecoder() }
+    val rig = remember { RigCtlClient() }
     val scrollState = rememberScrollState()
 
-    // —— 页面进入自动启动 SIDETONE；被来电等打断后重新拉起侧音通道 ——
-    val interruption = AudioGate.interruption
-    LaunchedEffect(Unit, interruption) {
-        app.audio.stop(); app.speaker.stop()
-        app.sidetone.frequency = s.toneHz.toDouble()
-        app.sidetone.volume = s.volume
-        app.sidetone.start()
+    fun active(): CwSdrSource = when (input) {
+        SdrInput.USB -> usbDecoder
+        SdrInput.TCP -> tcpDecoder
+        SdrInput.AUDIO -> audioDecoder
     }
-    DisposableEffect(Unit) { onDispose { app.sidetone.stop() } }
 
-    // —— paddling 核心：2ms tick，绝不写任何 Compose state ——
-    LaunchedEffect(Unit) {
-        var lastSentElem: Char? = null
-        val unitMs = 1200.0 / AUTO_SEND_WPM
-        while (true) {
+    fun snapshotNow(): CwSnapshot = active().snapshot()
 
-            // 当前应发的元素：优先按住的两个拨片，其次消费一次"轻点记忆"
-            val heldTarget = when {
-                dotHeld && dashHeld -> if (lastSentElem == '.') '-' else '.'
-                dotHeld -> '.'
-                dashHeld -> '-'
-                else -> null
-            }
-            val target = heldTarget ?: tapMemory.get()
+    fun pollExtras() {
+        spectrum = active().spectrumFrame()
+        channelList = active().channelStates()
+        autoMode = active().isAutoMode()
+    }
 
-            if (target != null) {
-                if (heldTarget == null || tapMemory.get() == target) tapMemory.set(null)
-                if (dotHeld && dashHeld) tapMemory.set(null)
-                lastSentElem = target
-                val durMs = if (target == '.') unitMs.toLong() else (unitMs * 3.0).toLong()
+    fun stopRigClient() {
+        rig.disconnect()
+        rigOn = false
+        rigFreq = null
+        rigStatus = "未连接"
+    }
 
-                app.sidetone.gated = true
-                decoder.keyDown(SystemClock.elapsedRealtime())
+    fun connectRig() {
+        val p = rigPortText.toIntOrNull()?.takeIf { it in 1..65535 } ?: 4532
+        rigPortText = p.toString()
+        app.prefs.update { it.copy(rigHost = rigHostText.trim(), rigPort = p, rigSync = true) }
+        rig.connect(rigHostText.trim(), p, chanBw)
+        rigOn = true
+    }
 
-                // 元素必须发完整，不能被下一次点击截断
-                delay(durMs)
-
-                app.sidetone.gated = false
-                decoder.keyUp(SystemClock.elapsedRealtime())
-
-                // 元素间隔 1 单位，保证"点 + 划"能组成完整电码
-                delay(unitMs.toLong())
-            } else {
-                lastSentElem = null
-                delay(2)
-            }
+    fun toggleRig() {
+        if (rigOn) {
+            stopRigClient()
+            app.prefs.update { it.copy(rigSync = false) }
+        } else {
+            connectRig()
         }
     }
 
-    // —— 解码 tick：40ms —— sent 只从这里写入，且仅在变化时写 ——
-    var sent by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(40)
-            decoder.tick(SystemClock.elapsedRealtime())
-            val t = decoder.text
-            if (t != sent) sent = t
+    fun connectInternal() {
+        val f = freqKHz.toDoubleOrNull()?.times(1000.0)?.toLong()
+        val pitch = pitchText.toIntOrNull()?.takeIf { it in 300..900 } ?: s.extToneHz
+        val p = port.toIntOrNull()
+        if (f == null || f <= 0L) {
+            snap = CwSnapshot(status = "请输入有效的中心频率")
+            return
+        }
+        if (input == SdrInput.TCP && (p == null || p !in 1..65535)) {
+            snap = CwSnapshot(status = "请输入有效的主机和端口")
+            return
+        }
+        pitchText = pitch.toString()
+        app.prefs.update {
+            it.copy(
+                sdrInput = input,
+                sdrHost = host.trim(),
+                sdrPort = p ?: it.sdrPort,
+                sdrFreqHz = f,
+                sdrRate = rate,
+                sdrInvert = invert,
+                sdrMaxChannels = maxCh,
+                sdrChanBw = chanBw,
+                extToneHz = pitch
+            )
+        }
+        when (input) {
+            SdrInput.USB ->
+                usbDecoder.connect(
+                    context, f, rate, pitch.toDouble(), s.micSensitivity, invert,
+                    maxCh, chanBw.toDouble()
+                )
+            SdrInput.TCP ->
+                tcpDecoder.connect(
+                    host.trim(), p!!, f, rate, pitch.toDouble(), s.micSensitivity, invert,
+                    maxCh, chanBw.toDouble()
+                )
+            SdrInput.AUDIO ->
+                audioDecoder.connect(
+                    f, pitch.toDouble(), s.micSensitivity, invert,
+                    maxCh, chanBw.toDouble()
+                )
+        }
+        running = true
+        snap = snapshotNow()
+        if (app.prefs.data.rigSync && !rigOn) connectRig()
+    }
+
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted && pendingAudio) {
+            pendingAudio = false
+            connectInternal()
+        } else {
+            pendingAudio = false
+            snap = CwSnapshot(status = "需要录音权限才能采集音频 I/Q")
         }
     }
 
-    // —— 自动滚到底部（瞬时滚动，避免每 40ms 触发动画造成界面跳动）——
-    LaunchedEffect(sent) {
+    fun connect() {
+        val needMic = input == SdrInput.AUDIO &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        if (needMic) {
+            pendingAudio = true
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        connectInternal()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            usbDecoder.disconnect()
+            tcpDecoder.disconnect()
+            audioDecoder.disconnect()
+            rig.disconnect()
+        }
+    }
+    LaunchedEffect(snap.text) {
         val max = scrollState.maxValue
-        if (max > 0 && scrollState.value != max) {
-            scrollState.scrollTo(max)
-        }
+        if (max > 0 && scrollState.value != max) scrollState.animateScrollTo(max)
     }
-
-    // —— UI 节流 tick：60ms，仅在值变化时写 state，避免无效重组 ——
+    LaunchedEffect(running, input) {
+        if (running) {
+            while (running) {
+                delay(80)
+                snap = snapshotNow()
+                pollExtras()
+                if (!active().isRunning()) running = false
+            }
+        }
+        snap = snapshotNow()
+        pollExtras()
+    }
+    // CAT 频率轮询；开启跟随后把中心频率同步到电台 VFO
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60)
-            val k = app.sidetone.gated || dotHeld || dashHeld
-            if (k != keying) keying = k
-            val e = when { dotHeld -> '.'; dashHeld -> '-'; else -> null }
-            if (e != currentElem) currentElem = e
+            delay(400)
+            rigOn = rig.connected
+            rigFreq = rig.freqHz
+            rigStatus = rig.status
+            val rf = rig.freqHz
+            if (rig.connected && followRig && rf != null && running) {
+                val cur = spectrum?.centerHz ?: 0L
+                if (cur != 0L && kotlin.math.abs(rf - cur) > 100L) {
+                    active().setCenterFreq(rf)
+                }
+            }
         }
     }
 
-    fun leverDown(c: Char) {
-        tapMemory.set(c)
-        if (c == '.') dotHeld = true else dashHeld = true
+    fun stop() {
+        usbDecoder.disconnect()
+        tcpDecoder.disconnect()
+        audioDecoder.disconnect()
+        stopRigClient()
+        running = false
+        spectrum = null
+        channelList = emptyList()
+        snap = CwSnapshot(status = "已断开")
     }
-    fun leverUp(c: Char) { if (c == '.') dotHeld = false else dashHeld = false }
-    fun clearAll() { decoder.reset(); sent = "" }
 
-    val dotPulse by rememberInfiniteTransition(label = "k-led").animateFloat(
-        initialValue = 0.3f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(500, easing = LinearEasing), RepeatMode.Reverse),
-        label = "p"
-    )
+    fun clearAll() {
+        active().reset()
+        snap = snapshotNow()
+    }
 
-    Column(Modifier.fillMaxSize()) {
-        // —— 发码显示：置顶、独占一块、内部独立滚动，高度随剩余空间自适应 ——
-        // 布局完全固定（无外层 verticalScroll），按键时任何重组都不会引起位置跳动
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)
+    ) {
         Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp)
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
         ) {
-            Spacer(Modifier.height(6.dp))
+            Text(
+                when (input) {
+                    SdrInput.USB -> "RTL-SDR · USB OTG 直连"
+                    SdrInput.TCP -> "RTL-SDR · rtl_tcp"
+                    SdrInput.AUDIO -> "音频 I/Q · 立体声输入"
+                },
+                color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+            )
+            Spacer(Modifier.height(10.dp))
 
-            // 收报显示 + 清屏（置顶，吃掉所有剩余空间）
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(14.dp))
-                    .background(Surface2).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("实时解码", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace)
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                            .background(Surface2).border(1.dp, Line, RoundedCornerShape(8.dp))
-                            .clickable { clearAll() }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text("清屏", color = TextDim, fontSize = 10.sp) }
+            Text("输入源", color = TextDim, fontSize = 10.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ChoiceChip("USB OTG", input == SdrInput.USB) {
+                    if (input != SdrInput.USB) {
+                        stop()
+                        input = SdrInput.USB
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
-                        .background(Surface2)
-                        .border(1.dp, Line, RoundedCornerShape(8.dp))
-                        .padding(12.dp).verticalScroll(scrollState)
-                ) {
-                    Text(
-                        text = sent.ifEmpty { "— 等待发码 —" },
-                        color = if (sent.isEmpty()) TextDim else TextMain,
-                        fontSize = 24.sp, fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold, lineHeight = 32.sp,
-                        letterSpacing = 1.5.sp
-                    )
+                ChoiceChip("网络 rtl_tcp", input == SdrInput.TCP) {
+                    if (input != SdrInput.TCP) {
+                        stop()
+                        input = SdrInput.TCP
+                    }
+                }
+                ChoiceChip("音频 I/Q", input == SdrInput.AUDIO) {
+                    if (input != SdrInput.AUDIO) {
+                        stop()
+                        input = SdrInput.AUDIO
+                    }
                 }
             }
 
             Spacer(Modifier.height(10.dp))
+            when (input) {
+                SdrInput.USB -> Text(
+                    "用 OTG 转接线接入 RTL-SDR（0bda:2832 / 2838），首次连接会弹出 USB 授权。",
+                    color = TextDim, fontSize = 10.sp, lineHeight = 14.sp
+                )
+                SdrInput.TCP -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FieldBox("主机", host, Modifier.weight(1.7f)) { host = it }
+                    FieldBox("端口", port, Modifier.weight(1f), KeyboardType.Number) { port = it }
+                }
+                SdrInput.AUDIO -> Text(
+                    "USB 声卡 / 线路输入的立体声 I/Q：左声道 I、右声道 Q（SoftRock 等 SDR）。" +
+                        "固定 48 kHz，需要录音权限；单声道输入无法形成复数频谱。",
+                    color = TextDim, fontSize = 10.sp, lineHeight = 14.sp
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldBox("中心频率 (kHz)", freqKHz, Modifier.weight(1.5f), KeyboardType.Decimal) { freqKHz = it }
+                FieldBox("CW 偏移 (Hz)", pitchText, Modifier.weight(1f), KeyboardType.Number) {
+                    if (it.length <= 4) pitchText = it
+                }
+            }
 
-            // 状态栏（单行文字，超长省略，绝不出框）
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(Surface1).border(1.dp, Line, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(if (keying) Green.copy(alpha = dotPulse) else Line))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
+            if (input != SdrInput.AUDIO) {
+                Spacer(Modifier.height(10.dp))
+                Text("采样率", color = TextDim, fontSize = 10.sp)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChoiceChip("1024 kSPS", rate == 1024000) { rate = 1024000 }
+                    ChoiceChip("1200 kSPS", rate == 1200000) { rate = 1200000 }
+                    ChoiceChip("2400 kSPS", rate == 2400000) { rate = 2400000 }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("边带（中心频率与信号的关系）", color = TextDim, fontSize = 10.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ChoiceChip("上边带", !invert) { invert = false }
+                ChoiceChip("下边带", invert) { invert = true }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("单通道音频带宽", color = TextDim, fontSize = 10.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(200, 300, 400, 600, 800).forEach { bw ->
+                    ChoiceChip("$bw Hz", chanBw == bw) {
+                        chanBw = bw
+                        active().setChannelBandwidth(bw.toDouble())
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("全带宽解码通道", color = TextDim, fontSize = 10.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(4, 12, 24).forEach { n ->
+                    ChoiceChip(if (n == 24) "24 路全带宽" else "$n 路", maxCh == n) {
+                        maxCh = n
+                        active().setMaxChannels(n)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (running) Red else Amber)
+                        .clickable { if (running) stop() else connect() },
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = when {
-                            keying -> "正在发码 ${if (currentElem != null) "→ ${if (currentElem == '.') "·" else "—"}" else ""}"
-                            else -> "左点右划 · 点划可连续组合"
+                        text = if (running) "断开 SDR" else when (input) {
+                            SdrInput.USB -> "连接 USB SDR"
+                            SdrInput.TCP -> "连接 rtl_tcp"
+                            SdrInput.AUDIO -> "连接音频 I/Q"
                         },
-                        color = TextMain, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "估测 ${"%.0f".format(decoder.estimatedWpm)} WPM · 平均点长 ${"%.0f".format(decoder.avgDotMs)} ms",
-                        color = TextDim, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                        color = if (running) Color.White else Color(0xFF1A1200),
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold
                     )
                 }
-                Text(
-                    text = if (s.iambicB) "IAMBIC B" else "单点单划",
-                    color = if (s.iambicB) Green else TextDim, fontSize = 10.sp,
-                    maxLines = 1, softWrap = false,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(if (s.iambicB) Green.copy(alpha = 0.15f) else Surface2)
-                        .border(1.dp, if (s.iambicB) Green.copy(alpha = 0.5f) else Line, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "自动码速",
-                    color = Amber, fontSize = 10.sp,
-                    maxLines = 1, softWrap = false,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp))
-                        .background(Amber.copy(alpha = 0.12f))
-                        .border(1.dp, Amber.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+                Box(
+                    modifier = Modifier.heightIn(min = 46.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Surface2).border(1.dp, Line, RoundedCornerShape(10.dp))
+                        .clickable { clearAll() }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("清屏", color = TextDim, fontSize = 12.sp)
+                }
             }
 
             Spacer(Modifier.height(8.dp))
-            Text("提示：可连续轻点 \u201C·\u201D \u201C—\u201D 组合成完整电码；双指同时按 = IAMBIC B 交替发码。",
-                color = TextDim, fontSize = 11.sp, lineHeight = 16.sp)
-            Spacer(Modifier.height(6.dp))
+            Text(
+                text = snap.status,
+                color = if (
+                    snap.status.contains("失败") || snap.status.contains("拒绝") ||
+                    snap.status.contains("未找到")
+                ) Red else TextDim,
+                fontSize = 11.sp, lineHeight = 15.sp
+            )
         }
 
-        // —— 固定按键区 ——
+        Spacer(Modifier.height(10.dp))
+
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp))
-                .padding(12.dp)
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Keypad(
-                    label = "·", sub = "点  按住连续发点",
-                    accent = Amber, modifier = Modifier.weight(1f).height(140.dp),
-                    enabled = true, keypadKey = 1,
-                    onDown = { leverDown('.') }, onUp = { leverUp('.') }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "CAT 电台同步 · hamlib rigctld",
+                    color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
                 )
-                Keypad(
-                    label = "—", sub = "划  按住连续发划",
-                    accent = Green, modifier = Modifier.weight(1f).height(140.dp),
-                    enabled = true, keypadKey = 2,
-                    onDown = { leverDown('-') }, onUp = { leverUp('-') }
+                Spacer(Modifier.weight(1f))
+                val rf = rigFreq
+                Text(
+                    if (rf != null) "%.5f MHz".format(rf / 1e6) else "—",
+                    color = if (rigOn) Green else TextDim,
+                    fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldBox("rigctld 主机", rigHostText, Modifier.weight(1.7f)) { rigHostText = it }
+                FieldBox("端口", rigPortText, Modifier.weight(1f), KeyboardType.Number) {
+                    rigPortText = it
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChoiceChip("跟随电台频率", followRig) { followRig = !followRig }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (rigOn) Red.copy(alpha = 0.85f) else Surface2)
+                        .border(1.dp, Line, RoundedCornerShape(8.dp))
+                        .clickable { toggleRig() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (rigOn) "断开 CAT" else "连接 CAT",
+                        color = if (rigOn) Color.White else Amber, fontSize = 11.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                rigStatus,
+                color = if (rigStatus.contains("失败")) Red else TextDim,
+                fontSize = 10.sp, lineHeight = 14.sp
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("频谱 · 点选信号", color = TextDim, fontSize = 11.sp, letterSpacing = 1.sp)
+            Spacer(Modifier.weight(1f))
+            ChoiceChip("自动多信号", autoMode) { active().setAutoMode() }
+            Spacer(Modifier.width(6.dp))
+            ChoiceChip("手动单路", !autoMode) {
+                active().selectFrequency(if (snap.toneHz != 0.0) snap.toneHz else 700.0)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        SpectrumWaterfall(
+            frame = spectrum,
+            channels = channelList,
+            channelBwHz = chanBw.toDouble(),
+            modifier = Modifier.fillMaxWidth()
+        ) { f ->
+            val center = spectrum?.centerHz ?: 0L
+            val decodeHalf = (spectrum?.decodeRate ?: 0) * 0.45
+            if (rig.connected) {
+                rig.setFreq(center + f.toLong())
+                rig.setCwMode(chanBw)
+            }
+            if (kotlin.math.abs(f) > decodeHalf) {
+                // 点选解码窗口外的信号：搬移中心频率，让它进入可解码范围
+                active().setCenterFreq(center + f.toLong())
+                if (!autoMode) active().selectFrequency(0.0)
+            } else if (!rig.connected || !followRig) {
+                active().selectFrequency(f)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Column(
+            modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(14.dp))
+                .background(Surface2).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("SDR 解码结果", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = if (snap.signal) "● 信号" else if (running) "○ 静默" else "○ 停止",
+                    color = if (snap.signal) Green else TextDim,
+                    fontSize = 10.sp, fontFamily = FontFamily.Monospace
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
+                    .background(Surface2)
+                    .border(1.dp, Line, RoundedCornerShape(8.dp))
+                    .padding(12.dp).verticalScroll(scrollState)
+            ) {
+                Text(
+                    text = snap.text.ifEmpty { "等待 SDR 电码…" },
+                    color = if (snap.text.isEmpty()) TextDim else Green,
+                    fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 2.sp,
+                    lineHeight = 32.sp
                 )
             }
         }
+
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StatChip("估测 ${"%.0f".format(snap.wpm)} WPM", Green)
+            StatChip("平均点 ${"%.0f".format(snap.dotMs)} ms", Amber)
+            StatChip("偏移 ${"%+.0f".format(snap.toneHz)} Hz", TextDim)
+        }
+
+        if (channelList.size > 1) {
+            Spacer(Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                channelList.forEach { ch ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (ch.selected) Surface1 else Surface2)
+                            .border(1.dp, Line, RoundedCornerShape(8.dp))
+                            .clickable { active().selectChannel(ch.id) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "CH${ch.id} %.5f".format(
+                                (spectrum?.centerHz ?: 0L) / 1e6 + ch.offsetHz / 1e6
+                            ),
+                            color = if (ch.selected) Amber else TextDim,
+                            fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("${"%.0f".format(ch.wpm)}WPM", color = Green, fontSize = 11.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Text("SNR ${"%.0f".format(ch.snrDb)}dB", color = TextDim, fontSize = 10.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = ch.text.takeLast(28).ifEmpty { "…" },
+                            color = Green, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = when (input) {
+                SdrInput.USB ->
+                    "USB OTG：手机通过 OTG 转接头直连 RTL-SDR，无需电脑。中心频率填目标频率（kHz），" +
+                        "频谱显示整个抽取带宽（约 ±100 kHz），中心 ±24 kHz 内自动多路解码（最多 24 路）；" +
+                        "点带外信号会自动搬移中心频率，点带内信号手动锁定一路。"
+                SdrInput.TCP ->
+                    "rtl_tcp：在电脑 / 树莓派上接好 RTL-SDR，运行  rtl_tcp -a 0.0.0.0 -p 1234 ，" +
+                        "手机与主机连同一局域网。频谱显示约 ±100 kHz，中心 ±24 kHz 内自动检测全部 CW 信号并行解码；" +
+                        "点带外信号搬移中心频率，收不到时可切换上/下边带翻转频谱。"
+                SdrInput.AUDIO ->
+                    "音频 I/Q：把 SDR 的立体声 I/Q 输出（左 I / 右 Q）接到手机的 USB 声卡或线路输入，" +
+                        "中心频率填电台频率（kHz）。固定 48 kHz 采样，频谱与解码窗口均为 ±24 kHz；" +
+                        "CAT 同步开启后，频谱中心跟随电台 VFO，点频谱会把信号频率下发给电台（QSY）。"
+            },
+            color = TextDim, fontSize = 11.sp, lineHeight = 16.sp
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "CAT 同步使用 hamlib rigctld：在电脑 / 树莓派执行  rigctld -m <机型号> -r <串口> -s <波特率> -t 4532 ，" +
+                "手机填该主机与端口即可。单通道音频带宽 200–800 Hz 对应解码滤波器的选择性。",
+            color = TextDim.copy(alpha = 0.8f), fontSize = 10.sp, lineHeight = 15.sp
+        )
+    }
+}
+
+private fun formatKHz(hz: Long): String {
+    val khz = hz / 1000.0
+    return if (khz % 1.0 == 0.0) "%.0f".format(khz) else "%.3f".format(khz)
+}
+
+@Composable
+private fun FieldBox(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    onValue: (String) -> Unit
+) {
+    Column(modifier) {
+        Text(label, color = TextDim, fontSize = 10.sp)
+        Spacer(Modifier.height(4.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValue,
+            singleLine = true,
+            textStyle = TextStyle(
+                fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = TextMain
+            ),
+            cursorBrush = SolidColor(Amber),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            modifier = Modifier.fillMaxWidth().height(42.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Surface2).border(1.dp, Line, RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 11.dp)
+        )
+    }
+}
+
+@Composable
+private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) Amber.copy(alpha = 0.16f) else Surface2)
+            .border(1.dp, if (selected) Amber.copy(alpha = 0.55f) else Line, RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (selected) Amber else TextDim, fontSize = 11.sp)
     }
 }
 

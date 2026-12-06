@@ -11,6 +11,9 @@ import java.time.LocalDate
 enum class KeyMode { STRAIGHT, PADDLE }
 enum class InputMode { SCREEN, AUDIO }
 
+/** SDR / IQ 输入源 */
+enum class SdrInput { USB, TCP, AUDIO }
+
 /** 外观主题 / 皮肤 */
 enum class ThemeMode { FIELD, CREAM, OLIVE, SAND, OCEAN, LED, CYBER, FROG }
 
@@ -32,6 +35,20 @@ data class SettingsData(
     val contestWpm: Int = 25,
     val contestMode: ContestMode = ContestMode.CW,
     val translatorWpm: Int = 20,
+    // RTL-SDR（rtl_tcp）解码参数
+    val sdrHost: String = "192.168.1.100",
+    val sdrPort: Int = 1234,
+    val sdrFreqHz: Long = 7020000L,
+    val sdrRate: Int = 1200000,
+    val sdrInvert: Boolean = false,
+    val sdrInput: SdrInput = SdrInput.USB,
+    // 全带宽解码通道数上限与单通道音频带宽（Hz）
+    val sdrMaxChannels: Int = 12,
+    val sdrChanBw: Int = 400,
+    // hamlib rigctld（CAT 频率同步）
+    val rigHost: String = "192.168.1.100",
+    val rigPort: Int = 4532,
+    val rigSync: Boolean = false,
     // 赛事听抄：独立底噪通道电平、SSB 标准解释法（NATO）开关
     val contestNoise: Float = 0.12f,
     val ssbStandard: Boolean = false,
@@ -107,6 +124,19 @@ class AppPrefs(context: Context) {
         contestMode = runCatching { ContestMode.valueOf(sp.getString("contestMode", "CW")!!) }
             .getOrDefault(ContestMode.CW),
         translatorWpm = sp.getInt("translatorWpm", 20),
+        sdrHost = sp.getString("sdrHost", "192.168.1.100") ?: "192.168.1.100",
+        sdrPort = sp.getInt("sdrPort", 1234),
+        sdrFreqHz = sp.getLong("sdrFreqHz", 7020000L),
+        sdrRate = sp.getInt("sdrRate", 1200000),
+        sdrInvert = sp.getBoolean("sdrInvert", false),
+        sdrInput = runCatching { SdrInput.valueOf(sp.getString("sdrInput", "") ?: "") }
+            .getOrNull()
+            ?: if (sp.getBoolean("sdrUseUsb", true)) SdrInput.USB else SdrInput.TCP,
+        sdrMaxChannels = sp.getInt("sdrMaxChannels", 12).coerceIn(1, 32),
+        sdrChanBw = sp.getInt("sdrChanBw", 400).coerceIn(200, 800),
+        rigHost = sp.getString("rigHost", "192.168.1.100") ?: "192.168.1.100",
+        rigPort = sp.getInt("rigPort", 4532),
+        rigSync = sp.getBoolean("rigSync", false),
         contestNoise = sp.getFloat("contestNoise", 0.12f),
         ssbStandard = sp.getBoolean("ssbStandard", false),
         theme = runCatching { ThemeMode.valueOf(sp.getString("theme", "FROG")!!) }
@@ -144,6 +174,17 @@ class AppPrefs(context: Context) {
             .putInt("contestWpm", next.contestWpm)
             .putString("contestMode", next.contestMode.name)
             .putInt("translatorWpm", next.translatorWpm)
+            .putString("sdrHost", next.sdrHost)
+            .putInt("sdrPort", next.sdrPort)
+            .putLong("sdrFreqHz", next.sdrFreqHz)
+            .putInt("sdrRate", next.sdrRate)
+            .putBoolean("sdrInvert", next.sdrInvert)
+            .putString("sdrInput", next.sdrInput.name)
+            .putInt("sdrMaxChannels", next.sdrMaxChannels)
+            .putInt("sdrChanBw", next.sdrChanBw)
+            .putString("rigHost", next.rigHost)
+            .putInt("rigPort", next.rigPort)
+            .putBoolean("rigSync", next.rigSync)
             .putFloat("contestNoise", next.contestNoise)
             .putBoolean("ssbStandard", next.ssbStandard)
             .putString("theme", next.theme.name)

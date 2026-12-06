@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CW 翻译器 · 网页版</title>
+<link rel="stylesheet" href="cw.css" />
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <span class="led" id="led"></span>
+    <div>
+      <h1>CW 翻译器</h1>
+      <p class="sub">WEB · 流式解码 / 频谱 / CAT</p>
+    </div>
+    <div class="status" id="status">未连接</div>
+  </header>
+
+  <section class="card">
+    <div class="row between">
+      <span class="label">输入源</span>
+      <div class="chips" id="sourceChips">
+        <button class="chip on" data-src="mic">麦克风</button>
+        <button class="chip" data-src="audio">音频 I/Q</button>
+        <button class="chip" data-src="tcp">rtl_tcp</button>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <label class="field">
+        <span>中心频率 (kHz)</span>
+        <input id="freq" value="7020" inputmode="decimal" />
+      </label>
+      <label class="field" id="rateField">
+        <span>采样率</span>
+        <select id="rate">
+          <option value="1024" selected>1024 kSPS</option>
+          <option value="1200">1200 kSPS</option>
+          <option value="2400">2400 kSPS</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="grid2" id="tcpFields">
+      <label class="field">
+        <span>rtl_tcp 主机</span>
+        <input id="tcpHost" value="192.168.1.100" />
+      </label>
+      <label class="field">
+        <span>端口</span>
+        <input id="tcpPort" value="1234" inputmode="numeric" />
+      </label>
+    </div>
+
+    <div class="row wrap" style="margin-top:10px">
+      <span class="label">带宽</span>
+      <div class="chips" id="bwChips">
+        <button class="chip" data-bw="200">200 Hz</button>
+        <button class="chip" data-bw="300">300 Hz</button>
+        <button class="chip on" data-bw="400">400 Hz</button>
+        <button class="chip" data-bw="600">600 Hz</button>
+        <button class="chip" data-bw="800">800 Hz</button>
+      </div>
+    </div>
+
+    <div class="row wrap" style="margin-top:8px">
+      <span class="label">通道</span>
+      <div class="chips" id="chChips">
+        <button class="chip" data-ch="4">4 路</button>
+        <button class="chip on" data-ch="12">12 路</button>
+        <button class="chip" data-ch="24">24 路全带宽</button>
+      </div>
+    </div>
+
+    <div class="row actions">
+      <button class="primary" id="connectBtn">开始解码</button>
+      <button class="ghost" id="clearBtn">清空</button>
+    </div>
+    <p class="hint" id="hint">
+      麦克风模式采集环境中的电报音（单声道，自动构造解析信号）；音频 I/Q 需要立体声输入，左 I / 右 Q。
+    </p>
+  </section>
+
+  <section class="card">
+    <div class="row between">
+      <span class="label">频谱 · 点选信号</span>
+      <div class="chips">
+        <button class="chip on" id="autoBtn">自动多信号</button>
+        <button class="chip" id="manualBtn">手动单路</button>
+      </div>
+    </div>
+    <canvas id="spectrum" width="900" height="260"></canvas>
+    <div class="spectrum-legend">
+      <span id="leftFreq">—</span>
+      <span id="centerFreq">—</span>
+      <span id="rightFreq">—</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row between">
+      <span class="label">解码结果</span>
+      <span class="mono dim" id="stats">0 WPM</span>
+    </div>
+    <div class="textout" id="text">—</div>
+    <div class="channels" id="channels"></div>
+  </section>
+
+  <section class="card">
+    <div class="row between">
+      <span class="label">CAT 电台同步 · hamlib rigctld</span>
+      <span class="mono" id="rigFreq">—</span>
+    </div>
+    <div class="grid2">
+      <input id="rigHost" value="192.168.1.100" placeholder="rigctld 主机" />
+      <input id="rigPort" value="4532" placeholder="端口" inputmode="numeric" />
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="chip on" id="followBtn">跟随电台频率</button>
+      <span class="grow"></span>
+      <button class="ghost" id="rigBtn">连接 CAT</button>
+    </div>
+    <p class="hint" id="rigStatus">
+      在电脑 / 树莓派运行 rigctld -m &lt;机型号&gt; -r &lt;串口&gt; -s &lt;波特率&gt; -t 4532，网页通过本服务的 WebSocket 桥接访问。
+    </p>
+  </section>
+</div>
+<script src="cw.js"></script>
+</body>
+</html>
