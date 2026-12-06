@@ -366,6 +366,7 @@ button{cursor:pointer}
   filter:drop-shadow(0 1px 3px rgba(0,0,0,.85));
 }
 .wind-arrow span{display:block;transform-origin:50% 50%}
+body.is-mobile .wind-arrow{width:26px;height:26px;font-size:17px}
 .flight-item{position:relative;width:18px;height:18px;pointer-events:auto;cursor:pointer}
 .flight-item svg{display:block;width:18px;height:18px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.9))}
 .flight-item .flight-label{
@@ -1245,6 +1246,9 @@ var state = {
   amapBase: null,
   weatherTile: null,
   radarTile: null,
+  radarFrame: '',
+  radarHost: 'https://tilecache.rainviewer.com',
+  rainOverlay: null,
   cloudLayer: null,
   caiyunMarker: null,
   weatherTimer: null,
@@ -3104,8 +3108,10 @@ function tryInitAMap() {
     map.on('zoomend', function () {
       if (state.mapMode === 'aprs' && state.aprsMode === 'beacon') applyAprsDensity();
       if (state.mapMode === 'aprs' && state.aprsMode === 'flight') renderFlightMarkers();
+      updateRainOverlay();
     });
     map.on('moveend', function () {
+      updateRainOverlay();
       if (state.mapMode !== 'aprs' || state.aprsMode !== 'flight') return;
       clearTimeout(state.amapMoveTimer);
       state.amapMoveTimer = setTimeout(renderFlightMarkers, 200);
@@ -3663,11 +3669,22 @@ function placePopup(el, lon, lat, width) {
   el.style.top = top + 'px';
 }
 
+/** 清理高缩放下的雷达贴图（z>7 RainViewer 不再提供瓦片，用图片层放大显示） */
+function clearRainOverlay() {
+  if (!state.rainOverlay) return;
+  for (var k in state.rainOverlay) {
+    if (state.rainOverlay[k]) state.rainOverlay[k].setMap(null);
+  }
+  state.rainOverlay = null;
+}
+
 function clearWeather() {
   state.windToken++;
   if (state.weatherTimer) { clearTimeout(state.weatherTimer); state.weatherTimer = null; }
   if (state.weatherTile) { state.weatherTile.setMap(null); state.weatherTile = null; }
   if (state.radarTile) { state.radarTile.setMap(null); state.radarTile = null; }
+  clearRainOverlay();
+  state.radarFrame = '';
   if (state.cloudLayer) { state.cloudLayer.setMap(null); state.cloudLayer = null; }
   clearCaiyunPoint();
   if (els.caiyunGate) els.caiyunGate.classList.remove('show');
@@ -3830,15 +3847,76 @@ function clearCaiyunPoint() {
   if (els.caiyunPanel) els.caiyunPanel.classList.remove('show');
 }
 
-/** 定时刷新当前天气图层（云图 15 分钟、雷达 10 分钟） */
+/** 定时刷新当前天气图层（云图 15 分钟、雷达 10 分钟）；雷达仅换帧，不重建底图 */
 function scheduleWeatherRefresh(kind, ms) {
   if (state.weatherTimer) clearTimeout(state.weatherTimer);
   state.weatherTimer = setTimeout(function () {
     state.weatherTimer = null;
-    if (state.mapMode === 'aprs' && state.aprsMode === 'weather' && state.weatherLayer === kind) {
-      setWeatherLayer(kind);
-    }
+    if (state.mapMode !== 'aprs' || state.aprsMode !== 'weather' || state.weatherLayer !== kind) return;
+    if (kind === 'rain') loadRadarLayer();
+    else setWeatherLayer(kind);
   }, ms);
+}
+
+/** RainViewer 免费版瓦片最大缩放为 7，超过后用图片层放大显示 */
+function rainTileUrl(z, x, y) {
+  return state.radarHost + state.radarFrame + '/256/' + z + '/' + x + '/' + y + '/2/1_1.png';
+}
+
+function rainTileY(lat, z) {
+  var r = clamp(lat, -85, 85) * Math.PI / 180;
+  return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * Math.pow(2, z);
+}
+
+function rainTileLat(y, z) {
+  var n = Math.PI - 2 * Math.PI * y / Math.pow(2, z);
+  return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+
+/** 放大到 zoom>7 时，用 z7 雷达瓦片作为图片层铺满视野，保持降水可见且跟随缩放 */
+function updateRainOverlay() {
+  if (state.weatherLayer !== 'rain' || state.mapMode !== 'aprs' || state.aprsMode !== 'weather' ||
+      !state.amap || !state.radarFrame) {
+    clearRainOverlay();
+    return;
+  }
+  if (state.amap.getZoom() <= 7) { clearRainOverlay(); return; }
+  var b = state.amap.getBounds();
+  if (!b) return;
+  var sw = b.getSouthWest();
+  var ne = b.getNorthEast();
+  if (!sw || !ne) return;
+  var n = 128;
+  var x0 = clamp(Math.floor((sw.getLng() + 180) / 360 * n) - 1, 0, n - 1);
+  var x1 = clamp(Math.floor((ne.getLng() + 180) / 360 * n) + 1, 0, n - 1);
+  var y0 = clamp(Math.floor(rainTileY(ne.getLat(), 7)) - 1, 0, n - 1);
+  var y1 = clamp(Math.floor(rainTileY(sw.getLat(), 7)) + 1, 0, n - 1);
+  var next = {};
+  for (var y = y0; y <= y1; y++) {
+    for (var x = x0; x <= x1; x++) {
+      var key = x + '_' + y;
+      var layer = state.rainOverlay && state.rainOverlay[key];
+      if (!layer) {
+        layer = new AMap.ImageLayer({
+          url: rainTileUrl(7, x, y),
+          bounds: new AMap.Bounds(
+            [x / n * 360 - 180, rainTileLat(y + 1, 7)],
+            [(x + 1) / n * 360 - 180, rainTileLat(y, 7)]
+          ),
+          zIndex: 25,
+          opacity: 0.58
+        });
+        layer.setMap(state.amap);
+      }
+      next[key] = layer;
+    }
+  }
+  if (state.rainOverlay) {
+    for (var k in state.rainOverlay) {
+      if (!next[k] && state.rainOverlay[k]) state.rainOverlay[k].setMap(null);
+    }
+  }
+  state.rainOverlay = next;
 }
 
 /** 全球雷达回波（RainViewer，近 10 分钟），叠加在降水层上 */
@@ -3851,18 +3929,22 @@ function loadRadarLayer() {
       var past = d && d.radar && d.radar.past;
       if (!past || !past.length) return;
       var frame = past[past.length - 1];
-      var host = d.host || 'https://tilecache.rainviewer.com';
+      state.radarFrame = frame.path;
+      state.radarHost = d.host || 'https://tilecache.rainviewer.com';
+      if (state.radarTile) { state.radarTile.setMap(null); state.radarTile = null; }
+      clearRainOverlay();
       var tile = new AMap.TileLayer({
         tileSize: 256,
         zIndex: 25,
         opacity: 0.58,
-        zooms: [0, 12],
+        zooms: [0, 7],
         getTileUrl: function (x, y, z) {
-          return host + frame.path + '/256/' + z + '/' + x + '/' + y + '/2/1_1.png';
+          return rainTileUrl(z, x, y);
         }
       });
       tile.setMap(state.amap);
       state.radarTile = tile;
+      updateRainOverlay();
       scheduleWeatherRefresh('rain', 10 * 60000);
     })
     .catch(function () {
@@ -3870,9 +3952,9 @@ function loadRadarLayer() {
     });
 }
 
-/** 等经纬度云图逐行重采样到墨卡托，贴合高德底图 */
-function cloudToMercator(img, bounds) {
-  var west = bounds[0], south = bounds[1], east = bounds[2], north = bounds[3];
+/** 等经纬度云图逐行重采样到墨卡托，贴合高德底图；cropTop 跳过图片顶部标题栏 */
+function cloudToMercator(img, bounds, cropTop) {
+  var south = bounds[1], north = bounds[3];
   var w = 1400, h = 800;
   var cv = document.createElement('canvas');
   cv.width = w;
@@ -3885,10 +3967,12 @@ function cloudToMercator(img, bounds) {
   var yN = merc(north), yS = merc(south);
   var sh = img.naturalHeight || img.height;
   var sw = img.naturalWidth || img.width;
+  var top = clamp(Number(cropTop) || 0, 0, sh - 2);
+  var mapH = sh - top;
   for (var row = 0; row < h; row++) {
     var my = yN + (yS - yN) * (row / (h - 1));
     var lat = (2 * Math.atan(Math.exp(my)) - Math.PI / 2) * 180 / Math.PI;
-    var sy = Math.max(0, Math.min(sh - 1, (north - lat) / (north - south) * sh));
+    var sy = top + Math.max(0, Math.min(mapH - 1, (north - lat) / (north - south) * mapH));
     c.drawImage(img, 0, sy, sw, 1, 0, row, w, 1);
   }
   return cv.toDataURL('image/png');
@@ -3906,7 +3990,7 @@ function loadCloudLayer() {
       img.onload = function () {
         if (token !== state.windToken || !state.amap) return;
         var url = d.url;
-        try { url = cloudToMercator(img, d.bounds); } catch (e) { /* 跨域受限时直接叠加原图 */ }
+        try { url = cloudToMercator(img, d.bounds, d.cropTop); } catch (e) { /* 跨域受限时直接叠加原图 */ }
         if (state.cloudLayer) state.cloudLayer.setMap(null);
         state.cloudLayer = new AMap.ImageLayer({
           url: url,
@@ -3915,9 +3999,13 @@ function loadCloudLayer() {
           opacity: 0.62
         });
         state.cloudLayer.setMap(state.amap);
+        setModeLegend('<b>云图</b> · 风云卫星全球红外拼图 · ' + (d.time || '最新时次'));
         scheduleWeatherRefresh('cloud', 15 * 60000);
       };
-      img.onerror = function () { scheduleWeatherRefresh('cloud', 15 * 60000); };
+      img.onerror = function () {
+        setModeLegend('<b>云图</b> · 图片加载失败，稍后重试');
+        scheduleWeatherRefresh('cloud', 15 * 60000);
+      };
       img.src = d.url;
     })
     .catch(function () {});
@@ -3940,50 +4028,68 @@ function showWindInfo(lat, lon, speed, dir, temp) {
   placePopup(el, lon, lat, 252);
 }
 
+/** 按 [经度, 纬度, 风速, 风向, 气温] 点集渲染风场箭头 */
+function renderWindPoints(token, points) {
+  if (token !== state.windToken || !state.amap || state.aprsMode !== 'weather' || state.weatherLayer !== 'wind') return;
+  for (var i = 0; i < points.length; i++) {
+    var p = points[i];
+    if (!Array.isArray(p) || !isNum(p[0]) || !isNum(p[1])) continue;
+    var lon = Number(p[0]), lat = Number(p[1]);
+    var speed = Number(p[2]);
+    var dir = Number(p[3]);
+    var temp = Number(p[4]);
+    var color = speed < 10 ? '#7dd3fc' : speed < 20 ? '#34d399' : speed < 35 ? '#fbbf24' : '#f87171';
+    var el = document.createElement('div');
+    el.className = 'wind-arrow';
+    el.style.color = color;
+    el.innerHTML = '<span style="transform:rotate(' + (dir + 180) + 'deg)">↑</span>';
+    var marker = new AMap.Marker({
+      position: [lon, lat],
+      content: el,
+      anchor: 'center',
+      zIndex: 115,
+      bubble: true,
+      title: '风速 ' + (Number.isFinite(speed) ? speed.toFixed(1) : '—') + ' km/h'
+    });
+    (function (la, lo, sp, di, te) {
+      marker.on('click', function () { showWindInfo(la, lo, sp, di, te); });
+    })(lat, lon, speed, dir, temp);
+    marker.setMap(state.amap);
+    state.windMarkers.push(marker);
+  }
+  setModeLegend('<b>风场</b> · Open-Meteo 实时 · 箭头指向下风方向，颜色表示风速');
+}
+
 function loadWindField() {
   var token = ++state.windToken;
-  var lats = [], lons = [];
-  for (var lat = -60; lat <= 70; lat += 15) {
-    for (var lon = -180; lon < 180; lon += 20) {
-      lats.push(lat);
-      lons.push(lon);
-    }
-  }
   setModeLegend('<b>风场</b> · Open-Meteo 实时风 · 加载中…');
-  var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats.join(',') +
-    '&longitude=' + lons.join(',') + '&current=wind_speed_10m,wind_direction_10m,temperature_2m';
-  fetch(url).then(function (r) { return r.json(); }).then(function (list) {
-    if (token !== state.windToken || !state.amap || state.aprsMode !== 'weather' || state.weatherLayer !== 'wind') return;
-    if (!Array.isArray(list)) throw new Error('bad data');
-    for (var i = 0; i < list.length; i++) {
-      var w = list[i], cur = w && w.current;
-      if (!cur || !isNum(w.latitude) || !isNum(w.longitude)) continue;
-      var speed = Number(cur.wind_speed_10m);
-      var dir = Number(cur.wind_direction_10m);
-      var temp = Number(cur.temperature_2m);
-      var color = speed < 10 ? '#7dd3fc' : speed < 20 ? '#34d399' : speed < 35 ? '#fbbf24' : '#f87171';
-      var el = document.createElement('div');
-      el.className = 'wind-arrow';
-      el.style.color = color;
-      el.innerHTML = '<span style="transform:rotate(' + (dir + 180) + 'deg)">↑</span>';
-      var marker = new AMap.Marker({
-        position: [w.longitude, w.latitude],
-        content: el,
-        anchor: 'center',
-        zIndex: 115,
-        bubble: true,
-        title: '风速 ' + (Number.isFinite(speed) ? speed.toFixed(1) : '—') + ' km/h'
-      });
-      (function (la, lo, sp, di, te) {
-        marker.on('click', function () { showWindInfo(la, lo, sp, di, te); });
-      })(w.latitude, w.longitude, speed, dir, temp);
-      marker.setMap(state.amap);
-      state.windMarkers.push(marker);
-    }
-    setModeLegend('<b>风场</b> · Open-Meteo 实时 · 箭头指向下风方向，颜色表示风速');
+  fetch('/cw-sync/api/wind').then(function (r) { return r.json(); }).then(function (d) {
+    if (!d || !d.ok || !Array.isArray(d.points) || !d.points.length) throw new Error('wind');
+    renderWindPoints(token, d.points);
   }).catch(function () {
-    if (token !== state.windToken) return;
-    setModeLegend('<b>风场</b> · 数据加载失败，请稍后重试');
+    // 服务端代理不可用时直连 Open-Meteo 兜底
+    var lats = [], lons = [];
+    for (var lat = -60; lat <= 70; lat += 15) {
+      for (var lon = -180; lon < 180; lon += 20) {
+        lats.push(lat);
+        lons.push(lon);
+      }
+    }
+    var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats.join(',') +
+      '&longitude=' + lons.join(',') + '&current=wind_speed_10m,wind_direction_10m,temperature_2m';
+    fetch(url).then(function (r) { return r.json(); }).then(function (list) {
+      if (!Array.isArray(list)) throw new Error('bad data');
+      var pts = [];
+      for (var i = 0; i < list.length; i++) {
+        var w = list[i], cur = w && w.current;
+        if (!cur || !isNum(w.latitude) || !isNum(w.longitude)) continue;
+        pts.push([w.longitude, w.latitude, cur.wind_speed_10m, cur.wind_direction_10m, cur.temperature_2m]);
+      }
+      renderWindPoints(token, pts);
+    }).catch(function () {
+      if (token !== state.windToken) return;
+      setModeLegend('<b>风场</b> · 数据加载失败，请稍后重试');
+    });
   });
 }
 

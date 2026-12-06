@@ -901,41 +901,120 @@ async function ipGeo(ip) {
 }
 
 /* =========================================================================
- * 风云卫星红外云图（国家卫星气象中心 NSMC WMS），服务端自动取最新时次
+ * 风云卫星红外云图（国家卫星气象中心 NSMC 全球拼图），服务端取最新时次并代理图片
+ * 播放列表 XML 有防盗链，需带 Referer / User-Agent；图片经本服务转发，
+ * 前端同源加载后可重投影到墨卡托，避免跨域与 WMS 占位黑图问题。
  * ========================================================================= */
-const CLOUD_BOUNDS = [70, 15, 140, 55]
-const CLOUD_CODE = 'GEO_MULT_GBAL_L2_GGM_IRX_GLL_YYYYMMDD_HHmm_4000M.PNG'
-let cloudCache = { at: 0, data: null }
+const CLOUD_XML = 'https://img.nsmc.org.cn/PORTAL/NSMC/XML/GEOS/GEOS_MOS_IRX.xml'
+const CLOUD_REFERER = 'http://www.nsmc.org.cn/nsmc/cn/image/iframehtml/GEOS_MOS_IRX.html'
+const CLOUD_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'
+const CLOUD_BOUNDS = [-180, -75, 180, 75]
+let cloudCache = { at: 0, time: '', remote: '', data: null }
+let cloudImgCache = { key: '', at: 0, buf: null, type: 'image/jpeg' }
 
 async function latestCloud() {
   if (cloudCache.data && Date.now() - cloudCache.at < 10 * 60_000) return cloudCache.data
-  let dt = ''
+  let time = ''
+  let remote = ''
   try {
-    const resp = await fetch(
-      'http://data.nsmc.org.cn/nsmcapi/v1/nsmc/image/animation/datatime/mongodb' +
-        '?dataCode=' + CLOUD_CODE + '&hourRange=3',
-      { signal: AbortSignal.timeout(6000) }
-    )
-    const j = await resp.json()
-    const ds = j && j.ds
-    if (Array.isArray(ds) && ds.length) {
-      const last = ds[ds.length - 1]
-      dt = String(last.dataDate) + String(last.dataTime).slice(0, 4)
+    const resp = await fetch(CLOUD_XML, {
+      headers: { referer: CLOUD_REFERER, 'user-agent': CLOUD_UA },
+      signal: AbortSignal.timeout(9000)
+    })
+    const xml = await resp.text()
+    const list = [...xml.matchAll(/<image\s+time="([^"]+)"[^>]*?url="([^"]+)"/g)]
+    if (list.length) {
+      time = list[0][1]
+      remote = list[0][2]
     }
   } catch {
-    // 时间列表不可用时按当前 UTC 往前推 2 小时兜底
+    // 网络异常时沿用上一次成功的时次
   }
-  if (!dt) {
-    const d = new Date(Date.now() - 2 * 3600_000)
-    const p = (n) => String(n).padStart(2, '0')
-    dt = `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}${p(d.getUTCHours())}00`
+  if (!remote) {
+    if (cloudCache.data && cloudCache.remote) return cloudCache.data
+    return { ok: false, reason: 'cloud' }
   }
-  const url = 'https://data.nsmc.org.cn/NSMCAPI/v1/nsmc/image/wms/compose' +
-    '?layers=GEOS_IRX&datetime=' + dt +
-    '&request=GetMap&bbox=' + CLOUD_BOUNDS.join(',') +
-    '&width=1400&height=800&version=1.1.0&format=png'
-  const data = { ok: true, time: dt, bounds: CLOUD_BOUNDS, url, source: 'NSMC' }
-  cloudCache = { at: Date.now(), data }
+  if (remote.startsWith('//')) remote = 'https:' + remote
+  const url = '/cw-sync/api/cloud/img'
+  const data = { ok: true, time, bounds: CLOUD_BOUNDS, cropTop: 78, url, source: 'NSMC' }
+  cloudCache = { at: Date.now(), time, remote, data }
+  return data
+}
+
+/** 取最新云图图片（内存缓存，避免每次访问都回源） */
+async function cloudImage() {
+  const meta = await latestCloud()
+  if (!meta.ok) throw new Error('cloud meta')
+  const key = cloudCache.remote
+  if (cloudImgCache.buf && cloudImgCache.key === key && Date.now() - cloudImgCache.at < 10 * 60_000) {
+    return cloudImgCache
+  }
+  const resp = await fetch(key, {
+    headers: { referer: CLOUD_REFERER, 'user-agent': CLOUD_UA },
+    signal: AbortSignal.timeout(15_000)
+  })
+  if (!resp.ok) throw new Error('cloud ' + resp.status)
+  const buf = Buffer.from(await resp.arrayBuffer())
+  cloudImgCache = {
+    key,
+    at: Date.now(),
+    buf,
+    type: resp.headers.get('content-type') || 'image/jpeg'
+  }
+  return cloudImgCache
+}
+
+/* =========================================================================
+ * 全球风场（Open-Meteo），服务端取数并缓存，避免国内网络直连失败
+ * ========================================================================= */
+const windCache = { at: 0, data: null }
+
+async function windGrid() {
+  if (windCache.data && Date.now() - windCache.at < 10 * 60_000) return windCache.data
+  const lats = []
+  const lons = []
+  for (let lat = -60; lat <= 70; lat += 15) {
+    for (let lon = -180; lon < 180; lon += 20) {
+      lats.push(lat)
+      lons.push(lon)
+    }
+  }
+  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lats.join(',') +
+    '&longitude=' + lons.join(',') +
+    '&current=wind_speed_10m,wind_direction_10m,temperature_2m'
+  let list = null
+  let lastErr = null
+  // 偶发网络抖动时重试一次，避免前端直接落入失败态
+  for (let attempt = 0; attempt < 2 && !list; attempt++) {
+    try {
+      const resp = await fetch(url, {
+        headers: { 'user-agent': 'cw-sync/1.0' },
+        signal: AbortSignal.timeout(15_000)
+      })
+      if (!resp.ok) throw new Error('wind ' + resp.status)
+      const j = await resp.json()
+      if (!Array.isArray(j)) throw new Error('wind data')
+      list = j
+    } catch (err) {
+      lastErr = err
+    }
+  }
+  if (!list) throw lastErr || new Error('wind data')
+  const points = []
+  for (const w of list) {
+    const cur = w && w.current
+    if (!cur || !Number.isFinite(w.latitude) || !Number.isFinite(w.longitude)) continue
+    points.push([
+      w.longitude,
+      w.latitude,
+      Number(cur.wind_speed_10m) || 0,
+      Number(cur.wind_direction_10m) || 0,
+      Number(cur.temperature_2m)
+    ])
+  }
+  const data = { ok: true, at: Date.now(), points }
+  windCache.data = data
+  windCache.at = Date.now()
   return data
 }
 
@@ -1298,6 +1377,27 @@ const server = http.createServer(async (req, res) => {
     // 风云卫星云图（国内数据，最新时次）
     if (pathname === '/api/cloud' && req.method === 'GET') {
       return send(res, 200, await latestCloud())
+    }
+
+    // 风云卫星云图图片（同源代理，避免防盗链与画布跨域）
+    if (pathname === '/api/cloud/img' && req.method === 'GET') {
+      const img = await cloudImage()
+      res.writeHead(200, {
+        'content-type': img.type,
+        'content-length': img.buf.length,
+        'cache-control': 'public, max-age=300',
+        ...CORS
+      })
+      return res.end(img.buf)
+    }
+
+    // 全球风场（服务端代理 Open-Meteo，10 分钟缓存）
+    if (pathname === '/api/wind' && req.method === 'GET') {
+      try {
+        return send(res, 200, await windGrid())
+      } catch (err) {
+        return send(res, 503, { ok: false, error: String(err && err.message || err) })
+      }
     }
 
     // 访问者 IP 归属地（网页自动定位兜底）
