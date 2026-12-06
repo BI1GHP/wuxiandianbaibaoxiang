@@ -833,7 +833,11 @@
     rigBtn: document.getElementById('rigBtn'),
     followBtn: document.getElementById('followBtn'),
     rigFreq: document.getElementById('rigFreq'),
-    rigStatus: document.getElementById('rigStatus')
+    rigStatus: document.getElementById('rigStatus'),
+    advToggle: document.getElementById('advToggle'),
+    advBody: document.getElementById('advBody'),
+    pitch: document.getElementById('pitch'),
+    sidebandChips: document.getElementById('sidebandChips')
   };
 
   const state = {
@@ -842,7 +846,9 @@
     engine: null,
     bandwidth: 400,
     maxChannels: 12,
-    follow: true
+    follow: true,
+    invert: false,
+    pitch: 700
   };
 
   let audio = null;
@@ -880,6 +886,7 @@
       maxChannels: state.maxChannels,
       centerHz: freqHz(),
       bandwidth: state.bandwidth,
+      invert: state.invert,
       sensitivity: 0.6
     });
     const src = ctx.createMediaStreamSource(stream);
@@ -933,6 +940,7 @@
       maxChannels: state.maxChannels,
       centerHz: freqHz(),
       bandwidth: state.bandwidth,
+      invert: state.invert,
       sensitivity: 0.6
     });
     state.engine = eng;
@@ -1401,8 +1409,32 @@
   els.manualBtn.addEventListener('click', () => {
     if (!state.engine) return;
     const snap = state.engine.snapshot();
-    state.engine.selectFrequency(snap.toneHz || 700);
+    state.engine.selectFrequency(snap.toneHz || state.pitch);
     syncModeButtons();
+  });
+
+  // 高级参数折叠：展开 / 收起（不丢失输入）
+  els.advToggle.addEventListener('click', () => {
+    const open = els.advBody.hasAttribute('hidden');
+    if (open) els.advBody.removeAttribute('hidden');
+    else els.advBody.setAttribute('hidden', '');
+    els.advToggle.querySelector('.chev').textContent = open ? '收起' : '展开';
+  });
+
+  // CW 偏移：手动单路的默认锁定频点（300–900 Hz）
+  els.pitch.addEventListener('input', () => {
+    const v = parseInt(els.pitch.value, 10);
+    if (isFinite(v)) state.pitch = Math.max(300, Math.min(900, v));
+  });
+
+  // 边带：连接时生效（与采样率同级，运行中修改需重新连接）
+  els.sidebandChips.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sb]');
+    if (!btn) return;
+    state.invert = btn.dataset.sb === '1';
+    for (const b of els.sidebandChips.querySelectorAll('.chip')) {
+      b.classList.toggle('on', b === btn);
+    }
   });
 
   els.canvas.addEventListener('click', (e) => {

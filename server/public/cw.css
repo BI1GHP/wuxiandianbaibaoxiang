@@ -109,9 +109,34 @@ button.ghost:hover { color: var(--text); }
 .hint { margin: 9px 0 0; color: var(--dim); font-size: 10px; line-height: 1.6; }
 .hint.warn { color: var(--red); }
 
+/* 通道调节等分区小标题（对齐 APP 的琥珀色分区标题） */
+.card-title { color: var(--amber); font-size: 12px; font-weight: 600; letter-spacing: .5px; }
+
+/* 高级参数折叠区 */
+.advanced { margin-top: 10px; }
+.adv-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface2);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 12px;
+  color: var(--dim);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease;
+}
+.adv-toggle:hover { color: var(--text); border-color: #3c4757; }
+.adv-toggle .chev { color: var(--amber); }
+.adv-body { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.adv-body[hidden] { display: none; }
+
 canvas#spectrum {
   width: 100%;
-  height: 260px;
+  height: 300px;
   display: block;
   margin-top: 9px;
   border-radius: 10px;
@@ -170,5 +195,5 @@ canvas#spectrum {
 @media (max-width: 560px) {
   .grid2 { grid-template-columns: 1fr; }
   .ch { grid-template-columns: 46px 84px 1fr 48px; }
-  canvas#spectrum { height: 220px; }
+  canvas#spectrum { height: 240px; }
 }

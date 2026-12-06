@@ -33,3 +33,7 @@ server/data/
 # Gradle wrapper artifacts (keep gradlew/gradlew, ignore zip/jar)
 gradle/wrapper/gradle-wrapper.jar
 !gradle/wrapper/gradle-wrapper.properties
+
+# TRAE 本地工具目录（技能、文档、部署临时包），不入库
+.trae/
+.trae-html-share-packages/

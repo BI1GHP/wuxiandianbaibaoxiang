@@ -91,12 +91,12 @@ fun SpectrumWaterfall(
             .border(1.dp, Line, RoundedCornerShape(12.dp))
     ) {
         if (frame == null) {
-            Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
                 Text("等待 I/Q 频谱数据…", color = TextDim, fontSize = 11.sp)
             }
         } else {
             Canvas(
-                modifier = Modifier.fillMaxWidth().height(210.dp)
+                modifier = Modifier.fillMaxWidth().height(300.dp)
                     .pointerInput(frame.outputRate) {
                         detectTapGestures { pos ->
                             val f = ((pos.x / size.width) - 0.5f) * frame.outputRate

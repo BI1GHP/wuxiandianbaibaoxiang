@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,7 +48,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.core.AudioIqDecoder
-import com.wc.cwtrainer.core.CwAudioDecoder
 import com.wc.cwtrainer.core.CwChannelState
 import com.wc.cwtrainer.core.CwSdrSource
 import com.wc.cwtrainer.core.CwSnapshot
@@ -76,14 +73,14 @@ import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 import kotlinx.coroutines.delay
 
-enum class TranslatorTab { DECODE, SDR, ENCODE }
+enum class TranslatorTab { SDR, ENCODE }
 
 /** 文本转 CW 统一使用的基准码速：解码端会自动匹配实际码速 */
 private const val AUTO_SEND_WPM = 20.0
 
 @Composable
 fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
-    var tab by remember { mutableStateOf(TranslatorTab.DECODE) }
+    var tab by remember { mutableStateOf(TranslatorTab.SDR) }
 
     DisposableEffect(tab) {
         app.sidetone.stop()
@@ -101,7 +98,6 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            TabBtn("🔍 解码", tab == TranslatorTab.DECODE, Modifier.weight(1f)) { tab = TranslatorTab.DECODE }
             TabBtn("📡 SDR", tab == TranslatorTab.SDR, Modifier.weight(1f)) { tab = TranslatorTab.SDR }
             TabBtn("📝 文本", tab == TranslatorTab.ENCODE, Modifier.weight(1f)) { tab = TranslatorTab.ENCODE }
         }
@@ -109,7 +105,6 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
 
         when (tab) {
-            TranslatorTab.DECODE -> DecodeBlock(app)
             TranslatorTab.SDR -> SdrBlock(app)
             TranslatorTab.ENCODE -> EncodeBlock(app)
         }
@@ -139,173 +134,7 @@ private fun TabBtn(label: String, selected: Boolean, modifier: Modifier = Modifi
     }
 }
 
-// ============ Tab 1: 麦克风 / 侧音实时解码 ============
-@Composable
-private fun DecodeBlock(app: AppState) {
-    val ctx = LocalContext.current
-    val s = app.prefs.data
-    var listening by remember { mutableStateOf(false) }
-    var micDenied by remember { mutableStateOf(false) }
-    var snap by remember { mutableStateOf(CwSnapshot(status = "未开始")) }
-
-    val decoder = remember { CwAudioDecoder(s.extToneHz.toDouble(), s.micSensitivity) }
-    val scrollState = rememberScrollState()
-
-    LaunchedEffect(s.extToneHz, s.micSensitivity) {
-        decoder.configure(s.extToneHz.toDouble(), s.micSensitivity)
-    }
-    DisposableEffect(Unit) {
-        onDispose { decoder.stop() }
-    }
-    LaunchedEffect(snap.text) {
-        val max = scrollState.maxValue
-        if (max > 0 && scrollState.value != max) scrollState.animateScrollTo(max)
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            micDenied = false
-            listening = true
-        } else {
-            micDenied = true
-        }
-    }
-
-    fun toggle() {
-        if (listening) {
-            listening = false
-        } else {
-            val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-            if (ok) listening = true else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-
-    fun clearAll() {
-        decoder.reset()
-        snap = decoder.snapshot()
-    }
-
-    LaunchedEffect(listening) {
-        if (listening) {
-            if (!decoder.start()) listening = false
-        } else {
-            decoder.stop()
-        }
-        while (listening) {
-            delay(60)
-            snap = decoder.snapshot()
-        }
-        snap = decoder.snapshot()
-    }
-
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
-                        .clip(CircleShape)
-                        .background(if (listening) Green.copy(alpha = 0.15f) else Surface2)
-                        .border(2.dp, if (listening) Green.copy(alpha = 0.6f) else Line, CircleShape)
-                        .clickable { toggle() }
-                        .padding(8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (listening) "■" else "▶",
-                        color = if (listening) Green else Amber,
-                        fontSize = 18.sp, fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = if (listening) "监听中 · 自适应码速" else "点击开始监听外部电码",
-                        color = TextMain, fontSize = 13.sp, fontWeight = FontWeight.Medium
-                    )
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(6.dp)
-                            .clip(RoundedCornerShape(3.dp)).background(Surface2)
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(snap.level.coerceIn(0.001f, 1f))
-                                .height(6.dp).clip(RoundedCornerShape(3.dp))
-                                .background(if (snap.signal) Green else Line)
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                        .background(Surface2).border(1.dp, Line, RoundedCornerShape(8.dp))
-                        .clickable { clearAll() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("清屏", color = TextDim, fontSize = 11.sp)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                StatChip("估测 ${"%.0f".format(snap.wpm)} WPM", Green)
-                StatChip("平均点 ${"%.0f".format(snap.dotMs)} ms", Amber)
-                StatChip("音调 ${"%.0f".format(snap.toneHz)} Hz", TextDim)
-            }
-            if (micDenied) {
-                Spacer(Modifier.height(6.dp))
-                Text("⚠ 未获得麦克风权限，请在系统设置中允许录音。", color = Red, fontSize = 11.sp)
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        Column(
-            modifier = Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(14.dp))
-                .background(Surface2).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("解码结果", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = if (snap.signal) "● 信号" else if (listening) "○ 静默" else "○ 停止",
-                    color = if (snap.signal) Green else TextDim,
-                    fontSize = 10.sp, fontFamily = FontFamily.Monospace
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
-                    .background(Surface2)
-                    .border(1.dp, Line, RoundedCornerShape(8.dp))
-                    .padding(12.dp).verticalScroll(scrollState)
-            ) {
-                Text(
-                    text = snap.text.ifEmpty { "等待接收电码…" },
-                    color = if (snap.text.isEmpty()) TextDim else Green,
-                    fontSize = 26.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp,
-                    lineHeight = 34.sp
-                )
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "将电台侧音 / 键控器 / USB 声卡输出接入手机麦克风。" +
-                "解码器会自适应噪声底、点长与码速；空闲时自动跟踪 350–900 Hz 内的 CW 单音。",
-            color = TextDim, fontSize = 11.sp, lineHeight = 16.sp
-        )
-    }
-}
-
-// ============ Tab 2: RTL-SDR 解码（USB OTG 直连 / rtl_tcp） ============
+// ============ Tab 1: RTL-SDR 解码（USB OTG 直连 / rtl_tcp） ============
 @Composable
 private fun SdrBlock(app: AppState) {
     val s = app.prefs.data
@@ -331,6 +160,7 @@ private fun SdrBlock(app: AppState) {
     var spectrum by remember { mutableStateOf<CwSpectrumFrame?>(null) }
     var channelList by remember { mutableStateOf<List<CwChannelState>>(emptyList()) }
     var autoMode by remember { mutableStateOf(true) }
+    var showAdvanced by remember { mutableStateOf(false) }
 
     val usbDecoder = remember { RtlSdrUsbDecoder() }
     val tcpDecoder = remember { RtlTcpCwDecoder() }
@@ -562,53 +392,46 @@ private fun SdrBlock(app: AppState) {
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FieldBox("中心频率 (kHz)", freqKHz, Modifier.weight(1.5f), KeyboardType.Decimal) { freqKHz = it }
-                FieldBox("CW 偏移 (Hz)", pitchText, Modifier.weight(1f), KeyboardType.Number) {
+            FieldBox("中心频率 (kHz)", freqKHz, Modifier.fillMaxWidth(), KeyboardType.Decimal) {
+                freqKHz = it
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .background(Surface2).border(1.dp, Line, RoundedCornerShape(8.dp))
+                    .clickable { showAdvanced = !showAdvanced }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("高级参数", color = TextDim, fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                Text(if (showAdvanced) "收起" else "展开", color = Amber, fontSize = 11.sp)
+            }
+
+            if (showAdvanced) {
+                Spacer(Modifier.height(10.dp))
+                FieldBox("CW 偏移 (Hz)", pitchText, Modifier.fillMaxWidth(), KeyboardType.Number) {
                     if (it.length <= 4) pitchText = it
                 }
-            }
 
-            if (input != SdrInput.AUDIO) {
+                if (input != SdrInput.AUDIO) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("采样率", color = TextDim, fontSize = 10.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChoiceChip("1024 kSPS", rate == 1024000) { rate = 1024000 }
+                        ChoiceChip("1200 kSPS", rate == 1200000) { rate = 1200000 }
+                        ChoiceChip("2400 kSPS", rate == 2400000) { rate = 2400000 }
+                    }
+                }
+
                 Spacer(Modifier.height(10.dp))
-                Text("采样率", color = TextDim, fontSize = 10.sp)
+                Text("边带（中心频率与信号的关系）", color = TextDim, fontSize = 10.sp)
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ChoiceChip("1024 kSPS", rate == 1024000) { rate = 1024000 }
-                    ChoiceChip("1200 kSPS", rate == 1200000) { rate = 1200000 }
-                    ChoiceChip("2400 kSPS", rate == 2400000) { rate = 2400000 }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text("边带（中心频率与信号的关系）", color = TextDim, fontSize = 10.sp)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ChoiceChip("上边带", !invert) { invert = false }
-                ChoiceChip("下边带", invert) { invert = true }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text("单通道音频带宽", color = TextDim, fontSize = 10.sp)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(200, 300, 400, 600, 800).forEach { bw ->
-                    ChoiceChip("$bw Hz", chanBw == bw) {
-                        chanBw = bw
-                        active().setChannelBandwidth(bw.toDouble())
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Text("全带宽解码通道", color = TextDim, fontSize = 10.sp)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(4, 12, 24).forEach { n ->
-                    ChoiceChip(if (n == 24) "24 路全带宽" else "$n 路", maxCh == n) {
-                        maxCh = n
-                        active().setMaxChannels(n)
-                    }
+                    ChoiceChip("上边带", !invert) { invert = false }
+                    ChoiceChip("下边带", invert) { invert = true }
                 }
             }
 
@@ -656,67 +479,7 @@ private fun SdrBlock(app: AppState) {
 
         Spacer(Modifier.height(10.dp))
 
-        Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "CAT 电台同步 · hamlib rigctld",
-                    color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.weight(1f))
-                val rf = rigFreq
-                Text(
-                    if (rf != null) "%.5f MHz".format(rf / 1e6) else "—",
-                    color = if (rigOn) Green else TextDim,
-                    fontSize = 11.sp, fontFamily = FontFamily.Monospace
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FieldBox("rigctld 主机", rigHostText, Modifier.weight(1.7f)) { rigHostText = it }
-                FieldBox("端口", rigPortText, Modifier.weight(1f), KeyboardType.Number) {
-                    rigPortText = it
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ChoiceChip("跟随电台频率", followRig) { followRig = !followRig }
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                        .background(if (rigOn) Red.copy(alpha = 0.85f) else Surface2)
-                        .border(1.dp, Line, RoundedCornerShape(8.dp))
-                        .clickable { toggleRig() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        if (rigOn) "断开 CAT" else "连接 CAT",
-                        color = if (rigOn) Color.White else Amber, fontSize = 11.sp
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                rigStatus,
-                color = if (rigStatus.contains("失败")) Red else TextDim,
-                fontSize = 10.sp, lineHeight = 14.sp
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("频谱 · 点选信号", color = TextDim, fontSize = 11.sp, letterSpacing = 1.sp)
-            Spacer(Modifier.weight(1f))
-            ChoiceChip("自动多信号", autoMode) { active().setAutoMode() }
-            Spacer(Modifier.width(6.dp))
-            ChoiceChip("手动单路", !autoMode) {
-                active().selectFrequency(if (snap.toneHz != 0.0) snap.toneHz else 700.0)
-            }
-        }
+        Text("频谱 / 瀑布 · 点选信号", color = TextDim, fontSize = 11.sp, letterSpacing = 1.sp)
         Spacer(Modifier.height(6.dp))
         SpectrumWaterfall(
             frame = spectrum,
@@ -736,6 +499,46 @@ private fun SdrBlock(app: AppState) {
                 if (!autoMode) active().selectFrequency(0.0)
             } else if (!rig.connected || !followRig) {
                 active().selectFrequency(f)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
+        ) {
+            Text("通道调节", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ChoiceChip("自动多信号", autoMode) { active().setAutoMode() }
+                ChoiceChip("手动单路", !autoMode) {
+                    active().selectFrequency(if (snap.toneHz != 0.0) snap.toneHz else 700.0)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("单通道音频带宽", color = TextDim, fontSize = 10.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(200, 300, 400, 600, 800).forEach { bw ->
+                    ChoiceChip("$bw Hz", chanBw == bw) {
+                        chanBw = bw
+                        active().setChannelBandwidth(bw.toDouble())
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("全带宽解码通道", color = TextDim, fontSize = 10.sp)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(4, 12, 24).forEach { n ->
+                    ChoiceChip(if (n == 24) "24 路全带宽" else "$n 路", maxCh == n) {
+                        maxCh = n
+                        active().setMaxChannels(n)
+                    }
+                }
             }
         }
 
@@ -815,6 +618,58 @@ private fun SdrBlock(app: AppState) {
         }
 
         Spacer(Modifier.height(10.dp))
+
+        Column(
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "CAT 电台同步 · hamlib rigctld",
+                    color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.weight(1f))
+                val rf = rigFreq
+                Text(
+                    if (rf != null) "%.5f MHz".format(rf / 1e6) else "—",
+                    color = if (rigOn) Green else TextDim,
+                    fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldBox("rigctld 主机", rigHostText, Modifier.weight(1.7f)) { rigHostText = it }
+                FieldBox("端口", rigPortText, Modifier.weight(1f), KeyboardType.Number) {
+                    rigPortText = it
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChoiceChip("跟随电台频率", followRig) { followRig = !followRig }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(if (rigOn) Red.copy(alpha = 0.85f) else Surface2)
+                        .border(1.dp, Line, RoundedCornerShape(8.dp))
+                        .clickable { toggleRig() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (rigOn) "断开 CAT" else "连接 CAT",
+                        color = if (rigOn) Color.White else Amber, fontSize = 11.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                rigStatus,
+                color = if (rigStatus.contains("失败")) Red else TextDim,
+                fontSize = 10.sp, lineHeight = 14.sp
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
         Text(
             text = when (input) {
                 SdrInput.USB ->
@@ -889,7 +744,7 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-// ============ Tab 3: 文本转 CW ============
+// ============ Tab 2: 文本转 CW ============
 @Composable
 private fun EncodeBlock(app: AppState) {
     val s = app.prefs.data

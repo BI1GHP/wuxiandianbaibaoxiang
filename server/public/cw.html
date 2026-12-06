@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CW 翻译器 · 网页版</title>
-<link rel="stylesheet" href="cw.css" />
+<link rel="stylesheet" href="cw.css?v=20261206" />
 </head>
 <body>
 <div class="app">
@@ -17,6 +17,7 @@
     <div class="status" id="status">未连接</div>
   </header>
 
+  <!-- 输入连接 -->
   <section class="card">
     <div class="row between">
       <span class="label">输入源</span>
@@ -27,20 +28,10 @@
       </div>
     </div>
 
-    <div class="grid2">
-      <label class="field">
-        <span>中心频率 (kHz)</span>
-        <input id="freq" value="7020" inputmode="decimal" />
-      </label>
-      <label class="field" id="rateField">
-        <span>采样率</span>
-        <select id="rate">
-          <option value="1024" selected>1024 kSPS</option>
-          <option value="1200">1200 kSPS</option>
-          <option value="2400">2400 kSPS</option>
-        </select>
-      </label>
-    </div>
+    <label class="field" style="margin-top:10px">
+      <span>中心频率 (kHz)</span>
+      <input id="freq" value="7020" inputmode="decimal" />
+    </label>
 
     <div class="grid2" id="tcpFields">
       <label class="field">
@@ -53,23 +44,31 @@
       </label>
     </div>
 
-    <div class="row wrap" style="margin-top:10px">
-      <span class="label">带宽</span>
-      <div class="chips" id="bwChips">
-        <button class="chip" data-bw="200">200 Hz</button>
-        <button class="chip" data-bw="300">300 Hz</button>
-        <button class="chip on" data-bw="400">400 Hz</button>
-        <button class="chip" data-bw="600">600 Hz</button>
-        <button class="chip" data-bw="800">800 Hz</button>
-      </div>
-    </div>
-
-    <div class="row wrap" style="margin-top:8px">
-      <span class="label">通道</span>
-      <div class="chips" id="chChips">
-        <button class="chip" data-ch="4">4 路</button>
-        <button class="chip on" data-ch="12">12 路</button>
-        <button class="chip" data-ch="24">24 路全带宽</button>
+    <div class="advanced">
+      <button type="button" class="adv-toggle" id="advToggle">
+        <span>高级参数</span><span class="chev">展开</span>
+      </button>
+      <div class="adv-body" id="advBody" hidden>
+        <label class="field">
+          <span>CW 偏移 (Hz)</span>
+          <input id="pitch" value="700" inputmode="numeric" />
+        </label>
+        <label class="field" id="rateField">
+          <span>采样率</span>
+          <select id="rate">
+            <option value="1024" selected>1024 kSPS</option>
+            <option value="1200">1200 kSPS</option>
+            <option value="2400">2400 kSPS</option>
+          </select>
+        </label>
+        <div class="row wrap">
+          <span class="label">边带（中心频率与信号的关系）</span>
+          <div class="chips" id="sidebandChips">
+            <button class="chip on" data-sb="0">上边带</button>
+            <button class="chip" data-sb="1">下边带</button>
+          </div>
+        </div>
+        <p class="hint">采样率 / 边带 / CW 偏移在连接时生效，修改后请重新开始解码。</p>
       </div>
     </div>
 
@@ -82,15 +81,12 @@
     </p>
   </section>
 
+  <!-- 频谱 / 瀑布 -->
   <section class="card">
     <div class="row between">
-      <span class="label">频谱 · 点选信号</span>
-      <div class="chips">
-        <button class="chip on" id="autoBtn">自动多信号</button>
-        <button class="chip" id="manualBtn">手动单路</button>
-      </div>
+      <span class="label">频谱 / 瀑布 · 点选信号</span>
     </div>
-    <canvas id="spectrum" width="900" height="260"></canvas>
+    <canvas id="spectrum" width="900" height="300"></canvas>
     <div class="spectrum-legend">
       <span id="leftFreq">—</span>
       <span id="centerFreq">—</span>
@@ -98,6 +94,36 @@
     </div>
   </section>
 
+  <!-- 通道调节 -->
+  <section class="card">
+    <span class="card-title">通道调节</span>
+    <div class="row wrap" style="margin-top:8px">
+      <div class="chips">
+        <button class="chip on" id="autoBtn">自动多信号</button>
+        <button class="chip" id="manualBtn">手动单路</button>
+      </div>
+    </div>
+    <div class="row wrap" style="margin-top:10px">
+      <span class="label">单通道带宽</span>
+      <div class="chips" id="bwChips">
+        <button class="chip" data-bw="200">200 Hz</button>
+        <button class="chip" data-bw="300">300 Hz</button>
+        <button class="chip on" data-bw="400">400 Hz</button>
+        <button class="chip" data-bw="600">600 Hz</button>
+        <button class="chip" data-bw="800">800 Hz</button>
+      </div>
+    </div>
+    <div class="row wrap" style="margin-top:8px">
+      <span class="label">全带宽解码通道</span>
+      <div class="chips" id="chChips">
+        <button class="chip" data-ch="4">4 路</button>
+        <button class="chip on" data-ch="12">12 路</button>
+        <button class="chip" data-ch="24">24 路全带宽</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 解码结果 -->
   <section class="card">
     <div class="row between">
       <span class="label">解码结果</span>
@@ -107,6 +133,7 @@
     <div class="channels" id="channels"></div>
   </section>
 
+  <!-- CAT 电台同步 -->
   <section class="card">
     <div class="row between">
       <span class="label">CAT 电台同步 · hamlib rigctld</span>
@@ -126,6 +153,6 @@
     </p>
   </section>
 </div>
-<script src="cw.js"></script>
+<script src="cw.js?v=20261206"></script>
 </body>
 </html>
