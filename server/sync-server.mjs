@@ -988,13 +988,18 @@ async function caiyunWeather(lon, lat) {
         }
       }
       const minutelyArr = minutely.slice(0, 120).map((v) => Number(v) || 0)
-      const hourlyArr = (r.hourly && r.hourly.precipitation)
-        ? r.hourly.precipitation.slice(0, 12).map((v) => Number(v) || 0)
+      // hourly.precipitation 为 [{ datetime, value, probability }]，兼容纯数值
+      const hourlyArr = (r.hourly && Array.isArray(r.hourly.precipitation))
+        ? r.hourly.precipitation.slice(0, 12).map((it) => {
+          const v = it && typeof it === 'object' ? it.value : it
+          return Number(v) || 0
+        })
         : []
       data = {
         ok: true,
         lon: lng,
         lat: lati,
+        unit: j.unit || '',
         intensity: Number(local.intensity) || 0,
         datasource: local.datasource || (r.minutely && r.minutely.datasource) || '',
         temperature: Number(rt.temperature),
@@ -1002,6 +1007,7 @@ async function caiyunWeather(lon, lat) {
         snow: /SNOW/i.test(rt.skycon || ''),
         minutely: minutelyArr,
         hourly: hourlyArr,
+        hourlyDesc: (r.hourly && r.hourly.description) || '',
         updatedAt: now
       }
       break

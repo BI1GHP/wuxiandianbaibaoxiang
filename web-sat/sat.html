@@ -3734,13 +3734,26 @@ function loadCaiyunLayer() {
     .catch(function () {});
 }
 
-function caiyunLevel(v, snow) {
-  if (v <= 0.05) return '无降水';
+function caiyunLevel(v, snow, unit) {
+  var raw = unit === 'metric';
+  if (v <= (raw ? 0.03 : 0.05)) return '无降水';
   if (snow) {
+    if (raw) {
+      if (v < 0.25) return '小雪';
+      if (v < 0.35) return '中雪';
+      if (v < 0.48) return '大雪';
+      return '暴雪';
+    }
     if (v < 1) return '小雪';
     if (v < 3) return '中雪';
     if (v < 6) return '大雪';
     return '暴雪';
+  }
+  if (raw) {
+    if (v < 0.25) return '小雨';
+    if (v < 0.35) return '中雨';
+    if (v < 0.48) return '大雨';
+    return '暴雨';
   }
   if (v < 2.5) return '小雨';
   if (v < 8) return '中雨';
@@ -3766,7 +3779,7 @@ function queryCaiyunPoint(lon, lat) {
 }
 
 function renderCaiyunPoint(d) {
-  var lvl = caiyunLevel(d.intensity, d.snow);
+  var lvl = caiyunLevel(d.intensity, d.snow, d.unit);
   var now = new Date(d.updatedAt || Date.now());
   var hh = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
   if (state.caiyunMarker) state.caiyunMarker.setMap(null);
@@ -3798,10 +3811,12 @@ function renderCaiyunPoint(d) {
     els.caiyunPanel.innerHTML =
       '<div class="cp-head"><b>彩云降水</b><span>' + hh + '</span>' +
       '<button type="button" class="cp-close" id="caiyunPanelClose">×</button></div>' +
-      '<div class="cp-now"><b>' + Number(d.intensity).toFixed(2) + '</b> mm/h <em>' + lvl + '</em></div>' +
+      '<div class="cp-now"><b>' + Number(d.intensity).toFixed(2) + '</b>' +
+      (d.unit === 'metric' ? '' : ' mm/h') + ' <em>' + lvl + '</em></div>' +
       '<div class="cp-sub">' + sub + ' · ' + src +
       (isNum(d.temperature) ? ' · ' + Number(d.temperature).toFixed(1) + '℃' : '') + '</div>' +
       '<div class="cp-bars">' + bars + '</div>' +
+      (d.hourlyDesc ? '<div class="cp-sub">' + d.hourlyDesc + '</div>' : '') +
       '<div class="cp-foot">' + Number(d.lon).toFixed(3) + ', ' + Number(d.lat).toFixed(3) + '</div>';
     els.caiyunPanel.classList.add('show');
     var cb = document.getElementById('caiyunPanelClose');
