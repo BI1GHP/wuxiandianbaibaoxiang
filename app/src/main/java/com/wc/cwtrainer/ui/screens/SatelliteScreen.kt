@@ -47,7 +47,7 @@ import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 
-private const val SAT_URL = "http://103.236.93.96:3000/sat/?v=3.1.17"
+private const val SAT_URL = "http://bi1ghp.com/sat/?v=3.1.20"
 
 @Composable
 fun SatelliteScreen(onBack: () -> Unit) {

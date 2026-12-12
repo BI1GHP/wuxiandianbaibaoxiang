@@ -2,6 +2,11 @@
 
 ## APP
 
+### V3.1.20（versionCode 3120）
+
+**调整**
+- 默认同步服务器与卫星页地址切换到新服务器域名 `http://bi1ghp.com`（同步 `/cw-sync`、卫星 `/sat/`）
+
 ### V3.1.12（versionCode 3112）
 
 **新增**
