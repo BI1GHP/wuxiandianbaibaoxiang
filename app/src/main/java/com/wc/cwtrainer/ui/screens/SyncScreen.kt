@@ -93,7 +93,7 @@ fun SyncScreen(app: AppState, onBack: () -> Unit) {
     LaunchedEffect(token) { sp.edit().putString("token", token).apply() }
 
     val s = app.prefs.data
-    val points = (trainingPoints(app.stats) - s.spentPoints).coerceAtLeast(0)
+    val points = (trainingPoints(app.stats, app.checkIn.totalPoints) - s.spentPoints).coerceAtLeast(0)
 
     Column(
         modifier = Modifier
@@ -256,6 +256,7 @@ fun SyncScreen(app: AppState, onBack: () -> Unit) {
                         .onSuccess { count ->
                             app.prefs.reload()
                             app.stats.reload()
+                            app.checkIn.reload()
                             app.exam.reload()
                             status = "已恢复 $count 项数据"
                             statusOk = true

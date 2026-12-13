@@ -113,7 +113,7 @@ fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}
 
     val loggedIn = token.isNotBlank() && username.isNotBlank()
     val s = app.prefs.data
-    val points = (trainingPoints(app.stats) - s.spentPoints).coerceAtLeast(0)
+    val points = (trainingPoints(app.stats, app.checkIn.totalPoints) - s.spentPoints).coerceAtLeast(0)
 
     fun begin(register: Boolean): Boolean {
         if (server.isBlank()) {
@@ -381,6 +381,7 @@ fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}
                         .onSuccess { count ->
                             app.prefs.reload()
                             app.stats.reload()
+                            app.checkIn.reload()
                             app.exam.reload()
                             status = "已恢复 $count 项数据"
                             statusOk = true

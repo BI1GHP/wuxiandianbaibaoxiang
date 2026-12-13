@@ -12,7 +12,9 @@ import org.json.JSONObject
 object Backup {
 
     /** 参与备份的 SharedPreferences 文件 */
-    private val PREFS = listOf("wc_trainer", "wc_stats", "wc_exam", "wc_srs", "wc_contest", "wc_accent")
+    private val PREFS = listOf(
+        "wc_trainer", "wc_stats", "wc_exam", "wc_srs", "wc_contest", "wc_accent", "wc_checkin"
+    )
 
     fun export(context: Context): String {
         val root = JSONObject()

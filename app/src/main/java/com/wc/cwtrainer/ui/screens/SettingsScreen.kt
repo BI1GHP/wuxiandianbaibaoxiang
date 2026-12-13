@@ -528,6 +528,7 @@ fun SettingsScreen(
                             val n = Backup.import(context, text)
                             app.prefs.reload()
                             app.stats.reload()
+                            app.checkIn.reload()
                             app.srs.reload()
                             app.contestLog.reload()
                             app.accent.reload()

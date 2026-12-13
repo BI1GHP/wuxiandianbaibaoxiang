@@ -23,7 +23,7 @@ fun skinOf(mode: ThemeMode): SkinInfo = Skins.first { it.mode == mode }
 
 /**
  * 训练积分：完全由本地练习数据换算，不需要账号与支付。
- * 背码题数 + 听抄最佳正确率 ×2 + 赛事答题加分。
+ * 背码题数 + 听抄最佳正确率 ×2 + 赛事答题加分 + 每日签到积分。
  */
-fun trainingPoints(stats: StatsStore): Int =
-    stats.learnTotal + (stats.copyBest * 100).toInt() * 2 + stats.contestBest
+fun trainingPoints(stats: StatsStore, checkInPoints: Int = 0): Int =
+    stats.learnTotal + (stats.copyBest * 100).toInt() * 2 + stats.contestBest + checkInPoints

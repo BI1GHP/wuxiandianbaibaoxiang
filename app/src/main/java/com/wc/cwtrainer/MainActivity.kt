@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.core.AppPrefs
+import com.wc.cwtrainer.core.CheckInStore
 import com.wc.cwtrainer.core.CwAudio
 import com.wc.cwtrainer.core.NoiseAudio
 import com.wc.cwtrainer.core.RadioVoice
@@ -64,6 +65,7 @@ import com.wc.cwtrainer.ui.TextMain
 import com.wc.cwtrainer.ui.WcTheme
 import com.wc.cwtrainer.ui.screens.AccentScreen
 import com.wc.cwtrainer.ui.screens.AccountScreen
+import com.wc.cwtrainer.ui.screens.CheckInScreen
 import com.wc.cwtrainer.ui.screens.ContestScreen
 import com.wc.cwtrainer.ui.screens.CallsignScreen
 import com.wc.cwtrainer.ui.screens.CoachScreen
@@ -157,7 +159,7 @@ class MainActivity : ComponentActivity() {
                         screen != AppScreen.CALLSIGN && screen != AppScreen.SYNC &&
                         screen != AppScreen.COACH && screen != AppScreen.ACCOUNT &&
                         screen != AppScreen.PROFILE && screen != AppScreen.MEMBER &&
-                        screen != AppScreen.SATELLITE
+                        screen != AppScreen.SATELLITE && screen != AppScreen.CHECK_IN
                     ) {
                         app.prefs.recordScreen(screen.name)
                     }
@@ -361,6 +363,9 @@ class MainActivity : ComponentActivity() {
                                     onBack = { screen = AppScreen.PROFILE },
                                     onOpenAccount = { screen = AppScreen.ACCOUNT }
                                 )
+                                AppScreen.CHECK_IN -> CheckInScreen(app) {
+                                    screen = AppScreen.HOME
+                                }
                             }
                         }
                     }
@@ -390,6 +395,7 @@ class AppState(context: Context) {
     val appContext = context.applicationContext
     val prefs = AppPrefs(context)
     val stats = StatsStore(context)
+    val checkIn = CheckInStore(context)
     val member = MemberStore(context)
     val srs = com.wc.cwtrainer.core.SrsStore(context)
     val contestLog = com.wc.cwtrainer.core.ContestLogStore(context)
@@ -421,7 +427,7 @@ class AppState(context: Context) {
 
 enum class AppScreen {
     HOME, COPY, LEARN, CONTEST, ACCENT, COACH, TRANSLATOR, HANDBOOK, EXAM, SETTINGS, THEME_PREVIEW, SKIN_STORE,
-    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE
+    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, CHECK_IN
 }
 
 /** 从小组件 Intent 解析目标页，非法值回落首页 */

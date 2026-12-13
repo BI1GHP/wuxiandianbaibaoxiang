@@ -126,6 +126,9 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
         UtcBjClockCard()
 
         Spacer(Modifier.height(8.dp))
+        CheckInEntryCard(app) { onOpen(AppScreen.CHECK_IN) }
+
+        Spacer(Modifier.height(8.dp))
         SatelliteEntryCard { onOpen(AppScreen.SATELLITE) }
 
         val last = app.prefs.lastScreen?.let { name ->
@@ -251,7 +254,61 @@ private fun subjectTitle(screen: AppScreen): String = when (screen) {
     AppScreen.PROFILE -> "个人中心"
     AppScreen.MEMBER -> "会员与支付"
     AppScreen.SATELLITE -> "卫星追踪"
+    AppScreen.CHECK_IN -> "每日签到"
     AppScreen.HOME -> "首页"
+}
+
+/** 首页「每日签到」入口：展示连续天数与今日可领积分 */
+@Composable
+private fun CheckInEntryCard(app: AppState, onClick: () -> Unit) {
+    val store = app.checkIn
+    val checked = store.isCheckedInToday()
+    val streak = store.currentStreak()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(listOf(Green.copy(alpha = 0.16f), Surface1)))
+            .border(1.dp, Green.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Green.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (checked) "✓" else "签",
+                color = Green,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = if (checked) "今日已签到" else "每日签到",
+                color = TextMain,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (checked) {
+                    "连续 $streak 天 · 累计 ${store.totalPoints} 积分"
+                } else {
+                    "连续 $streak 天 · 今日可领 +${store.nextReward()} 积分"
+                },
+                color = TextDim,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+        }
+        Text(text = "›", color = Green, fontSize = 22.sp)
+    }
 }
 
 /** 首页「卫星追踪 · APRS」入口，放在时钟正下方 */
