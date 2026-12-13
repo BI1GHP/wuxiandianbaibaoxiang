@@ -292,10 +292,21 @@ object UpdateManager {
 
     // ================== 版本号解析 ==================
 
-    /** tag_name → 数字版本码：V1.01 → 101, V1.2 → 120, V2.0.1 → 201 */
+    /**
+     * tag_name → 数字版本码。
+     *
+     * 历史规律：versionCode 与 tag 中的数字串一致（V3.1.20 → 3120）。
+     * 但三段式 tag 若修订段只写一位（如 V3.2.0），数字串会少一位变成 320，
+     * 小于真实 versionCode 3200，导致「永远检查不到更新」。
+     * 这里对三段式（含两个小数点）要求数字串至少 4 位，不足末尾补 0，
+     * 使 V3.2.0 → 3200、V3.2.1 → 3210，与 versionCode 递增一致；
+     * 两段式历史 tag（V1.01 → 101）保持原行为，不破坏旧版本比较。
+     */
     private fun parseVersionCode(tag: String): Int {
         val digits = tag.filter { it.isDigit() }
-        val padded = digits.padEnd(3, '0')
+        val segCount = tag.count { it == '.' } + 1
+        val minLen = if (segCount >= 3) 4 else 3
+        val padded = digits.padEnd(minLen, '0')
         return padded.toIntOrNull() ?: 0
     }
 
