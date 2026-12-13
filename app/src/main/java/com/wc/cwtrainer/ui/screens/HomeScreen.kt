@@ -115,7 +115,7 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             TrainTile("02", "背码", "码表速查\n听辨复习", Green, Modifier.weight(1f)) {
                 onOpen(AppScreen.LEARN)
             }
-            TrainTile("03", "赛事", "CW / SSB\n盲听判分", Color(0xFFFF9F6B), Modifier.weight(1f)) {
+            TrainTile("03", "赛事", "CW / SSB\n盲听判分", Cyan, Modifier.weight(1f)) {
                 onOpen(AppScreen.CONTEST)
             }
         }
@@ -141,12 +141,12 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ToolChip("翻译器", "SDR 解码 · 文本转 CW", Color(0xFF7ED4FF)) {
+            ToolChip("翻译器", "SDR 解码 · 文本转 CW", Cyan) {
                 onOpen(AppScreen.TRANSLATOR)
             }
             ToolChip("卫星", "过境预报 · APRS", Amber) { onOpen(AppScreen.SATELLITE) }
-            ToolChip("手册", "Q 短语速查", Color(0xFF6BE3B0)) { onOpen(AppScreen.HANDBOOK) }
-            ToolChip("考试", "A/B/C 题库", Color(0xFFB388FF)) { onOpen(AppScreen.EXAM) }
+            ToolChip("手册", "Q 短语速查", Green) { onOpen(AppScreen.HANDBOOK) }
+            ToolChip("考试", "A/B/C 题库", Cyan) { onOpen(AppScreen.EXAM) }
         }
 
         // ⑤ 弱化区：UTC 时钟与统计默认折叠

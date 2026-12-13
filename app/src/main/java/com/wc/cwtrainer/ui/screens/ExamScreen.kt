@@ -74,13 +74,13 @@ import java.util.Locale
 private val PaperBg = Color(0xFFF6F1E4)        // 米黄护眼纸
 private val PaperCard = Color(0xFFFFFDF6)      // 白纸卡片
 private val PaperInk = Color(0xFF3A362E)       // 墨色正文
-private val PaperDim = Color(0xFF8E8776)       // 铅笔灰
+private val PaperDim = Color(0xFF736E5F)       // 铅笔灰
 private val PaperLine = Color(0xFFE3DAC4)      // 纸边框线
 private val PaperRule = Color(0xFFEFE8D6)      // 信纸横线
 private val PaperBlue = Color(0xFF4A6FA5)      // 钢笔蓝（选中）
-private val PaperRed = Color(0xFFC7503F)       // 红笔批改
-private val PaperGreen = Color(0xFF4E8C4A)     // 绿笔批改
-private val PaperAmber = Color(0xFFC8862D)     // 无线电琥珀装饰
+private val PaperRed = Color(0xFFBC4837)       // 红笔批改
+private val PaperGreen = Color(0xFF447A41)     // 绿笔批改
+private val PaperAmber = Color(0xFF956422)     // 无线电琥珀装饰
 
 private val PaperShape = RoundedCornerShape(12.dp)
 private val ExamFont = FontFamily.Serif         // 课本衬线体
