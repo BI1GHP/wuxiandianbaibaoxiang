@@ -54,8 +54,8 @@ data class SettingsData(
     val ssbStandard: Boolean = false,
     // 外观主题
     val theme: ThemeMode = ThemeMode.FROG,
-    // 字号倍率：1.0 标准 / 1.15 大 / 1.3 特大
-    val fontScale: Float = 1f,
+    // 字号倍率：1.1 标准 / 1.25 大 / 1.4 特大（标准档已基线放大，改善小字可读性）
+    val fontScale: Float = 1.1f,
     // 界面音效（继电器咔嗒 / 旋钮嘀声），可关闭
     val uiSound: Boolean = true,
     // 已解锁皮肤（ThemeMode.name）：默认仅蛤蟆电台，其余皮肤需训练积分兑换
@@ -141,7 +141,11 @@ class AppPrefs(context: Context) {
         ssbStandard = sp.getBoolean("ssbStandard", false),
         theme = runCatching { ThemeMode.valueOf(sp.getString("theme", "FROG")!!) }
             .getOrDefault(ThemeMode.FROG),
-        fontScale = sp.getFloat("fontScale", 1f).coerceIn(1f, 1.4f),
+        fontScale = run {
+            val raw = sp.getFloat("fontScale", 1.1f)
+            // 旧版本"标准=1.0"过小，统一迁移到新基线 1.1
+            (if (raw <= 1.0001f) 1.1f else raw).coerceIn(1f, 1.4f)
+        },
         uiSound = sp.getBoolean("uiSound", true),
         unlockedSkins = sp.getStringSet("unlockedSkins", setOf("FROG"))
             ?.toSet() ?: setOf("FROG"),

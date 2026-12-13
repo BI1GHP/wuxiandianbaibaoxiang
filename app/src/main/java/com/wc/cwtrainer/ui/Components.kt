@@ -63,10 +63,10 @@ fun NameplateCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(Surface2)
-                .border(1.dp, Line, RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .border(1.dp, Line, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             content = content
         )
         // 四角螺钉：只做视觉细节，不拦截触摸
@@ -129,7 +129,7 @@ fun ScreenHeader(
                         Text(
                             text = it.uppercase(),
                             color = TextDim,
-                            fontSize = 8.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             letterSpacing = 1.6.sp,
                             modifier = Modifier.padding(top = 2.dp)
@@ -145,7 +145,7 @@ fun ScreenHeader(
                 Text(
                     text = status,
                     color = Green,
-                    fontSize = 8.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = 1.sp,
                     modifier = Modifier.padding(start = 5.dp)
@@ -166,7 +166,7 @@ fun SectionCard(
             .clip(RoundedCornerShape(16.dp))
             .background(Surface1)
             .border(1.dp, Line, RoundedCornerShape(16.dp))
-            .padding(14.dp),
+            .padding(16.dp),
         content = content
     )
 }
@@ -205,7 +205,7 @@ fun Pill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) Amber.copy(alpha = 0.16f) else Surface2)
+            .background(if (selected) Amber.copy(alpha = 0.16f) else Surface1)
             .border(1.dp, if (selected) Amber else Line, RoundedCornerShape(50))
             .clickable {
                 UiSounds.tick()
@@ -216,7 +216,7 @@ fun Pill(
         Text(
             text = text,
             color = if (selected) Amber else TextDim,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             maxLines = 1,
             softWrap = false
         )
@@ -384,8 +384,8 @@ fun InfoRow(label: String, value: String, valueColor: Color = TextMain) {
             .padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, color = TextDim, fontSize = 12.sp)
-        Text(text = value, color = valueColor, fontSize = 12.sp)
+        Text(text = label, color = TextDim, fontSize = 13.sp)
+        Text(text = value, color = valueColor, fontSize = 13.sp)
     }
 }
 
@@ -404,19 +404,19 @@ fun DotDashText(code: String, color: Color = Amber, size: Int = 13) {
 fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(if (enabled) Amber else Surface2)
             .clickable(enabled = enabled) {
                 UiSounds.click()
                 onClick()
             }
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = if (enabled) Color(0xFF1A1200) else TextDim,
-            fontSize = 14.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Bold
         )
     }
@@ -426,20 +426,20 @@ fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = tr
 fun GhostButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(Surface2)
-            .border(1.dp, Line, RoundedCornerShape(12.dp))
+            .border(1.dp, Line, RoundedCornerShape(14.dp))
             .clickable(enabled = enabled) {
                 UiSounds.tick()
                 onClick()
             }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = if (enabled) TextMain else TextDim,
-            fontSize = 13.sp
+            fontSize = 14.sp
         )
     }
 }
@@ -448,17 +448,17 @@ fun GhostButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = 
 fun Tag(text: String, color: Color = Amber) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(color.copy(alpha = 0.12f))
-            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Text(text = text, color = color, fontSize = 11.sp)
+        Text(text = text, color = color, fontSize = 12.sp)
     }
 }
 
 @Composable
-fun MonoLabel(text: String, size: Int = 12, color: Color = TextDim) {
+fun MonoLabel(text: String, size: Int = 13, color: Color = TextDim) {
     Text(
         text = text,
         color = color,
@@ -473,7 +473,7 @@ fun DividerLine() {
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
-            .background(Line.copy(alpha = 0.5f))
+            .background(Line.copy(alpha = 0.4f))
             .padding(top = 1.dp)
     )
 }
@@ -532,7 +532,7 @@ fun BottomNav(current: MainTab, onSelect: (MainTab) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().background(Surface1)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MainTab.values().forEach { tab ->
@@ -540,24 +540,24 @@ fun BottomNav(current: MainTab, onSelect: (MainTab) -> Unit) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 6.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(if (active) Amber.copy(alpha = 0.12f) else Color.Transparent)
                         .clickable { onSelect(tab) }
-                        .padding(vertical = 5.dp),
+                        .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = tab.glyph,
                         color = if (active) Amber else TextDim,
-                        fontSize = 15.sp
+                        fontSize = 17.sp
                     )
                     Text(
                         text = tab.label,
                         color = if (active) Amber else TextDim,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         letterSpacing = 1.sp,
-                        modifier = Modifier.padding(top = 1.dp)
+                        modifier = Modifier.padding(top = 2.dp)
                     )
                 }
             }

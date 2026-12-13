@@ -223,14 +223,14 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("标准", s.fontScale == 1f) {
-                        app.prefs.update { it.copy(fontScale = 1f) }
+                    Pill("标准", s.fontScale == 1.1f) {
+                        app.prefs.update { it.copy(fontScale = 1.1f) }
                     }
-                    Pill("大", s.fontScale == 1.15f) {
-                        app.prefs.update { it.copy(fontScale = 1.15f) }
+                    Pill("大", s.fontScale == 1.25f) {
+                        app.prefs.update { it.copy(fontScale = 1.25f) }
                     }
-                    Pill("特大", s.fontScale == 1.3f) {
-                        app.prefs.update { it.copy(fontScale = 1.3f) }
+                    Pill("特大", s.fontScale == 1.4f) {
+                        app.prefs.update { it.copy(fontScale = 1.4f) }
                     }
                 }
                 Text(
