@@ -76,6 +76,7 @@ import com.wc.cwtrainer.ui.screens.LearnScreen
 import com.wc.cwtrainer.ui.screens.MemberScreen
 import com.wc.cwtrainer.ui.screens.ProfileScreen
 import com.wc.cwtrainer.ui.screens.OnboardingScreen
+import com.wc.cwtrainer.ui.screens.PassportScreen
 import com.wc.cwtrainer.ui.screens.SatelliteScreen
 import com.wc.cwtrainer.ui.screens.SettingsScreen
 import com.wc.cwtrainer.ui.screens.SkinStoreScreen
@@ -159,7 +160,8 @@ class MainActivity : ComponentActivity() {
                         screen != AppScreen.CALLSIGN && screen != AppScreen.SYNC &&
                         screen != AppScreen.COACH && screen != AppScreen.ACCOUNT &&
                         screen != AppScreen.PROFILE && screen != AppScreen.MEMBER &&
-                        screen != AppScreen.SATELLITE && screen != AppScreen.CHECK_IN
+                        screen != AppScreen.SATELLITE && screen != AppScreen.CHECK_IN &&
+                        screen != AppScreen.PASSPORT
                     ) {
                         app.prefs.recordScreen(screen.name)
                     }
@@ -366,6 +368,9 @@ class MainActivity : ComponentActivity() {
                                 AppScreen.CHECK_IN -> CheckInScreen(app) {
                                     screen = AppScreen.HOME
                                 }
+                                AppScreen.PASSPORT -> PassportScreen(app) {
+                                    screen = AppScreen.HOME
+                                }
                             }
                         }
                     }
@@ -427,7 +432,7 @@ class AppState(context: Context) {
 
 enum class AppScreen {
     HOME, COPY, LEARN, CONTEST, ACCENT, COACH, TRANSLATOR, HANDBOOK, EXAM, SETTINGS, THEME_PREVIEW, SKIN_STORE,
-    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, CHECK_IN
+    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, CHECK_IN, PASSPORT
 }
 
 /** 从小组件 Intent 解析目标页，非法值回落首页 */

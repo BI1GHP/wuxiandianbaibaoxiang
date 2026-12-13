@@ -45,6 +45,8 @@ import kotlinx.coroutines.delay
 import com.wc.cwtrainer.AppScreen
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.core.AccountStore
+import com.wc.cwtrainer.core.rankOf
+import com.wc.cwtrainer.core.trainingPoints
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Cyan
 import com.wc.cwtrainer.ui.Green
@@ -225,6 +227,9 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
         Spacer(Modifier.height(14.dp))
         TrainingStatsCard(app)
 
+        Spacer(Modifier.height(10.dp))
+        PassportEntryCard(app) { onOpen(AppScreen.PASSPORT) }
+
         Spacer(Modifier.height(18.dp))
         Text(
             text = "提示：听抄与发码请使用有线耳机或外放，避免扬声器回授到麦克风。",
@@ -255,7 +260,41 @@ private fun subjectTitle(screen: AppScreen): String = when (screen) {
     AppScreen.MEMBER -> "会员与支付"
     AppScreen.SATELLITE -> "卫星追踪"
     AppScreen.CHECK_IN -> "每日签到"
+    AppScreen.PASSPORT -> "训练护照"
     AppScreen.HOME -> "首页"
+}
+
+/** 首页「训练护照」入口：展示当前段位与可分享的成绩卡片 */
+@Composable
+private fun PassportEntryCard(app: AppState, onClick: () -> Unit) {
+    val points = trainingPoints(app.stats, app.checkIn.totalPoints)
+    val rank = rankOf(points)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.linearGradient(listOf(Amber.copy(alpha = 0.14f), Surface1)))
+            .border(1.dp, Amber.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "训练护照 · ${rank.name}",
+                color = Amber,
+                fontSize = 11.sp,
+                letterSpacing = 2.sp
+            )
+            Text(
+                text = "连续 ${app.stats.streakDays()} 天 · 累计 $points 积分，生成可分享的成绩卡片",
+                color = TextDim,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+        }
+        Text(text = "›", color = Amber, fontSize = 22.sp)
+    }
 }
 
 /** 首页「每日签到」入口：展示连续天数与今日可领积分 */
