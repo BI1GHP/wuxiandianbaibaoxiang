@@ -261,17 +261,50 @@ object UpdateManager {
         val tag = Regex("/releases/tag/([^/?#]+)").find(finalUrl)
             ?.groupValues?.get(1) ?: return null
 
-        // 按当前附件命名拼直链（仅 API 不可用时兜底）
-        val apkUrl = "https://gitee.com/$OWNER/$REPO/releases/download/$tag/" +
-            Uri.encode("蛤蟆HAM宝典_$tag.apk")
-        val size = headSize(apkUrl)
-        return Parsed(
-            tag = tag,
-            htmlUrl = finalUrl,
-            body = "",
-            apkUrl = apkUrl,
-            apkSize = size
-        )
+        // API 不可用时的网页兜底：依次探测多种附件命名，取第一个 HEAD 命中的。
+        // 发版命名历史不统一：V3.1.20 用 tag 全名，V3.2.x 用去零后的 versionName，
+        // 早期还用 CW练考通 / CW百宝箱 前缀；全部覆盖避免 404。
+        val tagVariants = buildList {
+            add(tag)
+            val parts = tag.split(".")
+            if (parts.size == 3) {
+                var last = parts[2].trimEnd('0')
+                if (last.isEmpty()) last = "0"   // V3.2.00 → V3.2.0
+                add("${parts[0]}.${parts[1]}.$last")
+            }
+        }.distinct()
+        val nameCandidates = listOf("蛤蟆HAM宝典", "CW练考通", "CW百宝箱")
+            .flatMap { p -> tagVariants.map { "${p}_${it}.apk" } }
+        for (name in nameCandidates) {
+            val url = "https://gitee.com/$OWNER/$REPO/releases/download/$tag/" +
+                Uri.encode(name)
+            if (headExists(url)) {
+                return Parsed(
+                    tag = tag,
+                    htmlUrl = finalUrl,
+                    body = "",
+                    apkUrl = url,
+                    apkSize = headSize(url).coerceAtLeast(0L)
+                )
+            }
+        }
+        return null
+    }
+
+    /** HEAD 探测附件是否存在（跟随重定向，2xx 即视为存在） */
+    private fun headExists(urlStr: String): Boolean = try {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 2500
+            readTimeout = 2500
+            requestMethod = "HEAD"
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "wc-trainer")
+        }
+        val ok = conn.responseCode in 200..299
+        conn.disconnect()
+        ok
+    } catch (_: Exception) {
+        false
     }
 
     /** HEAD 取附件大小，失败返回 0（网页直链支持 HEAD） */
