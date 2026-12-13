@@ -105,7 +105,7 @@ button{cursor:pointer}
 /* 桌面端折叠后侧栏收成 0 宽，用浮动按钮重新展开 */
 .sidebar-reopen{display:none}
 .sidebar-body{
-  padding:14px;display:flex;flex-direction:column;gap:14px;
+  padding:15px;display:flex;flex-direction:column;gap:16px;
   min-height:0;overflow-y:auto;flex:1;
   scrollbar-width:thin;scrollbar-color:#2b3648 transparent;
 }
@@ -115,7 +115,7 @@ button{cursor:pointer}
   background:var(--panel2);
   border:1px solid var(--line);
   border-radius:12px;
-  padding:12px;
+  padding:13px;
 }
 .card-title{
   display:flex;align-items:center;justify-content:space-between;
@@ -166,7 +166,7 @@ button{cursor:pointer}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{
   border:1px solid var(--line);background:#0d131a;color:var(--muted);
-  padding:5px 10px;border-radius:999px;font-size:11.5px;
+  padding:5px 11px;border-radius:999px;font-size:11.5px;
   transition:all .15s;line-height:1.25;
 }
 .chip:hover{color:var(--text);border-color:#3a4a62}
@@ -228,24 +228,26 @@ button{cursor:pointer}
 
 /* ---------- Satellite list ---------- */
 .list-card{display:flex;flex-direction:column;min-height:180px;flex:1;padding-bottom:6px}
-.sat-list{display:flex;flex-direction:column;gap:3px;overflow-y:auto;min-height:0;flex:1;padding-right:2px;scrollbar-width:thin;scrollbar-color:#2b3648 transparent}
+.sat-list{display:flex;flex-direction:column;gap:5px;overflow-y:auto;min-height:0;flex:1;padding-right:2px;scrollbar-width:thin;scrollbar-color:#2b3648 transparent}
 .sat-list::-webkit-scrollbar{width:7px}
 .sat-list::-webkit-scrollbar-thumb{background:#2b3648;border-radius:8px}
 .sat-row{
   display:grid;grid-template-columns:minmax(0,1fr) auto;
-  gap:2px 8px;padding:7px 9px;border-radius:8px;text-align:left;
+  gap:2px 8px;padding:8px 10px;border-radius:8px;text-align:left;
   background:#0f151d;border:1px solid transparent;color:var(--text);
   transition:background .12s,border-color .12s;
 }
 .sat-row:hover{background:#182130}
 .sat-row.selected{border-color:rgba(255,200,87,.7);background:rgba(255,200,87,.08)}
+.sat-row.visible{background:#121c2b;border-color:rgba(255,200,87,.16)}
+.sat-row.visible:hover{background:#182336}
 .sat-name{
   display:flex;align-items:center;gap:6px;min-width:0;
   font-size:12px;font-weight:600;line-height:1.3;
 }
 .sat-name-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sat-el{
-  font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--amber);
+  font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--amber);
   text-align:right;white-space:nowrap;line-height:1.4;
 }
 .sat-el.low{color:#64718a}
@@ -1281,6 +1283,8 @@ var state = {
   amapFailed: false,
   amapLoading: false,
   globe: null,
+  globeRaf: 0,
+  globeAnimating: false,
   rows: new Map(),
   listOrder: '',
   passDetail: null,
@@ -1297,6 +1301,7 @@ var state = {
   aprsSelected: null,
   aprsHits: [],
   aprsLoading: false,
+  aprsReqId: 0,
   aprsUpdatedAt: 0,
   aprsTimer: 0,
   aprsMarkers: new Map(),
@@ -1943,7 +1948,7 @@ function updateList() {
       else if (np.aos > now) passText = fmtShort(np.aos - now) + ' 后';
     }
     rec.pass.textContent = passText;
-    rec.row.className = 'sat-row' + (state.selected === sat.norad ? ' selected' : '');
+    rec.row.className = 'sat-row' + (pos && pos.el > 0 ? ' visible' : '') + (state.selected === sat.norad ? ' selected' : '');
     items.push({ sat: sat, el: el, row: rec.row });
   }
   items.sort(function (a, b) {
@@ -3374,28 +3379,34 @@ function hideAprsPopup() {
 loadAprsSprites();
 
 function loadAprs() {
-  if (state.mapMode !== 'aprs' || state.aprsLoading) return;
+  if (state.mapMode !== 'aprs') return;
+  var reqId = ++state.aprsReqId;
   state.aprsLoading = true;
   setAprsStatus('APRS 加载中…');
   var q = APRS_API + '?window=' + state.aprsWindow;
   aprsFetch(q).then(function (data) {
+    if (reqId !== state.aprsReqId) return;
     state.aprsLoading = false;
     if (!data || data.ok === false) throw new Error((data && data.error) || '服务不可用');
     state.aprsStations = Array.isArray(data.stations) ? data.stations : [];
     state.aprsUpdatedAt = data.updatedAt || Date.now();
     setAprsStatus(data.connected === false ? 'APRS-IS 未连接' : 'APRS 已连接', data.connected === false);
     els.aprsCount.textContent = state.aprsStations.length + ' 台';
+    if (state.aprsUpdatedAt && state.aprsWindow >= 60) {
+      els.aprsCount.textContent += ' · 自 ' + fmtBJ(state.aprsUpdatedAt).slice(11, 16);
+    }
     renderAprsList();
     if (state.amap) {
       if (state.aprsMode === 'beacon') syncAMapAprsMarkers(); else applyAprsDensity();
     } else drawMap();
   }).catch(function () {
+    if (reqId !== state.aprsReqId) return;
     state.aprsLoading = false;
     state.aprsStations = [];
     state.aprsHits = [];
     setAprsStatus('APRS 服务未启用', true);
     els.aprsCount.textContent = '0 台';
-    els.aprsList.innerHTML = '<div class="aprs-empty">APRS 接口不可用<br>需服务端提供 /api/aprs（APRS-IS 数据源）</div>';
+    els.aprsList.innerHTML = '<div class="aprs-empty">APRS 数据暂不可用<br>请稍后刷新重试</div>';
     if (state.amap) {
       if (state.aprsMode === 'beacon') syncAMapAprsMarkers(); else applyAprsDensity();
     } else drawMap();
@@ -5330,7 +5341,8 @@ function updateGlobeNight(G) {
 }
 
 function animateGlobe() {
-  requestAnimationFrame(animateGlobe);
+  if (!state.globeAnimating) { state.globeRaf = 0; return; }
+  state.globeRaf = requestAnimationFrame(animateGlobe);
   var G = state.globe;
   if (!G || state.view !== 'globe' || follow.open || document.hidden) return;
   // 位置由 1 秒 tick 统一更新，这里只做渲染与动画，避免每帧重复解算全部卫星
@@ -6285,6 +6297,7 @@ function closeFollow() {
  * 视图切换与交互绑定
  * ========================================================================= */
 function setView(view) {
+  var prev = state.view;
   state.view = view === 'globe' ? 'globe' : 'map';
   for (var i = 0; i < els.tabButtons.length; i++) {
     var btn = els.tabButtons[i];
@@ -6293,14 +6306,26 @@ function setView(view) {
   els.mapView.classList.toggle('active', state.view === 'map');
   els.globeView.classList.toggle('active', state.view === 'globe');
   if (state.view === 'globe') {
+    // 3D 视图临时收起侧栏，让球体居中沉浸；切回地图时恢复用户原偏好（不写 localStorage）
+    if (prev !== 'globe') {
+      state.globeSidebarWasCollapsed = els.sidebar.classList.contains('collapsed');
+      els.sidebar.classList.add('collapsed');
+    }
     initGlobe();
     resizeGlobe();
+    state.globeAnimating = true;
+    if (!state.globeRaf) animateGlobe();
     if (state.globe) {
       updateGlobePositions();
       updateGlobeSelection();
       if (state.selected != null) rebuildOrbit();
     }
   } else {
+    if (prev === 'globe') {
+      state.globeAnimating = false;
+      if (state.globeRaf) { cancelAnimationFrame(state.globeRaf); state.globeRaf = 0; }
+      if (state.globeSidebarWasCollapsed === false) els.sidebar.classList.remove('collapsed');
+    }
     if (state.amap) state.amap.resize();
     drawMap();
   }
