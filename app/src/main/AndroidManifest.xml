@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
@@ -59,6 +60,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_cw_info" />
+        </receiver>
+
+        <!-- 卫星过境提醒：每日定时通知，重启后补排 -->
+        <receiver
+            android:name=".core.SatelliteReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
         </receiver>
 
         <!-- FileProvider: 提供 APK 文件给系统安装器 -->

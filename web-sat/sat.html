@@ -90,7 +90,20 @@ button{cursor:pointer}
   border-right:1px solid var(--line);
   display:flex;flex-direction:column;
 }
-.sidebar-head{display:none}
+.sidebar-head{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 12px;border-bottom:1px solid var(--line);
+  font-size:11px;color:var(--muted);flex:none;
+}
+.sidebar-head b{color:var(--text);font-size:12px;font-weight:600}
+.sidebar-toggle{
+  border:1px solid var(--line);background:#0f151d;color:var(--text);
+  border-radius:7px;padding:4px 10px;font-size:11px;cursor:pointer;
+  transition:color .15s,border-color .15s;
+}
+.sidebar-toggle:hover{color:var(--amber);border-color:rgba(255,200,87,.45)}
+/* 桌面端折叠后侧栏收成 0 宽，用浮动按钮重新展开 */
+.sidebar-reopen{display:none}
 .sidebar-body{
   padding:14px;display:flex;flex-direction:column;gap:14px;
   min-height:0;overflow-y:auto;flex:1;
@@ -347,6 +360,36 @@ button{cursor:pointer}
 .basemap-switch{right:12px;top:12px;display:flex}
 .basemap-switch button{padding:4px 10px;font-size:10.5px}
 .basemap-switch button.active{background:rgba(255,200,87,.16);color:var(--amber);box-shadow:inset 0 0 0 1px rgba(255,200,87,.32)}
+
+/* ---------- 图层按钮组：四组切换合并到一个面板 ---------- */
+.layer-toggle{
+  position:absolute;right:12px;top:12px;z-index:19;
+  border:1px solid rgba(38,48,65,.95);border-radius:999px;
+  background:rgba(13,17,23,.9);color:var(--muted);
+  padding:5px 12px;font-size:11px;font-weight:600;letter-spacing:.04em;
+  backdrop-filter:blur(9px);box-shadow:0 8px 22px rgba(0,0,0,.35);cursor:pointer;
+  transition:color .15s,border-color .15s,background .15s;
+}
+.layer-toggle:hover{color:var(--text)}
+.layer-toggle.open{color:var(--amber);border-color:rgba(255,200,87,.45);background:rgba(255,200,87,.12)}
+.layer-panel{
+  position:absolute;right:12px;top:48px;z-index:19;display:none;
+  flex-direction:column;gap:8px;align-items:flex-end;
+  padding:8px;border-radius:12px;background:rgba(13,17,23,.94);
+  border:1px solid rgba(38,48,65,.95);backdrop-filter:blur(10px);
+  box-shadow:0 14px 34px rgba(0,0,0,.5);max-width:min(88vw,320px);
+}
+.layer-panel.open{display:flex}
+/* 面板内的四组切换改为静态排布，不再各自悬浮 */
+.layer-panel .map-switch,
+.layer-panel .aprs-modes,
+.layer-panel .weather-modes,
+.layer-panel .basemap-switch{
+  position:static;left:auto;top:auto;right:auto;bottom:auto;transform:none;
+  z-index:auto;background:transparent;border:0;box-shadow:none;
+  backdrop-filter:none;padding:0;flex-wrap:wrap;justify-content:flex-end;
+}
+.layer-panel .basemap-switch{display:flex}
 .aprs-density{
   position:absolute;left:50%;bottom:46px;transform:translateX(-50%);z-index:18;display:none;
   padding:6px 12px;border-radius:999px;background:rgba(11,16,23,.9);
@@ -652,6 +695,24 @@ body.is-mobile .wind-arrow{width:26px;height:26px;font-size:17px}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #toast .warn{color:var(--amber)}
 
+/* ---------- 桌面端侧栏折叠（>760px） ---------- */
+@media (min-width:761px){
+  .sidebar.collapsed{width:0;border-right:0;overflow:hidden}
+  .sidebar.collapsed .sidebar-head,
+  .sidebar.collapsed .sidebar-body{display:none}
+  #sidebar.collapsed ~ .main .sidebar-reopen{
+    display:inline-flex;align-items:center;gap:5px;
+    position:absolute;left:8px;top:10px;z-index:20;
+    border:1px solid rgba(38,48,65,.95);border-radius:999px;
+    background:rgba(13,17,23,.9);color:var(--muted);
+    padding:5px 11px;font-size:11px;font-weight:600;cursor:pointer;
+    backdrop-filter:blur(9px);
+  }
+  #sidebar.collapsed ~ .main .sidebar-reopen:hover{
+    color:var(--amber);border-color:rgba(255,200,87,.45);
+  }
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width:900px){
   .topbar{height:auto;min-height:54px;flex-wrap:wrap;padding:8px 12px;gap:8px 12px}
@@ -766,6 +827,10 @@ body.is-mobile .wind-arrow{width:26px;height:26px;font-size:17px}
   #mapView.aprs-mode .detail-panel{display:none}
 
   .globe-hint{bottom:10px;font-size:9.5px;max-width:calc(100% - 24px);white-space:normal;text-align:center}
+
+  /* 图层按钮收到右上角，面板下拉展开，避免四排切换压住地图 */
+  .layer-toggle{right:8px;top:8px;padding:4px 10px;font-size:10.5px}
+  .layer-panel{right:8px;top:44px;max-width:calc(100vw - 16px);max-height:60vh;overflow-y:auto}
 }
 
 /* ---------- 手机端 / APP WebView 适配（UA 或窄屏均生效） ---------- */
@@ -916,9 +981,12 @@ body.is-mobile .caiyun-panel{left:8px;right:8px;bottom:8px;width:auto}
     </aside>
 
     <main class="main" id="main">
+      <button type="button" class="sidebar-reopen" id="sidebarReopen" aria-label="展开侧栏">☰ 卫星列表</button>
       <section class="view active" id="mapView">
         <canvas id="mapCanvas"></canvas>
         <div id="amapContainer"></div>
+        <button type="button" class="layer-toggle" id="layerToggle" aria-expanded="false" aria-controls="layerPanel">☰ 图层</button>
+        <div class="layer-panel" id="layerPanel">
         <div class="map-switch" id="mapModeSwitch" role="tablist" aria-label="地图图层">
           <button type="button" data-mode="sat" class="active">卫星</button>
           <button type="button" data-mode="aprs">APRS</button>
@@ -934,6 +1002,11 @@ body.is-mobile .caiyun-panel{left:8px;right:8px;bottom:8px;width:auto}
           <button type="button" data-weather="wind">风</button>
           <button type="button" data-weather="cloud">云图</button>
         </div>
+        <div class="basemap-switch" id="basemapSwitch" role="tablist" aria-label="底图">
+          <button type="button" data-base="sat" class="active">卫星地图</button>
+          <button type="button" data-base="std">标准地图</button>
+        </div>
+        </div>
         <div class="caiyun-panel" id="caiyunPanel"></div>
         <div class="caiyun-gate" id="caiyunGate">
           <b>彩云分钟级降水 · 会员功能</b>
@@ -943,10 +1016,6 @@ body.is-mobile .caiyun-panel{left:8px;right:8px;bottom:8px;width:auto}
             <button class="btn btn-amber btn-block" id="caiyunOpen" type="button">开启</button>
             <button class="btn btn-block" id="caiyunClose" type="button">取消</button>
           </div>
-        </div>
-        <div class="basemap-switch" id="basemapSwitch" role="tablist" aria-label="底图">
-          <button type="button" data-base="sat" class="active">卫星地图</button>
-          <button type="button" data-base="std">标准地图</button>
         </div>
         <div class="aprs-density" id="aprsDensity"></div>
         <div class="mode-legend" id="modeLegend"></div>
@@ -1184,6 +1253,10 @@ var els = {
   flightPopup: $('flightPopup'),
   sidebar: $('sidebar'),
   sidebarToggle: $('sidebarToggle'),
+  sidebarReopen: $('sidebarReopen'),
+  layerToggle: $('layerToggle'),
+  layerPanel: $('layerPanel'),
+  mapView: $('mapView'),
   tabButtons: Array.prototype.slice.call(document.querySelectorAll('.view-tabs button'))
 };
 
@@ -6406,9 +6479,11 @@ function bindUI() {
   });
   els.geoBtn.addEventListener('click', locateMe);
 
-  els.sidebarToggle.addEventListener('click', function () {
-    var collapsed = els.sidebar.classList.toggle('collapsed');
+  /* ---- 侧栏折叠：桌面/移动共用，状态记住 ---- */
+  function setSidebarCollapsed(collapsed) {
+    els.sidebar.classList.toggle('collapsed', collapsed);
     els.sidebarToggle.textContent = collapsed ? '展开' : '收起';
+    try { localStorage.setItem('hamSatSidebarCollapsed', collapsed ? '1' : '0'); } catch (e) { /* 隐私模式忽略 */ }
     setTimeout(function () {
       if (state.view === 'map') {
         if (state.amap) state.amap.resize(); else drawMap();
@@ -6416,7 +6491,38 @@ function bindUI() {
         resizeGlobe();
       }
     }, 60);
+  }
+  els.sidebarToggle.addEventListener('click', function () {
+    setSidebarCollapsed(!els.sidebar.classList.contains('collapsed'));
   });
+  if (els.sidebarReopen) {
+    els.sidebarReopen.addEventListener('click', function () { setSidebarCollapsed(false); });
+  }
+  var savedSidebar = null;
+  try { savedSidebar = localStorage.getItem('hamSatSidebarCollapsed'); } catch (e) { /* ignore */ }
+  if (savedSidebar === null) setSidebarCollapsed(window.innerWidth <= 900);
+  else setSidebarCollapsed(savedSidebar === '1');
+
+  /* ---- 图层按钮组：一个按钮展开全部图层切换 ---- */
+  function setLayerPanel(open) {
+    if (!els.layerPanel || !els.layerToggle) return;
+    els.layerPanel.classList.toggle('open', open);
+    els.layerToggle.classList.toggle('open', open);
+    els.layerToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  if (els.layerToggle && els.layerPanel) {
+    els.layerToggle.addEventListener('click', function () {
+      setLayerPanel(!els.layerPanel.classList.contains('open'));
+    });
+    // 点面板外（地图区域）收起，避免遮挡
+    if (els.mapView) {
+      els.mapView.addEventListener('pointerdown', function (ev) {
+        if (!els.layerPanel.classList.contains('open')) return;
+        if (els.layerPanel.contains(ev.target) || els.layerToggle.contains(ev.target)) return;
+        setLayerPanel(false);
+      });
+    }
+  }
 
   window.addEventListener('resize', function () {
     if (follow.open) resizeFollow();
@@ -6430,11 +6536,6 @@ function bindUI() {
         else if (!state.amap) drawMap();
       }).observe($('main'));
     } catch (e) { /* ignore */ }
-  }
-
-  if (window.innerWidth <= 900) {
-    els.sidebar.classList.add('collapsed');
-    els.sidebarToggle.textContent = '展开';
   }
 }
 

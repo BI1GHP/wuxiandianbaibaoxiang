@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -89,7 +90,7 @@ fun NameplateCard(
 @Composable
 fun ScreenHeader(
     title: String,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     subtitle: String? = null,
     status: String = "READY"
 ) {
@@ -100,15 +101,18 @@ fun ScreenHeader(
     ) {
         NameplateCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "‹",
-                    color = TextDim,
-                    fontSize = 22.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onBack() }
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                )
+                // 底部导航的一级页面不显示返回键
+                if (onBack != null) {
+                    Text(
+                        text = "‹",
+                        color = TextDim,
+                        fontSize = 22.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onBack() }
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -510,4 +514,53 @@ class DigitHighlightTransformation(
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText =
         TransformedText(digitHighlighted(text.text, letterColor, digitColor), OffsetMapping.Identity)
+}
+
+/** 主 Tab：训练 / 工具 / 我的 */
+enum class MainTab(val label: String, val glyph: String) {
+    TRAIN("训练", "◈"),
+    TOOLS("工具", "◇"),
+    MINE("我的", "○")
+}
+
+/**
+ * 底部三 Tab 导航。
+ * 只在三个一级页面显示；进入二级页面后隐藏，返回键回到所属 Tab。
+ */
+@Composable
+fun BottomNav(current: MainTab, onSelect: (MainTab) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().background(Surface1)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MainTab.values().forEach { tab ->
+                val active = tab == current
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) Amber.copy(alpha = 0.12f) else Color.Transparent)
+                        .clickable { onSelect(tab) }
+                        .padding(vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = tab.glyph,
+                        color = if (active) Amber else TextDim,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = tab.label,
+                        color = if (active) Amber else TextDim,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier.padding(top = 1.dp)
+                    )
+                }
+            }
+        }
+    }
 }

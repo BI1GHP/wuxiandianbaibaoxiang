@@ -16,8 +16,13 @@ object Handbook {
     const val UV = "UV 通联"
     const val HF = "短波通联"
     const val Q = "Q 短语"
+    const val HELP = "帮助"
 
-    val categories = listOf(UV, HF, Q)
+    val categories = listOf(UV, HF, Q, HELP)
+
+    /** 帮助章节：外部按键接入与常用术语，原在设置页，现统一收到手册 */
+    val helpEntries: List<HandbookEntry>
+        get() = entries.filter { it.category == HELP }
 
     val entries: List<HandbookEntry> = listOf(
         // ——— UV（VHF / UHF）———
@@ -161,6 +166,43 @@ object Handbook {
         HandbookEntry(Q, "BK", "插入 / 打断，用于 CW 中请求插入或快速切换。", "插入 打断"),
         HandbookEntry(Q, "RST", "CW 信号报告体系：R 可读度、S 强度、T 音调，各 1–9（R 为 1–5）。", "信号报告 RST 599"),
         HandbookEntry(Q, "CQ", "广泛呼叫，希望任何电台应答；可加 CQ DX、CQ Contest 等限定。", "呼叫 广泛 DX 竞赛"),
-        HandbookEntry(Q, "DX", "远距离 / 稀有电台或地区，常需要耐心呼叫与 split 操作。", "远距离 稀有 远征")
+        HandbookEntry(Q, "DX", "远距离 / 稀有电台或地区，常需要耐心呼叫与 split 操作。", "远距离 稀有 远征"),
+
+        // ——— 帮助（外部按键接入 / 术语）———
+        HandbookEntry(
+            HELP, "外部按键接入",
+            "1. 手机 3.5mm 耳机孔（四段 TRRS）或 USB 声卡作为音频输入。\n\n" +
+                "2. 外部需提供「键控音源」：电台 CW 侧音、外置键控器/练习器的音频输出，或电脑播放的电报音。\n\n" +
+                "3. 纯机械手键/双桨是干接点开关，手机音频口无法直接读取通断，需要外接一台有源键控器（带侧音输出），再接入手机。\n\n" +
+                "4. APP 检测设定频率上的音调能量，判断 key down / key up，再自适应解码为点、划、字符。\n\n" +
+                "5. 自动键模式：外部自动键需自带键控器，APP 只负责识别与评分。\n\n" +
+                "6. 建议使用有线耳机，避免外放声音回授到麦克风造成误判。",
+            "外部按键 手键 自动键 双桨 键控器 音频输入 TRRS USB 声卡 侧音"
+        ),
+        HandbookEntry(
+            HELP, "WPM",
+            "每分钟单词数（词/分）。CW 按 Paris 标准计：1 个单词 = 50 个码元时长，20 WPM 约等于每秒 1 个字母的节奏。",
+            "WPM 速度 词分 Paris 码速"
+        ),
+        HandbookEntry(
+            HELP, "Farnsworth",
+            "法恩斯沃斯变速法：字符本身保持高速，只把字母之间、单词之间的间隔拉长。初学先用高速认字符，再逐步缩短间隔提总速。",
+            "Farnsworth 变速 间隔 初学 有效速度"
+        ),
+        HandbookEntry(
+            HELP, "侧音",
+            "Sidetone：发报时自己耳机里听到的监听音，应与发射音调一致；练习用 600–700 Hz 最耐听。",
+            "侧音 Sidetone 监听 音调 频率"
+        ),
+        HandbookEntry(
+            HELP, "Iambic",
+            "双桨键模式：左右桨交替按压时自动补点补划（B 模式多补一个），适合高速发报；单桨键请关闭。",
+            "Iambic 双桨 自动键 B 模式 单桨"
+        ),
+        HandbookEntry(
+            HELP, "SSB",
+            "单边带（J3E），话音通信方式。本 App 的「SSB 解释法」指呼号字母的口语读法，默认 NATO（Alpha、Bravo…），可切换中国读法。",
+            "SSB 单边带 话务 解释法 NATO 口音"
+        )
     )
 }

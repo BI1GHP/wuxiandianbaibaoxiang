@@ -1,0 +1,155 @@
+package com.wc.cwtrainer.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.wc.cwtrainer.AppScreen
+import com.wc.cwtrainer.ui.Amber
+import com.wc.cwtrainer.ui.Cyan
+import com.wc.cwtrainer.ui.Green
+import com.wc.cwtrainer.ui.Line
+import com.wc.cwtrainer.ui.ScreenHeader
+import com.wc.cwtrainer.ui.SectionCard
+import com.wc.cwtrainer.ui.SectionTitle
+import com.wc.cwtrainer.ui.Surface1
+import com.wc.cwtrainer.ui.TextDim
+import com.wc.cwtrainer.ui.TextMain
+
+/** 工具 Tab：收发电码、卫星、手册、考试，与训练科目分开 */
+@Composable
+fun ToolsScreen(onOpen: (AppScreen) -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(title = "工具", subtitle = "TOOLS · REFERENCE")
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+        ) {
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToolTile(
+                    glyph = "RX",
+                    title = "CW 翻译器",
+                    desc = "SDR 实时解码\n文本转 CW 播放",
+                    accent = Color(0xFF7ED4FF),
+                    modifier = Modifier.weight(1f)
+                ) { onOpen(AppScreen.TRANSLATOR) }
+                ToolTile(
+                    glyph = "SAT",
+                    title = "卫星追踪",
+                    desc = "天宫轨迹 · 3D 地球\n过境预报 · APRS",
+                    accent = Amber,
+                    modifier = Modifier.weight(1f)
+                ) { onOpen(AppScreen.SATELLITE) }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToolTile(
+                    glyph = "LOG",
+                    title = "通联手册",
+                    desc = "UV / 短波规范\nQ 短语全文检索",
+                    accent = Color(0xFF6BE3B0),
+                    modifier = Modifier.weight(1f)
+                ) { onOpen(AppScreen.HANDBOOK) }
+                ToolTile(
+                    glyph = "EXAM",
+                    title = "业余无线电考试",
+                    desc = "A / B / C 题库\n错题本 · 模拟考",
+                    accent = Color(0xFFB388FF),
+                    modifier = Modifier.weight(1f)
+                ) { onOpen(AppScreen.EXAM) }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            SectionCard {
+                SectionTitle("使用提示")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "翻译器解码需要麦克风权限；把「检测频率」设成电台实际侧音频率（默认 700 Hz）识别率最高。卫星追踪与网页端同源，联网时数据最新。",
+                    color = TextDim,
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun ToolTile(
+    glyph: String,
+    title: String,
+    desc: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .height(124.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Surface1)
+            .border(1.dp, Line, RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+            .padding(13.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(accent.copy(alpha = 0.14f))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = glyph,
+                color = accent,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = title,
+            color = TextMain,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = desc,
+            color = TextDim,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+}

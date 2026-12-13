@@ -46,6 +46,7 @@ import com.wc.cwtrainer.core.AppPrefs
 import com.wc.cwtrainer.core.CwAudio
 import com.wc.cwtrainer.core.NoiseAudio
 import com.wc.cwtrainer.core.RadioVoice
+import com.wc.cwtrainer.core.SatelliteReminder
 import com.wc.cwtrainer.core.VoiceBank
 import com.wc.cwtrainer.core.VoiceSynth
 import com.wc.cwtrainer.core.Sidetone
@@ -58,6 +59,8 @@ import com.wc.cwtrainer.core.StatsStore
 import com.wc.cwtrainer.core.Telemetry
 import com.wc.cwtrainer.core.UpdateManager
 import com.wc.cwtrainer.widget.CwWidgetProvider
+import com.wc.cwtrainer.ui.BottomNav
+import com.wc.cwtrainer.ui.MainTab
 import com.wc.cwtrainer.ui.SplashScreen
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
@@ -72,6 +75,7 @@ import com.wc.cwtrainer.ui.screens.ExamScreen
 import com.wc.cwtrainer.ui.screens.HomeScreen
 import com.wc.cwtrainer.ui.screens.LearnScreen
 import com.wc.cwtrainer.ui.screens.MemberScreen
+import com.wc.cwtrainer.ui.screens.MineScreen
 import com.wc.cwtrainer.ui.screens.ProfileScreen
 import com.wc.cwtrainer.ui.screens.OnboardingScreen
 import com.wc.cwtrainer.ui.screens.SatelliteScreen
@@ -79,8 +83,10 @@ import com.wc.cwtrainer.ui.screens.SettingsScreen
 import com.wc.cwtrainer.ui.screens.SkinStoreScreen
 import com.wc.cwtrainer.ui.screens.SyncScreen
 import com.wc.cwtrainer.ui.screens.ThemePreviewScreen
+import com.wc.cwtrainer.ui.screens.ToolsScreen
 import com.wc.cwtrainer.ui.screens.TranslatorScreen
 import com.wc.cwtrainer.ui.screens.HandbookScreen
+import com.wc.cwtrainer.ui.screens.HelpScreen
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -105,6 +111,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         UpdateManager.init(this)
+        SatelliteReminder.reschedule(this)
         Telemetry.onAppStart(this)
         // Android 13+ 通知权限：拒绝时仍可前台播放，只是通知栏不显示控制
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -152,13 +159,7 @@ class MainActivity : ComponentActivity() {
                 // 会把赛事页刚启动的底噪立刻掐掉（stop 在 start 之后跑）。
                 LaunchedEffect(screen) {
                     // 记住最近一次训练科目，供首页「继续上次训练」使用
-                    if (screen != AppScreen.HOME && screen != AppScreen.SETTINGS &&
-                        screen != AppScreen.THEME_PREVIEW && screen != AppScreen.SKIN_STORE &&
-                        screen != AppScreen.CALLSIGN && screen != AppScreen.SYNC &&
-                        screen != AppScreen.COACH && screen != AppScreen.ACCOUNT &&
-                        screen != AppScreen.PROFILE && screen != AppScreen.MEMBER &&
-                        screen != AppScreen.SATELLITE
-                    ) {
+                    if (screen.isTraining) {
                         app.prefs.recordScreen(screen.name)
                     }
                     app.audio.stop()
@@ -171,7 +172,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = screen != AppScreen.HOME) {
-                    screen = AppScreen.HOME
+                    screen = when (screen) {
+                        AppScreen.TOOLS, AppScreen.MINE -> AppScreen.HOME
+                        else -> parentOf(screen)
+                    }
                 }
 
                 // 启动时自动检查更新一次（GitHub → Gitee 双源），有新版本弹窗询问
@@ -310,56 +314,78 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .systemBarsPadding()
                         ) {
-                            when (screen) {
-                                AppScreen.HOME -> HomeScreen(app) { screen = it }
-                                AppScreen.COPY -> CopyScreen(app) { screen = AppScreen.HOME }
-                                AppScreen.LEARN -> LearnScreen(app) { screen = AppScreen.HOME }
-                                AppScreen.CONTEST -> ContestScreen(app) { screen = AppScreen.HOME }
-                                AppScreen.ACCENT -> AccentScreen(app) { screen = AppScreen.HOME }
-                                AppScreen.COACH -> CoachScreen(
-                                    app = app,
-                                    onBack = { screen = AppScreen.HOME },
-                                    onOpen = { screen = it }
-                                )
-                                AppScreen.TRANSLATOR -> TranslatorScreen(app) { screen = AppScreen.HOME }
-                                AppScreen.HANDBOOK -> HandbookScreen { screen = AppScreen.HOME }
-                                AppScreen.EXAM -> ExamScreen(app) { screen = AppScreen.HOME }
-                                AppScreen.SATELLITE -> SatelliteScreen { screen = AppScreen.HOME }
-                                AppScreen.SETTINGS -> SettingsScreen(
-                                    app = app,
-                                    onBack = { screen = AppScreen.HOME },
-                                    onPreviewTheme = { screen = AppScreen.THEME_PREVIEW },
-                                    onOpenSkins = { screen = AppScreen.SKIN_STORE },
-                                    onOpenSync = { screen = AppScreen.SYNC },
-                                    onOpenAccount = { screen = AppScreen.ACCOUNT }
-                                )
-                                AppScreen.THEME_PREVIEW -> ThemePreviewScreen(app) {
-                                    screen = AppScreen.SETTINGS
+                            Box(Modifier.weight(1f)) {
+                                when (screen) {
+                                    AppScreen.HOME -> HomeScreen(app) { screen = it }
+                                    AppScreen.TOOLS -> ToolsScreen { screen = it }
+                                    AppScreen.MINE -> MineScreen(
+                                        app = app,
+                                        onOpenAccount = { screen = AppScreen.ACCOUNT },
+                                        onOpenProfile = { screen = AppScreen.PROFILE },
+                                        onOpenMember = { screen = AppScreen.MEMBER },
+                                        onOpenSync = { screen = AppScreen.SYNC },
+                                        onOpenCallsign = { screen = AppScreen.CALLSIGN },
+                                        onOpenSettings = { screen = AppScreen.SETTINGS }
+                                    )
+                                    AppScreen.COPY -> CopyScreen(app) { screen = AppScreen.HOME }
+                                    AppScreen.LEARN -> LearnScreen(app) { screen = AppScreen.HOME }
+                                    AppScreen.CONTEST -> ContestScreen(app) { screen = AppScreen.HOME }
+                                    AppScreen.ACCENT -> AccentScreen(app) { screen = AppScreen.HOME }
+                                    AppScreen.COACH -> CoachScreen(
+                                        app = app,
+                                        onBack = { screen = AppScreen.HOME },
+                                        onOpen = { screen = it }
+                                    )
+                                    AppScreen.TRANSLATOR -> TranslatorScreen(app) { screen = AppScreen.TOOLS }
+                                    AppScreen.HANDBOOK -> HandbookScreen { screen = AppScreen.TOOLS }
+                                    AppScreen.EXAM -> ExamScreen(app) { screen = AppScreen.TOOLS }
+                                    AppScreen.SATELLITE -> SatelliteScreen { screen = AppScreen.TOOLS }
+                                    AppScreen.SETTINGS -> SettingsScreen(
+                                        app = app,
+                                        onBack = { screen = AppScreen.MINE },
+                                        onPreviewTheme = { screen = AppScreen.THEME_PREVIEW },
+                                        onOpenSkins = { screen = AppScreen.SKIN_STORE },
+                                        onOpenSync = { screen = AppScreen.SYNC },
+                                        onOpenAccount = { screen = AppScreen.ACCOUNT },
+                                        onOpenHelp = { screen = AppScreen.HELP }
+                                    )
+                                    AppScreen.HELP -> HelpScreen {
+                                        screen = AppScreen.SETTINGS
+                                    }
+                                    AppScreen.THEME_PREVIEW -> ThemePreviewScreen(app) {
+                                        screen = AppScreen.SETTINGS
+                                    }
+                                    AppScreen.SKIN_STORE -> SkinStoreScreen(app) {
+                                        screen = AppScreen.SETTINGS
+                                    }
+                                    AppScreen.CALLSIGN -> CallsignScreen(app) {
+                                        screen = AppScreen.MINE
+                                    }
+                                    AppScreen.SYNC -> SyncScreen(app) {
+                                        screen = AppScreen.SETTINGS
+                                    }
+                                    AppScreen.ACCOUNT -> AccountScreen(
+                                        app = app,
+                                        onBack = { screen = AppScreen.MINE },
+                                        onLoggedIn = { screen = AppScreen.PROFILE }
+                                    )
+                                    AppScreen.PROFILE -> ProfileScreen(
+                                        app = app,
+                                        onBack = { screen = AppScreen.MINE },
+                                        onOpenMember = { screen = AppScreen.MEMBER },
+                                        onLoggedOut = { screen = AppScreen.MINE }
+                                    )
+                                    AppScreen.MEMBER -> MemberScreen(
+                                        app = app,
+                                        onBack = { screen = AppScreen.MINE },
+                                        onOpenAccount = { screen = AppScreen.ACCOUNT }
+                                    )
                                 }
-                                AppScreen.SKIN_STORE -> SkinStoreScreen(app) {
-                                    screen = AppScreen.SETTINGS
-                                }
-                                AppScreen.CALLSIGN -> CallsignScreen(app) {
-                                    screen = AppScreen.HOME
-                                }
-                                AppScreen.SYNC -> SyncScreen(app) {
-                                    screen = AppScreen.SETTINGS
-                                }
-                                AppScreen.ACCOUNT -> AccountScreen(
-                                    app = app,
-                                    onBack = { screen = AppScreen.SETTINGS },
-                                    onLoggedIn = { screen = AppScreen.PROFILE }
-                                )
-                                AppScreen.PROFILE -> ProfileScreen(
-                                    app = app,
-                                    onBack = { screen = AppScreen.HOME },
-                                    onOpenMember = { screen = AppScreen.MEMBER },
-                                    onLoggedOut = { screen = AppScreen.HOME }
-                                )
-                                AppScreen.MEMBER -> MemberScreen(
-                                    app = app,
-                                    onBack = { screen = AppScreen.PROFILE },
-                                    onOpenAccount = { screen = AppScreen.ACCOUNT }
+                            }
+                            if (screen.isRoot) {
+                                BottomNav(
+                                    current = screen.tab,
+                                    onSelect = { screen = it.root }
                                 )
                             }
                         }
@@ -421,8 +447,45 @@ class AppState(context: Context) {
 
 enum class AppScreen {
     HOME, COPY, LEARN, CONTEST, ACCENT, COACH, TRANSLATOR, HANDBOOK, EXAM, SETTINGS, THEME_PREVIEW, SKIN_STORE,
-    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE
+    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, TOOLS, MINE, HELP
 }
+
+/** 底部导航的三个一级页面 */
+private val AppScreen.isRoot: Boolean
+    get() = this == AppScreen.HOME || this == AppScreen.TOOLS || this == AppScreen.MINE
+
+private val AppScreen.isTraining: Boolean
+    get() = when (this) {
+        AppScreen.COPY, AppScreen.LEARN, AppScreen.CONTEST, AppScreen.ACCENT,
+        AppScreen.COACH, AppScreen.TRANSLATOR, AppScreen.HANDBOOK, AppScreen.EXAM -> true
+        else -> false
+    }
+
+/** 二级页面的返回目标：回到所属 Tab，而不是一律回首页 */
+private fun parentOf(screen: AppScreen): AppScreen = when (screen) {
+    AppScreen.COPY, AppScreen.LEARN, AppScreen.CONTEST,
+    AppScreen.ACCENT, AppScreen.COACH -> AppScreen.HOME
+    AppScreen.TRANSLATOR, AppScreen.HANDBOOK,
+    AppScreen.EXAM, AppScreen.SATELLITE -> AppScreen.TOOLS
+    AppScreen.THEME_PREVIEW, AppScreen.SKIN_STORE, AppScreen.HELP -> AppScreen.SETTINGS
+    else -> AppScreen.MINE
+}
+
+private val AppScreen.tab: MainTab
+    get() = when (this) {
+        AppScreen.TOOLS -> MainTab.TOOLS
+        AppScreen.MINE, AppScreen.SETTINGS, AppScreen.SYNC, AppScreen.ACCOUNT,
+        AppScreen.PROFILE, AppScreen.MEMBER, AppScreen.CALLSIGN,
+        AppScreen.THEME_PREVIEW, AppScreen.SKIN_STORE, AppScreen.HELP -> MainTab.MINE
+        else -> MainTab.TRAIN
+    }
+
+private val MainTab.root: AppScreen
+    get() = when (this) {
+        MainTab.TRAIN -> AppScreen.HOME
+        MainTab.TOOLS -> AppScreen.TOOLS
+        MainTab.MINE -> AppScreen.MINE
+    }
 
 /** 从小组件 Intent 解析目标页，非法值回落首页 */
 private fun screenFromIntent(intent: android.content.Intent?): AppScreen {

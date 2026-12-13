@@ -71,12 +71,13 @@ fun SettingsScreen(
     onPreviewTheme: () -> Unit,
     onOpenSkins: () -> Unit,
     onOpenSync: () -> Unit,
-    onOpenAccount: () -> Unit
+    onOpenAccount: () -> Unit,
+    onOpenHelp: () -> Unit
 ) {
     val s = app.prefs.data
     var showLicense by remember { mutableStateOf(false) }
     var presetMsg by remember { mutableStateOf<String?>(null) }
-    var termOpen by remember { mutableStateOf<String?>(null) }
+    var advOpen by remember { mutableStateOf(false) }
 
     // —— 数据备份 / 恢复 ——
     val context = LocalContext.current
@@ -305,136 +306,107 @@ fun SettingsScreen(
                 ) { v ->
                     app.prefs.update { it.copy(volume = v) }
                 }
+
+                // 进阶参数默认折叠：外部解码与赛事模拟并入本组，设置页由 9 组瘦身到 6 组
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { advOpen = !advOpen },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "进阶：外部解码 · 赛事模拟",
+                        color = TextDim,
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = if (advOpen) "收起 ⌃" else "展开 ⌄",
+                        color = TextDim,
+                        fontSize = 11.sp
+                    )
+                }
+                if (advOpen) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "外部解码",
+                        color = TextMain,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LabeledSlider(
+                        label = "输入灵敏度",
+                        value = s.micSensitivity,
+                        range = 0f..1f,
+                        valueText = "${(s.micSensitivity * 100).roundToInt()}%",
+                        steps = 9
+                    ) { v ->
+                        app.prefs.update { it.copy(micSensitivity = v) }
+                    }
+                    LabeledSlider(
+                        label = "目标音调频率",
+                        value = s.extToneHz.toFloat(),
+                        range = 300f..900f,
+                        valueText = "${s.extToneHz} Hz",
+                        steps = 59
+                    ) { v ->
+                        app.prefs.update { it.copy(extToneHz = v.roundToInt()) }
+                    }
+                    Text(
+                        text = "麦克风解码与 RTL-SDR 解码共用该音调；空闲时会自动跟频。",
+                        color = TextDim,
+                        fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "赛事模拟",
+                        color = TextMain,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LabeledSlider(
+                        label = "背景噪声",
+                        value = s.noiseLevel,
+                        range = 0f..0.3f,
+                        valueText = "${(s.noiseLevel * 100).roundToInt()}%",
+                        steps = 29
+                    ) { v ->
+                        app.prefs.update { it.copy(noiseLevel = v) }
+                    }
+                    LabeledSlider(
+                        label = "TTS 语速系数",
+                        value = s.ttsRate,
+                        range = 0.7f..1.3f,
+                        valueText = "${"%.2f".format(s.ttsRate)}x",
+                        steps = 5
+                    ) { v ->
+                        app.prefs.update { it.copy(ttsRate = v) }
+                    }
+                    Text(
+                        text = "SSB 口音依赖系统 TTS 语言包。若某国语音包缺失，会自动回退到英语。",
+                        color = TextDim,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
 
             SectionCard {
-                SectionTitle("外部解码")
-                Spacer(Modifier.height(6.dp))
-                LabeledSlider(
-                    label = "输入灵敏度",
-                    value = s.micSensitivity,
-                    range = 0f..1f,
-                    valueText = "${(s.micSensitivity * 100).roundToInt()}%",
-                    steps = 9
-                ) { v ->
-                    app.prefs.update { it.copy(micSensitivity = v) }
-                }
-                LabeledSlider(
-                    label = "目标音调频率",
-                    value = s.extToneHz.toFloat(),
-                    range = 300f..900f,
-                    valueText = "${s.extToneHz} Hz",
-                    steps = 59
-                ) { v ->
-                    app.prefs.update { it.copy(extToneHz = v.roundToInt()) }
-                }
+                SectionTitle("帮助与说明")
                 Text(
-                    text = "麦克风解码与 RTL-SDR 解码共用该音调；空闲时会自动跟频。",
-                    color = TextDim,
-                    fontSize = 11.sp
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            SectionCard {
-                SectionTitle("赛事模拟")
-                LabeledSlider(
-                    label = "背景噪声",
-                    value = s.noiseLevel,
-                    range = 0f..0.3f,
-                    valueText = "${(s.noiseLevel * 100).roundToInt()}%",
-                    steps = 29
-                ) { v ->
-                    app.prefs.update { it.copy(noiseLevel = v) }
-                }
-                LabeledSlider(
-                    label = "TTS 语速系数",
-                    value = s.ttsRate,
-                    range = 0.7f..1.3f,
-                    valueText = "${"%.2f".format(s.ttsRate)}x",
-                    steps = 5
-                ) { v ->
-                    app.prefs.update { it.copy(ttsRate = v) }
-                }
-                Text(
-                    text = "SSB 口音依赖系统 TTS 语言包。若某国语音包缺失，会自动回退到英语。",
+                    text = "外部按键接法与 WPM / Farnsworth / 侧音 / Iambic 等术语说明已迁到帮助页，" +
+                        "与通联手册共用同一份内容，可按关键词检索。",
                     color = TextDim,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            SectionCard {
-                SectionTitle("外部按键接入说明")
-                Text(
-                    text = "1. 手机 3.5mm 耳机孔（四段 TRRS）或 USB 声卡作为音频输入。\n\n" +
-                        "2. 外部需提供 [键控音源]：电台 CW 侧音、外置键控器/练习器的音频输出，或电脑播放的电报音。\n\n" +
-                        "3. 纯机械手键/双桨是干接点开关，手机音频口无法直接读取通断，需要外接一台有源键控器（带侧音输出），再接入手机。\n\n" +
-                        "4. APP 检测设定频率上的音调能量，判断 key down / key up，再自适应解码为点、划、字符。\n\n" +
-                        "5. 自动键模式：外部自动键需自带键控器，APP 只负责识别与评分；屏幕双桨则由 APP 内置 IAMBIC 键控器。\n\n" +
-                        "6. 建议使用有线耳机，避免外放声音回授到麦克风造成误判。",
-                    color = TextDim,
-                    fontSize = 11.sp,
-                    lineHeight = 18.sp
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            SectionCard {
-                SectionTitle("术语说明")
-                Text(
-                    text = "点开查看常用缩写，训练时不用再猜参数含义。",
-                    color = TextDim,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Spacer(Modifier.height(4.dp))
-                Terms.forEach { (term, desc) ->
-                    TermRow(
-                        term = term,
-                        desc = desc,
-                        expanded = termOpen == term
-                    ) { termOpen = if (termOpen == term) null else term }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("帮助与说明", false) { onOpenHelp() }
                 }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            SectionCard {
-                SectionTitle("训练统计")
-                val days = app.stats.last7Days()
-                val confused = app.stats.topConfused()
-                Text(
-                    text = "连续训练 ${app.stats.streakDays()} 天 · 7 日合计 ${days.sumOf { it.totalCount }} 次",
-                    color = TextMain,
-                    fontSize = 13.sp
-                )
-                Text(
-                    text = "今日：背码 ${days.lastOrNull()?.learnCount ?: 0} · 听抄 ${days.lastOrNull()?.copyCount ?: 0} · 赛事 ${days.lastOrNull()?.contestCount ?: 0}",
-                    color = TextDim,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                Text(
-                    text = if (confused.isEmpty()) "最易混字符：暂无记录"
-                    else "最易混字符：" + confused.joinToString("  ") { (c, n) -> "$c ×$n" },
-                    color = TextDim,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-                Text(
-                    text = "每日训练曲线见首页「训练历史」卡片。",
-                    color = TextDim,
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
             }
 
             Spacer(Modifier.height(10.dp))
@@ -480,9 +452,12 @@ fun SettingsScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "听抄 · 背码 · 发码 · 赛事听抄\n制作者 BI1GHP",
+                    text = "训练：听抄 · 背码 · 赛事听抄 · AI 教练 · 口音适应\n" +
+                        "工具：CW 翻译器 · 卫星追踪 · 通联手册 · 业余无线电考试\n" +
+                        "制作者 BI1GHP",
                     color = Amber,
                     fontSize = 11.sp,
+                    lineHeight = 16.sp,
                     modifier = Modifier.padding(top = 4.dp)
                 )
                 Spacer(Modifier.height(10.dp))
@@ -676,55 +651,6 @@ private fun MiniChip(text: String, color: Color) {
             .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(50))
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )
-}
-
-/** 常用术语：训练与考试里反复出现的缩写 */
-private val Terms = listOf(
-    "WPM" to "每分钟单词数（词/分）。CW 按 Paris 标准计：1 个单词 = 50 个码元时长，20 WPM 约等于每秒 1 个字母的节奏。",
-    "Farnsworth" to "法恩斯沃斯变速法：字符本身保持高速，只把字母之间、单词之间的间隔拉长。初学先用高速认字符，再逐步缩短间隔提总速。",
-    "侧音" to "Sidetone：发报时自己耳机里听到的监听音，应与发射音调一致；练习用 600–700 Hz 最耐听。",
-    "Iambic" to "双桨键模式：左右桨交替按压时自动补点补划（B 模式多补一个），适合高速发报；单桨键请关闭。",
-    "SSB" to "单边带（J3E），话音通信方式。本 App 的「SSB 解释法」指呼号字母的口语读法，默认 NATO（Alpha、Bravo…），可切换中国读法。"
-)
-
-@Composable
-private fun TermRow(
-    term: String,
-    desc: String,
-    expanded: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(vertical = 8.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = term,
-                color = if (expanded) Amber else TextMain,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = if (expanded) "收起" else "说明",
-                color = TextDim,
-                fontSize = 9.sp
-            )
-        }
-        if (expanded) {
-            Text(
-                text = desc,
-                color = TextDim,
-                fontSize = 11.sp,
-                lineHeight = 17.sp,
-                modifier = Modifier.padding(top = 5.dp)
-            )
-        }
-    }
 }
 
 private fun backupFileName(): String =
