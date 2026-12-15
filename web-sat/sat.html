@@ -3184,12 +3184,16 @@ function tryInitAMap() {
     // WebView 首次布局可能延迟，补一次尺寸刷新，避免地图图层空白
     setTimeout(function () { if (state.amap) map.resize(); }, 300);
     map.on('zoomend', function () {
-      if (state.mapMode === 'aprs' && state.aprsMode === 'beacon') applyAprsDensity();
+      if (state.mapMode === 'aprs' && state.aprsMode === 'beacon') syncAMapAprsMarkers();
       if (state.mapMode === 'aprs' && state.aprsMode === 'flight') renderFlightMarkers();
       updateRainOverlay();
     });
     map.on('moveend', function () {
       updateRainOverlay();
+      if (state.mapMode === 'aprs' && state.aprsMode === 'beacon') {
+        clearTimeout(state.aprsMoveTimer);
+        state.aprsMoveTimer = setTimeout(syncAMapAprsMarkers, 250);
+      }
       if (state.mapMode !== 'aprs' || state.aprsMode !== 'flight') return;
       clearTimeout(state.amapMoveTimer);
       state.amapMoveTimer = setTimeout(renderFlightMarkers, 200);
@@ -3437,6 +3441,9 @@ function renderAprsList() {
       '<span class="aprs-sub">' + esc(meta.join(' · ')) + '</span>' +
     '</button>';
   }
+  if (list.length > 200) {
+    html += '<div class="aprs-empty">仅列出最近 200 台，共 ' + list.length + ' 台</div>';
+  }
   els.aprsList.innerHTML = html;
 }
 
@@ -3633,23 +3640,46 @@ function makeAMapAprsMarker(st) {
   return { marker: marker, el: el, st: st };
 }
 
+function aprsVisibleBounds() {
+  if (!state.amap || state.aprsStations.length <= 600) return null;
+  var b = state.amap.getBounds();
+  if (!b) return null;
+  var sw = b.getSouthWest();
+  var ne = b.getNorthEast();
+  if (ne.lng - sw.lng > 350) return null;
+  var padLat = Math.max(0.05, (ne.lat - sw.lat) * 0.2);
+  var padLon = Math.max(0.05, (ne.lng - sw.lng) * 0.2);
+  return { s: sw.lat - padLat, n: ne.lat + padLat, w: sw.lng - padLon, e: ne.lng + padLon };
+}
+
 function syncAMapAprsMarkers() {
   if (!state.amap) return;
+  var zoom = state.amap.getZoom();
+  // 低倍率用热度显示，不创建上千个 DOM 标记；高倍率只画视野内信标
+  var dense = state.aprsStations.length > 120 && zoom < 4.5;
+  if (dense) {
+    state.aprsMarkers.forEach(function (rec) { rec.marker.setMap(null); });
+    state.aprsMarkers.clear();
+  }
+  var vb = dense ? null : aprsVisibleBounds();
   var alive = {};
-  for (var i = 0; i < state.aprsStations.length; i++) {
-    var st = state.aprsStations[i];
-    if (!isNum(st.lat) || !isNum(st.lon)) continue;
-    alive[st.call] = true;
-    var rec = state.aprsMarkers.get(st.call);
-    if (!rec) {
-      rec = makeAMapAprsMarker(st);
-      state.aprsMarkers.set(st.call, rec);
+  if (!dense) {
+    for (var i = 0; i < state.aprsStations.length; i++) {
+      var st = state.aprsStations[i];
+      if (!isNum(st.lat) || !isNum(st.lon)) continue;
+      if (vb && (st.lat < vb.s || st.lat > vb.n || st.lon < vb.w || st.lon > vb.e)) continue;
+      alive[st.call] = true;
+      var rec = state.aprsMarkers.get(st.call);
+      if (!rec) {
+        rec = makeAMapAprsMarker(st);
+        state.aprsMarkers.set(st.call, rec);
+      }
+      rec.st = st;
+      rec.el.querySelector('.aprs-sym').setAttribute('style', aprsSymbolStyle(st, 22));
+      rec.marker.setPosition([st.lon, st.lat]);
+      if (state.aprsSelected === st.call) rec.el.classList.add('sel');
+      else rec.el.classList.remove('sel');
     }
-    rec.st = st;
-    rec.el.querySelector('.aprs-sym').setAttribute('style', aprsSymbolStyle(st, 22));
-    rec.marker.setPosition([st.lon, st.lat]);
-    if (state.aprsSelected === st.call) rec.el.classList.add('sel');
-    else rec.el.classList.remove('sel');
   }
   state.aprsMarkers.forEach(function (rec, call) {
     if (!alive[call] || state.mapMode !== 'aprs') {

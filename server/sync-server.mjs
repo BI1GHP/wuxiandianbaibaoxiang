@@ -1470,7 +1470,7 @@ const server = http.createServer(async (req, res) => {
         connected: aprsState.connected,
         updatedAt: aprsState.lastLineAt || 0,
         count: stations.length,
-        stations: stations.slice(0, 800),
+        stations,
         source: 'APRS-IS'
       })
     }
