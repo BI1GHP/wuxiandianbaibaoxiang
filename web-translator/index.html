@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CW 翻译器 · 蛤蟆HAM宝典</title>
+<script>
+  /* 跟随站点皮肤：hma.theme = field(默认深色) / frog(米色) / led(绿光) / cyber(紫) */
+  (function () {
+    try {
+      var t = localStorage.getItem('hma.theme') || 'frog';
+      var r = document.documentElement;
+      if (t === 'field') { r.removeAttribute('data-theme'); }
+      else { r.setAttribute('data-theme', t); }
+    } catch (e) { }
+  })();
+</script>
+<link rel="stylesheet" href="app.css?v=4" />
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <a class="back" href="/">‹ 首页</a>
+    <span class="led" id="led"></span>
+    <div class="titles">
+      <h1>CW 翻译器</h1>
+      <p class="sub">SDR · 音频文件 · 文本转 CW</p>
+    </div>
+    <div class="status" id="status">未连接</div>
+  </header>
+
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-tab="sdr">📡 SDR</button>
+    <button class="tab" data-tab="text">📝 文本</button>
+  </div>
+
+  <!-- ================= SDR ================= -->
+  <div id="paneSdr">
+    <!-- 输入连接 -->
+    <section class="card">
+      <div class="row between">
+        <span class="label">输入源</span>
+        <div class="chips" id="sourceChips">
+          <button class="chip" data-src="usb">USB OTG</button>
+          <button class="chip on" data-src="mic">麦克风</button>
+          <button class="chip" data-src="tcp">rtl_tcp</button>
+          <button class="chip" data-src="file">音频文件</button>
+        </div>
+      </div>
+
+      <div class="row wrap fileRow" id="fileRow">
+        <span class="label">音频文件解码</span>
+        <span class="grow"></span>
+        <button class="ghost" id="pickFileBtn">选择音频文件</button>
+        <label class="check"><input type="checkbox" id="stereoIq" /> 立体声 I/Q</label>
+      </div>
+      <div class="fileMeta" id="fileMeta" hidden>
+        <span class="mono dim" id="fileName">未选择文件</span>
+        <div class="progress"><div class="progress-bar" id="fileProgress"></div></div>
+        <span class="mono dim" id="fileProgressText"></span>
+      </div>
+
+      <label class="field" style="margin-top:10px">
+        <span>中心频率 (kHz)</span>
+        <input id="freq" value="7020" inputmode="decimal" />
+      </label>
+
+      <div class="grid2" id="tcpFields">
+        <label class="field">
+          <span>rtl_tcp 主机</span>
+          <input id="tcpHost" value="192.168.1.100" />
+        </label>
+        <label class="field">
+          <span>端口</span>
+          <input id="tcpPort" value="1234" inputmode="numeric" />
+        </label>
+      </div>
+
+      <div class="advanced">
+        <button type="button" class="adv-toggle" id="advToggle">
+          <span>高级参数</span><span class="chev">展开</span>
+        </button>
+        <div class="adv-body" id="advBody" hidden>
+          <label class="field">
+            <span>CW 偏移 (Hz)</span>
+            <input id="pitch" value="700" inputmode="numeric" />
+          </label>
+          <label class="field" id="rateField">
+            <span>采样率</span>
+            <select id="rate">
+              <option value="1024" selected>1024 kSPS</option>
+              <option value="1200">1200 kSPS</option>
+              <option value="2400">2400 kSPS</option>
+            </select>
+          </label>
+          <div class="row wrap">
+            <span class="label">边带（中心频率与信号的关系）</span>
+            <div class="chips" id="sidebandChips">
+              <button class="chip on" data-sb="0">上边带</button>
+              <button class="chip" data-sb="1">下边带</button>
+            </div>
+          </div>
+          <p class="hint">采样率 / 边带 / CW 偏移在连接时生效，修改后请重新开始解码。</p>
+        </div>
+      </div>
+
+      <div class="row actions">
+        <button class="primary" id="connectBtn">开始解码</button>
+        <button class="ghost" id="clearBtn">清空</button>
+      </div>
+      <p class="hint" id="hint">
+        麦克风模式采集环境中的电报音（单声道，自动构造解析信号）。
+      </p>
+    </section>
+
+    <!-- 频谱 / 瀑布 -->
+    <section class="card">
+      <div class="row between">
+        <span class="label">频谱 / 瀑布 · 点选信号</span>
+      </div>
+      <canvas id="spectrum" width="900" height="300"></canvas>
+      <div class="spectrum-legend">
+        <span id="leftFreq">—</span>
+        <span id="centerFreq">—</span>
+        <span id="rightFreq">—</span>
+      </div>
+    </section>
+
+    <!-- 通道调节 -->
+    <section class="card">
+      <span class="card-title">通道调节</span>
+      <div class="row wrap" style="margin-top:8px">
+        <div class="chips">
+          <button class="chip on" id="autoBtn">自动多信号</button>
+          <button class="chip" id="manualBtn">手动单路</button>
+        </div>
+      </div>
+      <div class="row wrap" style="margin-top:10px">
+        <span class="label">单通道带宽</span>
+        <div class="chips" id="bwChips">
+          <button class="chip" data-bw="200">200 Hz</button>
+          <button class="chip" data-bw="300">300 Hz</button>
+          <button class="chip on" data-bw="400">400 Hz</button>
+          <button class="chip" data-bw="600">600 Hz</button>
+          <button class="chip" data-bw="800">800 Hz</button>
+        </div>
+      </div>
+      <div class="row wrap" style="margin-top:8px">
+        <span class="label">全带宽解码通道</span>
+        <div class="chips" id="chChips">
+          <button class="chip" data-ch="4">4 路</button>
+          <button class="chip on" data-ch="12">12 路</button>
+          <button class="chip" data-ch="24">24 路全带宽</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 解码结果 -->
+    <section class="card">
+      <div class="row between">
+        <span class="label">解码结果</span>
+        <span class="mono dim" id="stats">0 WPM</span>
+      </div>
+      <div class="textout" id="text">—</div>
+      <div class="channels" id="channels"></div>
+    </section>
+
+    <!-- CAT 电台同步 -->
+    <section class="card">
+      <div class="row between">
+        <span class="label">CAT 电台同步 · hamlib rigctld</span>
+        <span class="mono" id="rigFreq">—</span>
+      </div>
+      <div class="grid2">
+        <input id="rigHost" value="192.168.1.100" placeholder="rigctld 主机" />
+        <input id="rigPort" value="4532" placeholder="端口" inputmode="numeric" />
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="chip on" id="followBtn">跟随电台频率</button>
+        <span class="grow"></span>
+        <button class="ghost" id="rigBtn">连接 CAT</button>
+      </div>
+      <p class="hint" id="rigStatus">
+        在电脑 / 树莓派运行 rigctld -m &lt;机型号&gt; -r &lt;串口&gt; -s &lt;波特率&gt; -t 4532，网页通过本服务的 WebSocket 桥接访问。
+      </p>
+    </section>
+  </div>
+
+  <!-- ================= 文本 ================= -->
+  <div id="paneText" hidden>
+    <section class="card">
+      <div class="row between">
+        <span class="label">文本转 CW · 20 WPM</span>
+        <span class="mono dim" id="textInfo">—</span>
+      </div>
+      <textarea id="cwText" rows="5" placeholder="输入要发送的文本，例如：CQ CQ DE BI1GHP"></textarea>
+      <div class="row actions">
+        <button class="primary" id="playBtn">播放</button>
+        <button class="ghost" id="stopPlayBtn">停止</button>
+      </div>
+      <p class="hint">按 20 WPM 拍发，音调 700 Hz；空格形成词间隔，标点按 ITU 码表拍发。</p>
+    </section>
+    <section class="card">
+      <span class="label">逐字码组</span>
+      <div class="groups" id="groups"></div>
+    </section>
+  </div>
+</div>
+<input type="file" id="fileInput" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden />
+<script src="app.js?v=4"></script>
+</body>
+</html>
