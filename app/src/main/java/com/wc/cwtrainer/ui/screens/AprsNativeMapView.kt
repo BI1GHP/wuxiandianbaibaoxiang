@@ -1,0 +1,777 @@
+package com.wc.cwtrainer.ui.screens
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.util.LruCache
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import com.wc.cwtrainer.core.AprsStation
+import com.wc.cwtrainer.core.AprsTrackPoint
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.log2
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * APP 原生 APRS 标准地图（不依赖 WebView / 网页版）：
+ * - 直接加载高德标准栅格瓦片（style=8，标准道路地图）；
+ * - 支持拖动、双指缩放、双击放大、点击信标；
+ * - WGS-84 数据自动转 GCJ-02 与瓦片对齐；
+ * - 绘制信标、选中轨迹、新信标跳跃与接收/转发路径动画。
+ */
+class AprsNativeMapView(context: Context) : View(context) {
+
+    var onSelect: ((AprsStation?) -> Unit)? = null
+    var onNewBeacon: ((AprsStation) -> Unit)? = null
+
+    private val density = resources.displayMetrics.density
+    private val scaledDensity = resources.displayMetrics.scaledDensity
+
+    private var stations: List<AprsStation> = emptyList()
+    private var stationMap: HashMap<String, AprsStation> = HashMap()
+    private var prevMap: HashMap<String, AprsStation> = HashMap()
+    private var track: List<AprsTrackPoint> = emptyList()
+    private var selectedCall: String? = null
+    private var myLat: Double? = null
+    private var myLon: Double? = null
+
+    // 地图中心与缩放（中心使用 GCJ-02 坐标，与高德瓦片一致）
+    private var centerLatGcj = 39.9056
+    private var centerLonGcj = 116.4106
+    private var zoom = 4.0
+
+    private var anim: AnimState? = null
+
+    private data class GeoPoint(val lat: Double, val lon: Double)
+
+    private data class AnimLine(
+        val points: List<GeoPoint>,
+        val color: Int,
+        val widthDp: Float,
+        val dashed: Boolean
+    )
+
+    private data class AnimState(
+        val call: String,
+        val startedAt: Long,
+        val duration: Long,
+        val lines: List<AnimLine>,
+        val lat: Double,
+        val lon: Double
+    )
+
+    private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val trackOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = Color.argb(205, 2, 8, 18)
+    }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = Color.parseColor("#22D3EE")
+    }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    private val labelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(205, 13, 17, 23)
+    }
+    private val headFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+    private val headStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+    }
+    private val coordBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(190, 13, 17, 23)
+    }
+    private val coordTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        color = Color.parseColor("#E6EDF7")
+        textSize = 10f * scaledDensity
+        textAlign = Paint.Align.LEFT
+    }
+
+    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean = true
+
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+            if (scaleDetector.isInProgress) return false
+            panBy(distanceX, distanceY)
+            return true
+        }
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            performClick()
+            handleTap(e.x, e.y)
+            return true
+        }
+
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            zoomAround(e.x, e.y, 1.6f)
+            return true
+        }
+    })
+
+    private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            zoomAround(detector.focusX, detector.focusY, detector.scaleFactor)
+            return true
+        }
+    })
+
+    init {
+        isClickable = true
+        val g = wgs84ToGcj02(39.9042, 116.4074)
+        centerLatGcj = g.first
+        centerLonGcj = g.second
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        parent?.requestDisallowInterceptTouchEvent(true)
+        scaleDetector.onTouchEvent(event)
+        gestureDetector.onTouchEvent(event)
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    /** 更新信标列表：识别新数据并触发跳跃/路径动画 */
+    fun setStations(list: List<AprsStation>) {
+        val next = HashMap<String, AprsStation>()
+        for (st in list) next[st.call.uppercase()] = st
+        val oldMap = stationMap
+        val now = System.currentTimeMillis()
+        val fresh = ArrayList<Pair<AprsStation, AprsStation>>()
+        if (oldMap.isNotEmpty()) {
+            for ((call, st) in next) {
+                val old = oldMap[call] ?: continue
+                if (st.time > old.time && now - st.time < 10 * 60_000L) {
+                    fresh.add(st to old)
+                }
+            }
+        }
+        if (fresh.isNotEmpty()) {
+            fresh.sortByDescending { it.first.time }
+            for ((st, old) in fresh.take(3)) {
+                triggerAnim(st, old)
+                onNewBeacon?.invoke(st)
+            }
+        }
+        prevMap = oldMap
+        stationMap = next
+        stations = list
+        invalidate()
+    }
+
+    fun setTrack(list: List<AprsTrackPoint>) {
+        track = list
+        invalidate()
+    }
+
+    fun setMyLocation(lat: Double?, lon: Double?) {
+        myLat = lat
+        myLon = lon
+        invalidate()
+    }
+
+    fun selectStation(call: String?, replay: Boolean = true) {
+        selectedCall = call?.uppercase()
+        if (call == null) {
+            track = emptyList()
+            invalidate()
+            return
+        }
+        if (replay) {
+            val st = stationMap[call.uppercase()]
+            if (st != null) triggerAnim(st, prevMap[call.uppercase()])
+        }
+        invalidate()
+    }
+
+    fun centerOn(lat: Double, lon: Double, zoomTo: Double? = null) {
+        val g = wgs84ToGcj02(lat, lon)
+        centerLatGcj = g.first.coerceIn(-85.0, 85.0)
+        centerLonGcj = normalizeLon(g.second)
+        if (zoomTo != null) zoom = zoomTo.coerceIn(2.0, 18.0)
+        invalidate()
+    }
+
+    fun currentZoom(): Double = zoom
+
+    fun zoomBy(delta: Double) {
+        zoom = (zoom + delta).coerceIn(2.0, 18.0)
+        invalidate()
+    }
+
+    private fun normalizeLon(lon: Double): Double {
+        var v = lon
+        while (v > 180.0) v -= 360.0
+        while (v < -180.0) v += 360.0
+        return v
+    }
+
+    private fun panBy(dx: Float, dy: Float) {
+        val z = zoom
+        val cx = lonToX(centerLonGcj, z) + dx
+        val cy = latToY(centerLatGcj, z) + dy
+        val world = worldSize(z)
+        centerLonGcj = xToLon(cx, z)
+        centerLatGcj = yToLat(cy.coerceIn(0.0, world), z).coerceIn(-85.0, 85.0)
+        invalidate()
+    }
+
+    private fun zoomAround(focusX: Float, focusY: Float, factor: Float) {
+        if (factor <= 0f) return
+        val before = screenToGeoGcj(focusX, focusY)
+        val nextZoom = (zoom + ln(factor.toDouble()) / ln(2.0)).coerceIn(2.0, 18.0)
+        zoom = nextZoom
+        val wx = lonToX(before.second, zoom)
+        val wy = latToY(before.first, zoom)
+        val cx = wx - (focusX - width / 2.0)
+        val cy = wy - (focusY - height / 2.0)
+        val world = worldSize(zoom)
+        centerLonGcj = normalizeLon(xToLon(cx, zoom))
+        centerLatGcj = yToLat(cy.coerceIn(0.0, world), zoom).coerceIn(-85.0, 85.0)
+        invalidate()
+    }
+
+    private fun screenToGeoGcj(x: Float, y: Float): Pair<Double, Double> {
+        val z = zoom
+        val cx = lonToX(centerLonGcj, z)
+        val cy = latToY(centerLatGcj, z)
+        val lon = xToLon(cx + (x - width / 2.0), z)
+        val lat = yToLat(cy + (y - height / 2.0), z)
+        return Pair(lat, lon)
+    }
+
+    private fun geoToScreen(latWgs: Double, lonWgs: Double): OffsetF {
+        val g = wgs84ToGcj02(latWgs, lonWgs)
+        val z = zoom
+        val wx = lonToX(g.second, z)
+        val wy = latToY(g.first, z)
+        val cx = lonToX(centerLonGcj, z)
+        val cy = latToY(centerLatGcj, z)
+        return OffsetF((width / 2.0 + wx - cx).toFloat(), (height / 2.0 + wy - cy).toFloat())
+    }
+
+    private data class OffsetF(val x: Float, val y: Float)
+
+    private fun handleTap(x: Float, y: Float) {
+        var best: AprsStation? = null
+        var bestD = (30f * density) * (30f * density)
+        for (st in stations) {
+            val p = geoToScreen(st.lat, st.lon)
+            val dx = p.x - x
+            val dy = p.y - y
+            val d2 = dx * dx + dy * dy
+            if (d2 < bestD) {
+                bestD = d2
+                best = st
+            }
+        }
+        if (best != null) {
+            selectStation(best.call, true)
+            onSelect?.invoke(best)
+        } else {
+            selectStation(null, false)
+            onSelect?.invoke(null)
+        }
+    }
+
+    private fun triggerAnim(st: AprsStation, old: AprsStation?) {
+        val digis = digiWaypoints(st)
+        val receive = ArrayList<GeoPoint>()
+        val moved = old != null && (abs(st.lat - old.lat) > 1e-5 || abs(st.lon - old.lon) > 1e-5)
+        if (moved && old != null) {
+            receive.add(GeoPoint(old.lat, old.lon))
+            receive.add(GeoPoint(st.lat, st.lon))
+        } else if (digis.isNotEmpty()) {
+            receive.add(digis.last())
+            receive.add(GeoPoint(st.lat, st.lon))
+        }
+        val forward = ArrayList<GeoPoint>()
+        if (digis.isNotEmpty()) {
+            forward.add(GeoPoint(st.lat, st.lon))
+            forward.addAll(digis)
+        } else if (myLat != null && myLon != null) {
+            val d = distKm(myLat!!, myLon!!, st.lat, st.lon)
+            if (d < 2500.0) {
+                forward.add(GeoPoint(st.lat, st.lon))
+                forward.add(GeoPoint(myLat!!, myLon!!))
+            }
+        }
+        val lines = ArrayList<AnimLine>()
+        if (receive.size > 1) lines.add(AnimLine(receive, Color.parseColor("#22D3EE"), 4.5f, false))
+        if (forward.size > 1) lines.add(AnimLine(forward, Color.parseColor("#FBBF24"), 3.6f, true))
+        anim = AnimState(st.call.uppercase(), System.currentTimeMillis(), 2000L, lines, st.lat, st.lon)
+        postInvalidateOnAnimation()
+    }
+
+    private fun digiWaypoints(st: AprsStation): List<GeoPoint> {
+        val out = ArrayList<GeoPoint>()
+        for (token in st.path) {
+            val raw = token.replace("*", "").trim().uppercase()
+            if (raw.isEmpty()) continue
+            if (Regex("^(WIDE|RELAY|TRACE|TCPIP|TCPXX|APRS|APZ|CW|IGATE|NOGATE|RFONLY|Q[A-Z]{2}).*").matches(raw)) continue
+            val base = raw.substringBefore('-')
+            val found = stations.firstOrNull {
+                it.call.equals(raw, true) || it.call.substringBefore('-').equals(base, true)
+            }
+            if (found != null) out.add(GeoPoint(found.lat, found.lon))
+        }
+        return out
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (width <= 0 || height <= 0) return
+        canvas.drawColor(Color.rgb(232, 237, 242))
+        val now = System.currentTimeMillis()
+        drawTiles(canvas)
+        drawTrack(canvas)
+        drawAnim(canvas, now)
+        drawMyLocation(canvas)
+        drawStations(canvas, now)
+        drawCoordReadout(canvas)
+        if (anim != null) postInvalidateOnAnimation()
+    }
+
+    private fun drawTiles(canvas: Canvas) {
+        val zInt = zoom.roundToInt().coerceIn(2, 18)
+        val scale = 2.0.pow(zoom - zInt).toFloat()
+        val tilePx = 256f * scale
+        val worldTiles = 1 shl zInt
+        val centerTileX = lonToX(centerLonGcj, zInt.toDouble()) / 256.0
+        val centerTileY = latToY(centerLatGcj, zInt.toDouble()) / 256.0
+        val originX = width / 2f - (centerTileX * tilePx).toFloat()
+        val originY = height / 2f - (centerTileY * tilePx).toFloat()
+        val minTX = floor((-originX) / tilePx).toInt() - 1
+        val maxTX = floor((width - originX) / tilePx).toInt() + 1
+        val minTY = floor((-originY) / tilePx).toInt() - 1
+        val maxTY = floor((height - originY) / tilePx).toInt() + 1
+        for (ty in minTY..maxTY) {
+            if (ty < 0 || ty >= worldTiles) continue
+            for (tx in minTX..maxTX) {
+                val wrappedX = ((tx % worldTiles) + worldTiles) % worldTiles
+                val bmp = getTile(zInt, wrappedX, ty)
+                val left = originX + tx * tilePx
+                val top = originY + ty * tilePx
+                if (bmp != null) {
+                    canvas.drawBitmap(bmp, null, RectF(left, top, left + tilePx, top + tilePx), tilePaint)
+                }
+            }
+        }
+    }
+
+    private fun drawTrack(canvas: Canvas) {
+        if (track.size < 2 || selectedCall == null) return
+        val path = Path()
+        var started = false
+        for (p in track) {
+            val sp = geoToScreen(p.lat, p.lon)
+            if (!started) {
+                path.moveTo(sp.x, sp.y)
+                started = true
+            } else {
+                path.lineTo(sp.x, sp.y)
+            }
+        }
+        trackOutlinePaint.strokeWidth = 7.5f * density
+        canvas.drawPath(path, trackOutlinePaint)
+        trackPaint.strokeWidth = 4f * density
+        canvas.drawPath(path, trackPaint)
+        val start = geoToScreen(track.first().lat, track.first().lon)
+        val end = geoToScreen(track.last().lat, track.last().lon)
+        fillPaint.color = Color.parseColor("#4ADE80")
+        canvas.drawCircle(start.x, start.y, 5f * density, fillPaint)
+        fillPaint.color = Color.parseColor("#22D3EE")
+        canvas.drawCircle(end.x, end.y, 6f * density, fillPaint)
+        strokePaint.color = Color.WHITE
+        strokePaint.strokeWidth = 1.5f * density
+        canvas.drawCircle(end.x, end.y, 6f * density, strokePaint)
+    }
+
+    private fun drawAnim(canvas: Canvas, now: Long) {
+        val a = anim ?: return
+        val elapsed = now - a.startedAt
+        if (elapsed > a.duration + 1400L && elapsed > 2400L) {
+            anim = null
+            return
+        }
+        val p = (elapsed.toFloat() / a.duration.toFloat()).coerceIn(0f, 1f)
+        for (line in a.lines) {
+            val partial = partialGeo(line.points, p)
+            if (partial.size < 2) continue
+            val path = Path()
+            for (i in partial.indices) {
+                val sp = geoToScreen(partial[i].lat, partial[i].lon)
+                if (i == 0) path.moveTo(sp.x, sp.y) else path.lineTo(sp.x, sp.y)
+            }
+            outlinePaint.strokeWidth = (line.widthDp + 4f) * density
+            outlinePaint.color = Color.argb(215, 2, 8, 18)
+            outlinePaint.pathEffect = null
+            canvas.drawPath(path, outlinePaint)
+            linePaint.color = line.color
+            linePaint.strokeWidth = line.widthDp * density
+            linePaint.pathEffect = if (line.dashed) {
+                DashPathEffect(floatArrayOf(9f * density, 6f * density), 0f)
+            } else {
+                null
+            }
+            canvas.drawPath(path, linePaint)
+            val last = partial.last()
+            val hp = geoToScreen(last.lat, last.lon)
+            canvas.drawCircle(hp.x, hp.y, 5f * density, headFillPaint)
+            headStrokePaint.color = line.color
+            canvas.drawCircle(hp.x, hp.y, 5f * density, headStrokePaint)
+        }
+        if (elapsed < a.duration + 1400L || elapsed < 2400L) postInvalidateOnAnimation()
+    }
+
+    private fun partialGeo(points: List<GeoPoint>, p: Float): List<GeoPoint> {
+        if (points.isEmpty()) return emptyList()
+        if (p >= 1f) return points
+        var total = 0.0
+        val lens = ArrayList<Double>(points.size)
+        for (i in 1 until points.size) {
+            val dx = points[i].lon - points[i - 1].lon
+            val dy = points[i].lat - points[i - 1].lat
+            val d = sqrt(dx * dx + dy * dy)
+            lens.add(d)
+            total += d
+        }
+        if (total <= 0.0) return listOf(points[0])
+        val target = total * p
+        var acc = 0.0
+        val out = ArrayList<GeoPoint>()
+        out.add(points[0])
+        for (j in lens.indices) {
+            if (acc + lens[j] <= target) {
+                out.add(points[j + 1])
+                acc += lens[j]
+            } else {
+                val f = if (lens[j] > 0.0) (target - acc) / lens[j] else 0.0
+                out.add(
+                    GeoPoint(
+                        points[j].lat + (points[j + 1].lat - points[j].lat) * f,
+                        points[j].lon + (points[j + 1].lon - points[j].lon) * f
+                    )
+                )
+                break
+            }
+        }
+        return out
+    }
+
+    private fun drawMyLocation(canvas: Canvas) {
+        val lat = myLat ?: return
+        val lon = myLon ?: return
+        val p = geoToScreen(lat, lon)
+        if (p.x < -40 || p.x > width + 40 || p.y < -40 || p.y > height + 40) return
+        fillPaint.color = Color.argb(45, 59, 130, 246)
+        canvas.drawCircle(p.x, p.y, 16f * density, fillPaint)
+        fillPaint.color = Color.WHITE
+        canvas.drawCircle(p.x, p.y, 6.5f * density, fillPaint)
+        fillPaint.color = Color.parseColor("#3B82F6")
+        canvas.drawCircle(p.x, p.y, 4.5f * density, fillPaint)
+    }
+
+    private fun drawStations(canvas: Canvas, now: Long) {
+        if (stations.isEmpty()) return
+        val visible = ArrayList<Pair<AprsStation, OffsetF>>(stations.size)
+        for (st in stations) {
+            val p = geoToScreen(st.lat, st.lon)
+            if (p.x < -50 || p.x > width + 50 || p.y < -50 || p.y > height + 50) continue
+            visible.add(st to p)
+        }
+        for ((st, p) in visible) {
+            if (st.call.equals(selectedCall, true)) continue
+            drawBeacon(canvas, st, p, false, now, visible.size)
+        }
+        val sel = visible.firstOrNull { it.first.call.equals(selectedCall, true) }
+        if (sel != null) drawBeacon(canvas, sel.first, sel.second, true, now, visible.size)
+    }
+
+    private fun drawBeacon(
+        canvas: Canvas,
+        st: AprsStation,
+        p: OffsetF,
+        selected: Boolean,
+        now: Long,
+        visibleCount: Int
+    ) {
+        val bounce = markerBounceY(st.call, now)
+        val cx = p.x
+        val cy = p.y + bounce
+        if (!selected && zoom < 6.0) {
+            fillPaint.color = Color.parseColor("#FFC857")
+            canvas.drawCircle(cx, cy, 3.2f * density, fillPaint)
+            strokePaint.color = Color.argb(180, 13, 17, 23)
+            strokePaint.strokeWidth = 1f * density
+            canvas.drawCircle(cx, cy, 3.2f * density, strokePaint)
+            return
+        }
+        val r = (if (selected) 15f else 12f) * density
+        if (selected) {
+            fillPaint.color = Color.argb(55, 34, 211, 238)
+            canvas.drawCircle(cx, cy, r + 7f * density, fillPaint)
+        }
+        fillPaint.color = if (selected) Color.parseColor("#0F2530") else Color.argb(232, 20, 27, 38)
+        canvas.drawCircle(cx, cy, r, fillPaint)
+        strokePaint.color = if (selected) Color.parseColor("#22D3EE") else Color.parseColor("#FFC857")
+        strokePaint.strokeWidth = (if (selected) 2.6f else 1.8f) * density
+        canvas.drawCircle(cx, cy, r, strokePaint)
+        textPaint.textSize = (if (selected) 12f else 10f) * scaledDensity
+        textPaint.color = Color.WHITE
+        textPaint.textAlign = Paint.Align.CENTER
+        val glyph = aprsGlyph(st)
+        val fm = textPaint.fontMetrics
+        canvas.drawText(glyph, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+        val showLabel = selected || (zoom >= 8.0 && visibleCount <= 140)
+        if (showLabel) {
+            textPaint.textSize = 9.5f * scaledDensity
+            textPaint.color = if (selected) Color.parseColor("#E6EDF7") else Color.argb(225, 230, 237, 247)
+            val tw = textPaint.measureText(st.call)
+            val ly = cy + r + 12f * density
+            canvas.drawRoundRect(
+                RectF(cx - tw / 2f - 4f * density, ly - 10f * density, cx + tw / 2f + 4f * density, ly + 3f * density),
+                4f * density, 4f * density, labelBgPaint
+            )
+            canvas.drawText(st.call, cx, ly, textPaint)
+        }
+    }
+
+    private fun markerBounceY(call: String, now: Long): Float {
+        val a = anim ?: return 0f
+        if (!a.call.equals(call, true)) return 0f
+        val elapsed = now - a.startedAt
+        if (elapsed < 0 || elapsed > 2400L) return 0f
+        val phase = (elapsed % 950L) / 950.0
+        val decay = (1.0 - elapsed / 2400.0).coerceIn(0.0, 1.0)
+        return (-16f * density * sin(phase * Math.PI) * decay).toFloat()
+    }
+
+    private fun drawCoordReadout(canvas: Canvas) {
+        val wgs = gcj02ToWgs84(centerLatGcj, centerLonGcj)
+        val lat = wgs.first
+        val lon = wgs.second
+        val grid = latLonToGrid(lat, lon)
+        val text = "WGS84 %.4f°%s  %.4f°%s · 梅登黑德 %s".format(
+            abs(lat), if (lat >= 0) "N" else "S",
+            abs(lon), if (lon >= 0) "E" else "W",
+            grid
+        )
+        val tw = coordTextPaint.measureText(text)
+        val pad = 6f * density
+        val h = 18f * density
+        val left = 10f * density
+        val top = height - h - 10f * density
+        canvas.drawRoundRect(RectF(left, top, left + tw + pad * 2, top + h), 6f * density, 6f * density, coordBgPaint)
+        canvas.drawText(text, left + pad, top + h - 5f * density, coordTextPaint)
+    }
+
+    private fun aprsGlyph(st: AprsStation): String = when (st.symbol) {
+        ">" -> "车"
+        "[" -> "人"
+        "b" -> "骑"
+        "k" -> "卡"
+        "-" -> "屋"
+        "s" -> "船"
+        "^" -> "机"
+        "y" -> "中"
+        "r" -> "站"
+        "u" -> "中"
+        else -> st.symbol.take(1).ifEmpty { "•" }
+    }
+
+    // ---------------- 瓦片加载 ----------------
+
+    private fun getTile(z: Int, x: Int, y: Int): Bitmap? {
+        val key = "$z/$x/$y"
+        memCache.get(key)?.let { return it }
+        val failAt = failedUntil[key]
+        if (failAt != null && System.currentTimeMillis() < failAt) return null
+        if (!pending.add(key)) return null
+        tilePool.execute {
+            val bmp = loadTile(z, x, y)
+            if (bmp != null) {
+                memCache.put(key, bmp)
+                failedUntil.remove(key)
+            } else {
+                failedUntil[key] = System.currentTimeMillis() + 30_000L
+            }
+            pending.remove(key)
+            postInvalidate()
+        }
+        return null
+    }
+
+    private fun loadTile(z: Int, x: Int, y: Int): Bitmap? {
+        val file = File(File(File(tileDir, z.toString()), x.toString()), "$y.png")
+        if (file.exists() && file.length() > 0) {
+            val cached = BitmapFactory.decodeFile(file.absolutePath)
+            if (cached != null) return cached
+        }
+        val sub = 1 + ((x + y) % 4)
+        val url = "https://webrd0$sub.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=$x&y=$y&z=$z"
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Android) CW-APRS")
+                setRequestProperty("Accept", "image/png,image/*")
+            }
+            if (conn.responseCode !in 200..299) return null
+            val bytes = conn.inputStream.use { it.readBytes() }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            try {
+                file.parentFile?.mkdirs()
+                FileOutputStream(file).use { it.write(bytes) }
+            } catch (_: Exception) { /* ignore cache write */ }
+            bmp
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) { /* ignore */ }
+        }
+    }
+
+    private val tileDir: File = File(context.applicationContext.cacheDir, "aprs_tiles")
+
+    companion object {
+        private val tilePool = Executors.newFixedThreadPool(4)
+        private val memCache = LruCache<String, Bitmap>(72)
+        private val pending: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        private val failedUntil = ConcurrentHashMap<String, Long>()
+
+        private const val PI = Math.PI
+        private const val A = 6378245.0
+        private const val EE = 0.00669342162296594323
+
+        fun wgs84ToGcj02(lat: Double, lon: Double): Pair<Double, Double> {
+            if (outOfChina(lat, lon)) return Pair(lat, lon)
+            var dLat = transformLat(lon - 105.0, lat - 35.0)
+            var dLon = transformLon(lon - 105.0, lat - 35.0)
+            val radLat = lat / 180.0 * PI
+            var magic = sin(radLat)
+            magic = 1 - EE * magic * magic
+            val sqrtMagic = sqrt(magic)
+            dLat = (dLat * 180.0) / ((A * (1 - EE)) / (magic * sqrtMagic) * PI)
+            dLon = (dLon * 180.0) / (A / sqrtMagic * cos(radLat) * PI)
+            return Pair(lat + dLat, lon + dLon)
+        }
+
+        fun gcj02ToWgs84(lat: Double, lon: Double): Pair<Double, Double> {
+            if (outOfChina(lat, lon)) return Pair(lat, lon)
+            val g = wgs84ToGcj02(lat, lon)
+            return Pair(lat * 2 - g.first, lon * 2 - g.second)
+        }
+
+        private fun outOfChina(lat: Double, lon: Double): Boolean =
+            lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271
+
+        private fun transformLat(x: Double, y: Double): Double {
+            var ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * sqrt(abs(x))
+            ret += (20.0 * sin(6.0 * x * PI) + 20.0 * sin(2.0 * x * PI)) * 2.0 / 3.0
+            ret += (20.0 * sin(y * PI) + 40.0 * sin(y / 3.0 * PI)) * 2.0 / 3.0
+            ret += (160.0 * sin(y / 12.0 * PI) + 320.0 * sin(y * PI / 30.0)) * 2.0 / 3.0
+            return ret
+        }
+
+        private fun transformLon(x: Double, y: Double): Double {
+            var ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * sqrt(abs(x))
+            ret += (20.0 * sin(6.0 * x * PI) + 20.0 * sin(2.0 * x * PI)) * 2.0 / 3.0
+            ret += (20.0 * sin(x * PI) + 40.0 * sin(x / 3.0 * PI)) * 2.0 / 3.0
+            ret += (150.0 * sin(x / 12.0 * PI) + 300.0 * sin(x / 30.0 * PI)) * 2.0 / 3.0
+            return ret
+        }
+
+        private fun worldSize(z: Double): Double = 256.0 * 2.0.pow(z)
+
+        private fun lonToX(lon: Double, z: Double): Double = (lon + 180.0) / 360.0 * worldSize(z)
+
+        private fun latToY(lat: Double, z: Double): Double {
+            val rad = Math.toRadians(lat)
+            val y = ln(kotlin.math.tan(PI / 4.0 + rad / 2.0))
+            return (0.5 - y / (2.0 * PI)) * worldSize(z)
+        }
+
+        private fun xToLon(x: Double, z: Double): Double = x / worldSize(z) * 360.0 - 180.0
+
+        private fun yToLat(y: Double, z: Double): Double {
+            val n = PI - 2.0 * PI * y / worldSize(z)
+            return Math.toDegrees(atan2(kotlin.math.sinh(n), 1.0))
+        }
+
+        private fun distKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val r = 6371.0
+            val dLat = Math.toRadians(lat2 - lat1)
+            val dLon = Math.toRadians(lon2 - lon1)
+            val a = sin(dLat / 2) * sin(dLat / 2) +
+                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
+                sin(dLon / 2) * sin(dLon / 2)
+            return r * 2 * atan2(sqrt(a), sqrt(1 - a))
+        }
+
+        fun latLonToGrid(lat: Double, lon: Double): String {
+            val adjLon = ((lon + 180.0) % 360.0 + 360.0) % 360.0
+            val adjLat = lat + 90.0
+            val fieldLon = (adjLon / 20.0).toInt().coerceIn(0, 17)
+            val fieldLat = (adjLat / 10.0).toInt().coerceIn(0, 17)
+            val sqLon = ((adjLon % 20.0) / 2.0).toInt().coerceIn(0, 9)
+            val sqLat = ((adjLat % 10.0) / 1.0).toInt().coerceIn(0, 9)
+            val subLon = (((adjLon % 2.0) / 2.0) * 24.0).toInt().coerceIn(0, 23)
+            val subLat = (((adjLat % 1.0) / 1.0) * 24.0).toInt().coerceIn(0, 23)
+            return "${('A' + fieldLon)}${('A' + fieldLat)}$sqLon$sqLat${('a' + subLon)}${('a' + subLat)}"
+        }
+    }
+}

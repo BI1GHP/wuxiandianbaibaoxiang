@@ -19,7 +19,10 @@ data class AprsStation(
     val alt: Double? = null,
     val comment: String = "",
     val table: String = "/",
-    val symbol: String = ">"
+    val symbol: String = ">",
+    val path: List<String> = emptyList(),
+    val dest: String = "",
+    val via: String = "APRS-IS"
 )
 
 data class AprsTrackPoint(val t: Long, val lat: Double, val lon: Double)
@@ -92,6 +95,14 @@ object AprsApi {
         val lat = o.optDouble("lat", Double.NaN)
         val lon = o.optDouble("lon", Double.NaN)
         if (lat.isNaN() || lon.isNaN()) return null
+        val pathArr = o.optJSONArray("path")
+        val pathList = ArrayList<String>()
+        if (pathArr != null) {
+            for (i in 0 until pathArr.length()) {
+                val t = pathArr.optString(i, "").trim().uppercase()
+                if (t.isNotEmpty()) pathList.add(t)
+            }
+        }
         return AprsStation(
             call = call.uppercase(),
             lat = lat,
@@ -102,7 +113,10 @@ object AprsApi {
             alt = optNum(o, "alt"),
             comment = o.optString("comment", ""),
             table = o.optString("table", "/"),
-            symbol = o.optString("symbol", ">")
+            symbol = o.optString("symbol", ">"),
+            path = pathList,
+            dest = o.optString("dest", ""),
+            via = o.optString("via", "APRS-IS").ifBlank { "APRS-IS" }
         )
     }
 

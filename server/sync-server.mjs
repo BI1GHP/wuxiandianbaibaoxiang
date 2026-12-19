@@ -866,14 +866,24 @@ function aprsIngest(line, opts = {}) {
   if (!/^[A-Z0-9]{2,9}(-[0-9]{1,2})?$/.test(src)) return false
   // APRS-IS 收到的自身呼号包跳过；APP 本地上传允许自身呼号（如手台发出的自身位置）
   if (!opts.allowSelf && src === APRS_CALLSIGN) return false
+  // 解析目的地址与中继路径：SRC>DEST,DIGI1,DIGI2*:info
+  const header = line.slice(gt + 1, colon)
+  const parts = header.split(',')
+  const dest = String(parts.shift() || '').trim().toUpperCase()
+  const path = parts.map((x) => String(x).trim().toUpperCase()).filter(Boolean)
   const p = parseAprsPayload(line.slice(colon + 1))
   if (!p) return false
-  aprsIngestStation(src, p)
+  aprsIngestStation(src, p, undefined, {
+    dest,
+    path,
+    raw: line,
+    via: opts.via || 'APRS-IS'
+  })
   return true
 }
 
 /** 写入/更新台站记录与轨迹点（来源：APRS-IS / APP 蓝牙 / 音频解码） */
-function aprsIngestStation(call, p, time) {
+function aprsIngestStation(call, p, time, meta) {
   const src = String(call || '').toUpperCase()
   if (!/^[A-Z0-9]{2,9}(-[0-9]{1,2})?$/.test(src)) return false
   if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return false
@@ -889,6 +899,15 @@ function aprsIngestStation(call, p, time) {
   rec.course = p.course
   rec.alt = p.alt
   rec.comment = p.comment || ''
+  if (meta) {
+    if (meta.dest) rec.dest = meta.dest
+    if (Array.isArray(meta.path) && meta.path.length) rec.path = meta.path
+    if (meta.raw) rec.raw = meta.raw
+    if (meta.via) rec.via = meta.via
+  }
+  if (p.dest) rec.dest = p.dest
+  if (Array.isArray(p.path) && p.path.length) rec.path = p.path
+  if (p.via) rec.via = p.via
   const last = rec.track[rec.track.length - 1]
   if (last && now - last.t < 30000 && Math.abs(last.lat - p.lat) < 1e-5 && Math.abs(last.lon - p.lon) < 1e-5) {
     last.t = now
@@ -1032,7 +1051,10 @@ function aprsSummary(rec) {
     speed: rec.speed,
     course: rec.course,
     alt: rec.alt,
-    comment: rec.comment || ''
+    comment: rec.comment || '',
+    path: Array.isArray(rec.path) ? rec.path : [],
+    dest: rec.dest || '',
+    via: rec.via || 'APRS-IS'
   }
 }
 
@@ -1873,7 +1895,7 @@ const server = http.createServer(async (req, res) => {
       for (const pkt of packets) {
         const line = pkt.trim()
         if (!line) continue
-        if (aprsIngest(line, { allowSelf: true })) accepted++
+        if (aprsIngest(line, { allowSelf: true, via: source })) accepted++
         else errors.push('无效 APRS 包')
       }
       let stationAccepted = 0
@@ -1890,7 +1912,10 @@ const server = http.createServer(async (req, res) => {
           speed: Number.isFinite(Number(s.speed)) ? Number(s.speed) : null,
           course: Number.isFinite(Number(s.course)) ? Number(s.course) : null,
           alt: Number.isFinite(Number(s.alt)) ? Number(s.alt) : null,
-          comment: String(s.comment || '').slice(0, 160)
+          comment: String(s.comment || '').slice(0, 160),
+          dest: String(s.dest || 'APRS').toUpperCase().slice(0, 12),
+          path: Array.isArray(s.path) ? s.path.map((x) => String(x).toUpperCase().slice(0, 16)).slice(0, 8) : ['TCPIP*'],
+          via: source
         }
         if (aprsIngestStation(call, p, Number(s.time) || Date.now())) stationAccepted++
         else errors.push('台站字段无效')

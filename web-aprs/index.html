@@ -596,6 +596,24 @@ body.is-mobile .wind-arrow{width:26px;height:26px;font-size:17px}
   font-size:9px;line-height:1.3;white-space:nowrap;pointer-events:none;
 }
 .amap-aprs-item.no-label .aprs-label{display:none}
+@keyframes aprsJump{
+  0%{transform:translateY(0) scale(1)}
+  18%{transform:translateY(-16px) scale(1.28)}
+  36%{transform:translateY(0) scale(1)}
+  54%{transform:translateY(-8px) scale(1.14)}
+  72%{transform:translateY(0) scale(1)}
+  100%{transform:translateY(0) scale(1)}
+}
+.amap-aprs-item.jump{animation:aprsJump .95s cubic-bezier(.3,1.4,.5,1) 2;z-index:200}
+.amap-aprs-item.jump .aprs-sym::before{
+  content:"";position:absolute;inset:-8px;border-radius:50%;
+  border:2px solid rgba(34,211,238,.9);box-shadow:0 0 16px rgba(34,211,238,.85);
+  animation:aprsRing .95s ease-out 2;
+}
+@keyframes aprsRing{
+  0%{transform:scale(.5);opacity:1}
+  100%{transform:scale(2.2);opacity:0}
+}
 .aprs-popup{
   position:absolute;z-index:60;width:300px;max-width:calc(100% - 16px);display:none;
   max-height:min(62vh, calc(100% - 16px));overflow-y:auto;
@@ -1436,6 +1454,11 @@ var state = {
   aprsTrack: [],
   aprsSelected: null,
   aprsMarkerClickAt: 0,
+  aprsSeen: {},
+  aprsAnim: null,
+  aprsAnimTimer: 0,
+  aprsAnimHold: 0,
+  aprsAnimOverlays: [],
   aprsHits: [],
   aprsLoading: false,
   aprsReqId: 0,
@@ -3619,6 +3642,44 @@ function aprsDistanceKm(lat1, lon1, lat2, lon2) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function aprsPathTokens(st) {
+  if (!st || !Array.isArray(st.path)) return [];
+  return st.path.map(function (x) { return String(x || '').trim().toUpperCase(); }).filter(Boolean);
+}
+
+function aprsPathText(st) {
+  var arr = aprsPathTokens(st);
+  return arr.length ? arr.join(' → ') : '直连';
+}
+
+function aprsForwardText(st) {
+  var via = st && st.via ? String(st.via) : 'APRS-IS';
+  if (via === 'APRS-IS') return 'APRS-IS → CW 地图';
+  return via + ' → 本服务 → CW 地图';
+}
+
+function aprsDigiWaypoints(st) {
+  var tokens = aprsPathTokens(st);
+  if (!tokens.length) return [];
+  var list = (state.aprsAllStations && state.aprsAllStations.length) ? state.aprsAllStations : state.aprsStations;
+  var out = [];
+  for (var i = 0; i < tokens.length; i++) {
+    var raw = tokens[i].replace(/\*$/, '');
+    if (!raw) continue;
+    if (/^(WIDE|RELAY|TRACE|TCPIP|TCPXX|APRS|APZ|CW|IGATE|NOGATE|RFONLY)/.test(raw)) continue;
+    var found = null;
+    var base = raw.split('-')[0];
+    for (var j = 0; j < list.length; j++) {
+      var sc = String(list[j].call || '').toUpperCase();
+      if (sc === raw || sc.split('-')[0] === base) { found = list[j]; break; }
+    }
+    if (found && isNum(found.lat) && isNum(found.lon)) {
+      out.push({ call: raw, lat: found.lat, lon: found.lon });
+    }
+  }
+  return out;
+}
+
 function aprsBearingDeg(lat1, lon1, lat2, lon2) {
   var rad = Math.PI / 180;
   var y = Math.sin((lon2 - lon1) * rad) * Math.cos(lat2 * rad);
@@ -3649,6 +3710,8 @@ function aprsInfoHtml(st) {
   var rows = [['坐标', coord]];
   var grid = latLonToGrid(st.lat, st.lon);
   if (grid) rows.push(['网格', esc(grid)]);
+  rows.push(['接收路径', esc(aprsPathText(st))]);
+  rows.push(['转发路径', esc(aprsForwardText(st))]);
   if (isNum(st.lat) && isNum(st.lon) && isNum(state.lat) && isNum(state.lon)) {
     var dist = aprsDistanceKm(state.lat, state.lon, st.lat, st.lon);
     var brg = aprsBearingDeg(state.lat, state.lon, st.lat, st.lon);
@@ -3932,6 +3995,7 @@ function loadAprs() {
     if (state.amap) {
       if (state.aprsMode === 'beacon') syncAMapAprsMarkers(); else applyAprsDensity();
     } else drawMap();
+    detectNewAprsBeacons(state.aprsStations);
   }).catch(function () {
     if (reqId !== state.aprsReqId) return;
     state.aprsLoading = false;
@@ -3997,6 +4061,7 @@ function selectAprs(call) {
   if (state.amap) syncAMapAprsMarkers(); else drawMap();
   var nowSt = aprsStationByCall(call);
   if (nowSt) showAprsInfo(nowSt);
+  replayAprsAnim(call);
   refreshAprsTrack(call, true);
 }
 
@@ -4141,6 +4206,7 @@ function drawAprs(ctx, w, h) {
     }
     ctx.restore();
   }
+  drawAprsAnimCanvas(ctx, w, h);
   var font = getComputedStyle(document.body).fontFamily;
   var labels = 0;
   for (var j = 0; j < state.aprsStations.length; j++) {
@@ -4359,6 +4425,7 @@ function clearAprsTrackMarkers() {
 
 function clearAprsOverlays() {
   hideAprsPopup();
+  stopAprsAnim();
   if (state.aprsHeatLayer) state.aprsHeatLayer.hide();
   state.aprsMarkers.forEach(function (rec) { rec.marker.setMap(null); });
   state.aprsMarkers.clear();
@@ -4366,6 +4433,319 @@ function clearAprsOverlays() {
   state.aprsLines = [];
   clearAprsTrackMarkers();
   state.aprsHits = [];
+}
+
+/* ---------- 新信标跳跃与接收/转发路径动态线 ---------- */
+function clearAprsAnimOverlays() {
+  for (var i = 0; i < state.aprsAnimOverlays.length; i++) {
+    try { state.aprsAnimOverlays[i].setMap(null); } catch (e) { /* ignore */ }
+  }
+  state.aprsAnimOverlays = [];
+}
+
+function stopAprsAnim() {
+  if (state.aprsAnimTimer) { clearInterval(state.aprsAnimTimer); state.aprsAnimTimer = 0; }
+  if (state.aprsAnimHold) { clearTimeout(state.aprsAnimHold); state.aprsAnimHold = 0; }
+  clearAprsAnimOverlays();
+  state.aprsAnim = null;
+}
+
+function aprsPartialPath(pts, p) {
+  if (!pts || !pts.length) return [];
+  if (p >= 1) return pts.slice();
+  var total = 0;
+  var lens = [];
+  for (var i = 1; i < pts.length; i++) {
+    var dx = pts[i][0] - pts[i - 1][0];
+    var dy = pts[i][1] - pts[i - 1][1];
+    var d = Math.sqrt(dx * dx + dy * dy);
+    lens.push(d);
+    total += d;
+  }
+  if (!total) return [pts[0]];
+  var target = total * Math.max(0, p);
+  var acc = 0;
+  var out = [pts[0]];
+  for (var j = 0; j < lens.length; j++) {
+    if (acc + lens[j] <= target) {
+      out.push(pts[j + 1]);
+      acc += lens[j];
+    } else {
+      var f = lens[j] > 0 ? (target - acc) / lens[j] : 0;
+      out.push([
+        pts[j][0] + (pts[j + 1][0] - pts[j][0]) * f,
+        pts[j][1] + (pts[j + 1][1] - pts[j][1]) * f
+      ]);
+      break;
+    }
+  }
+  return out;
+}
+
+function aprsAnimInit() {
+  clearAprsAnimOverlays();
+  var anim = state.aprsAnim;
+  if (!anim || !state.amap) return;
+  var specs = [];
+  if (anim.receive && anim.receive.length > 1) {
+    specs.push({
+      pts: anim.receive.map(function (p) { return toMapPos(p.lat, p.lon); }),
+      color: '#22d3ee', weight: 4.6, dashed: false, z: 76
+    });
+  }
+  if (anim.forward && anim.forward.length > 1) {
+    specs.push({
+      pts: anim.forward.map(function (p) { return toMapPos(p.lat, p.lon); }),
+      color: '#fbbf24', weight: 3.8, dashed: true, z: 74
+    });
+  }
+  for (var i = 0; i < specs.length; i++) {
+    var sp = specs[i];
+    sp.outline = new AMap.Polyline({
+      path: [sp.pts[0]],
+      strokeColor: 'rgba(2,8,18,.85)',
+      strokeWeight: sp.weight + 4,
+      strokeOpacity: 0.9,
+      strokeStyle: 'solid',
+      zIndex: sp.z - 1,
+      bubble: true
+    });
+    var opts = {
+      path: [sp.pts[0]],
+      strokeColor: sp.color,
+      strokeWeight: sp.weight,
+      strokeOpacity: 1,
+      strokeStyle: sp.dashed ? 'dashed' : 'solid',
+      zIndex: sp.z,
+      bubble: true
+    };
+    if (sp.dashed) opts.strokeDasharray = [9, 6];
+    var line;
+    try {
+      opts.showDir = true;
+      opts.dirColor = sp.dashed ? '#fff7d6' : '#ffffff';
+      line = new AMap.Polyline(opts);
+    } catch (e) {
+      delete opts.showDir;
+      delete opts.dirColor;
+      line = new AMap.Polyline(opts);
+    }
+    sp.line = line;
+    sp.head = new AMap.CircleMarker({
+      center: sp.pts[0],
+      radius: 5,
+      fillColor: '#ffffff',
+      fillOpacity: 1,
+      strokeColor: sp.color,
+      strokeWeight: 2,
+      zIndex: sp.z + 1,
+      bubble: true
+    });
+    sp.outline.setMap(state.amap);
+    sp.line.setMap(state.amap);
+    sp.head.setMap(state.amap);
+    state.aprsAnimOverlays.push(sp.outline, sp.line, sp.head);
+  }
+  anim.specs = specs;
+}
+
+function startAprsAnimLoop() {
+  if (state.aprsAnimTimer) return;
+  state.aprsAnimTimer = setInterval(function () {
+    var anim = state.aprsAnim;
+    if (!anim) { stopAprsAnim(); return; }
+    var p = Math.min(1, (Date.now() - anim.startedAt) / anim.duration);
+    if (state.amap && state.mapMode === 'aprs' && state.aprsMode === 'beacon') {
+      if (!anim.specs) aprsAnimInit();
+      for (var i = 0; i < anim.specs.length; i++) {
+        var sp = anim.specs[i];
+        var partial = aprsPartialPath(sp.pts, p);
+        if (partial.length) {
+          sp.outline.setPath(partial);
+          sp.line.setPath(partial);
+          sp.head.setPosition(partial[partial.length - 1]);
+        }
+      }
+    } else if (state.view === 'map') {
+      drawMap();
+    }
+    if (p >= 1) {
+      clearInterval(state.aprsAnimTimer);
+      state.aprsAnimTimer = 0;
+      state.aprsAnimHold = setTimeout(function () {
+        state.aprsAnimHold = 0;
+        if (!state.aprsAnim) return;
+        clearAprsAnimOverlays();
+        state.aprsAnim = null;
+        if (!state.amap && state.view === 'map') drawMap();
+      }, 1400);
+    }
+  }, 50);
+}
+
+function triggerAprsBeaconAnim(rec) {
+  if (!rec || !rec.call || !isNum(rec.lat) || !isNum(rec.lon)) return;
+  if (state.mapMode !== 'aprs' || state.aprsMode !== 'beacon') return;
+  var digis = aprsDigiWaypoints(rec);
+  var receive = [];
+  if (rec.moved && isNum(rec.prevLat) && isNum(rec.prevLon)) {
+    receive = [
+      { lat: rec.prevLat, lon: rec.prevLon },
+      { lat: rec.lat, lon: rec.lon }
+    ];
+  } else if (digis.length) {
+    var dg = digis[digis.length - 1];
+    receive = [{ lat: dg.lat, lon: dg.lon }, { lat: rec.lat, lon: rec.lon }];
+  }
+  var forward = [];
+  if (digis.length) {
+    forward = [{ lat: rec.lat, lon: rec.lon }];
+    for (var i = 0; i < digis.length; i++) {
+      forward.push({ lat: digis[i].lat, lon: digis[i].lon });
+    }
+  } else if (isNum(state.lat) && isNum(state.lon)) {
+    var dkm = aprsDistanceKm(state.lat, state.lon, rec.lat, rec.lon);
+    if (dkm < 2500) {
+      forward = [{ lat: rec.lat, lon: rec.lon }, { lat: state.lat, lon: state.lon }];
+    }
+  }
+  var m = state.aprsMarkers.get(rec.call);
+  if (m && m.el) {
+    m.el.classList.remove('jump');
+    void m.el.offsetWidth;
+    m.el.classList.add('jump');
+    clearTimeout(m._jumpTimer);
+    m._jumpTimer = setTimeout(function () { m.el.classList.remove('jump'); }, 2200);
+  }
+  if (receive.length < 2 && forward.length < 2) return;
+  stopAprsAnim();
+  state.aprsAnim = {
+    call: rec.call,
+    startedAt: Date.now(),
+    duration: 2000,
+    receive: receive,
+    forward: forward,
+    specs: null
+  };
+  if (state.amap) aprsAnimInit();
+  startAprsAnimLoop();
+}
+
+function replayAprsAnim(call) {
+  call = String(call || '').toUpperCase();
+  var st = aprsStationByCall(call);
+  if (!st || !isNum(st.lat) || !isNum(st.lon)) return;
+  var seen = state.aprsSeen && state.aprsSeen[call];
+  var prevLat = seen ? seen.prevLat : null;
+  var prevLon = seen ? seen.prevLon : null;
+  if (state.aprsSelected === call && state.aprsTrack && state.aprsTrack.length > 1) {
+    var last = state.aprsTrack[state.aprsTrack.length - 1];
+    var before = state.aprsTrack[state.aprsTrack.length - 2];
+    if (Math.abs(last.lat - st.lat) < 1e-4 && Math.abs(last.lon - st.lon) < 1e-4) {
+      prevLat = before.lat;
+      prevLon = before.lon;
+    }
+  }
+  var moved = isNum(prevLat) && isNum(prevLon) &&
+    (Math.abs(prevLat - st.lat) > 1e-5 || Math.abs(prevLon - st.lon) > 1e-5);
+  triggerAprsBeaconAnim({
+    call: call, time: st.time, lat: st.lat, lon: st.lon,
+    prevLat: moved ? prevLat : null, prevLon: moved ? prevLon : null,
+    moved: moved, path: st.path || [], dest: st.dest || '', via: st.via || ''
+  });
+}
+
+function detectNewAprsBeacons(stations) {
+  var seen = state.aprsSeen || (state.aprsSeen = {});
+  var fresh = [];
+  var now = Date.now();
+  for (var i = 0; i < stations.length; i++) {
+    var st = stations[i];
+    if (!st || !st.call || !isNum(st.lat) || !isNum(st.lon)) continue;
+    var prev = seen[st.call];
+    if (!prev) {
+      seen[st.call] = { time: st.time || 0, lat: st.lat, lon: st.lon, prevLat: st.lat, prevLon: st.lon };
+      continue;
+    }
+    if ((st.time || 0) > (prev.time || 0)) {
+      var moved = Math.abs(st.lat - prev.lat) > 1e-5 || Math.abs(st.lon - prev.lon) > 1e-5;
+      var rec = {
+        call: st.call, time: st.time, lat: st.lat, lon: st.lon,
+        prevLat: prev.lat, prevLon: prev.lon, moved: moved,
+        path: st.path || [], dest: st.dest || '', via: st.via || ''
+      };
+      seen[st.call] = { time: st.time || 0, lat: st.lat, lon: st.lon, prevLat: prev.lat, prevLon: prev.lon };
+      if (now - (st.time || 0) < 10 * 60_000) fresh.push(rec);
+    }
+  }
+  var keys = Object.keys(seen);
+  if (keys.length > 1500) {
+    for (var k = 0; k < keys.length - 1200; k++) delete seen[keys[k]];
+  }
+  fresh.sort(function (a, b) { return (b.time || 0) - (a.time || 0); });
+  for (var n = 0; n < Math.min(fresh.length, 4); n++) triggerAprsBeaconAnim(fresh[n]);
+}
+
+function drawAprsAnimCanvas(ctx, w, h) {
+  var anim = state.aprsAnim;
+  if (!anim) return;
+  var p = Math.min(1, (Date.now() - anim.startedAt) / anim.duration);
+  function drawOne(pts, color, width, dashed) {
+    if (!pts || pts.length < 2) return;
+    var total = 0;
+    var lens = [];
+    for (var i = 1; i < pts.length; i++) {
+      var dx = pts[i].lon - pts[i - 1].lon;
+      var dy = pts[i].lat - pts[i - 1].lat;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      lens.push(d);
+      total += d;
+    }
+    if (!total) return;
+    var target = total * p;
+    var acc = 0;
+    var partial = [pts[0]];
+    for (var j = 0; j < lens.length; j++) {
+      if (acc + lens[j] <= target) {
+        partial.push(pts[j + 1]);
+        acc += lens[j];
+      } else {
+        var f = lens[j] > 0 ? (target - acc) / lens[j] : 0;
+        partial.push({
+          lat: pts[j].lat + (pts[j + 1].lat - pts[j].lat) * f,
+          lon: pts[j].lon + (pts[j + 1].lon - pts[j].lon) * f
+        });
+        break;
+      }
+    }
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.setLineDash(dashed ? [8, 5] : []);
+    for (var pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass === 0 ? 'rgba(2,8,18,.8)' : color;
+      ctx.lineWidth = pass === 0 ? width + 4 : width;
+      ctx.beginPath();
+      for (var k = 0; k < partial.length; k++) {
+        var pr = project(partial[k].lat, partial[k].lon, w, h);
+        if (k === 0) ctx.moveTo(pr.x, pr.y); else ctx.lineTo(pr.x, pr.y);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    var head = partial[partial.length - 1];
+    var hp = project(head.lat, head.lon, w, h);
+    ctx.beginPath();
+    ctx.arc(hp.x, hp.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+  drawOne(anim.receive, '#22d3ee', 3.6, false);
+  drawOne(anim.forward, '#fbbf24', 3, true);
 }
 
 /* ---------- 信标密度 / 底图 / 天气 / 航班 ---------- */
@@ -5338,6 +5718,7 @@ function setAprsMode(mode) {
     applyAprsDensity();
     updateAprsHeatLayer();
   } else {
+    stopAprsAnim();
     clearWeather();
     if (state.aprsHeatLayer) state.aprsHeatLayer.hide();
     if (state.amap) state.aprsMarkers.forEach(function (rec) { rec.marker.hide(); });
