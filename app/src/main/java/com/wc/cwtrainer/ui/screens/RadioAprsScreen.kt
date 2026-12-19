@@ -149,7 +149,8 @@ fun RadioAprsScreen(onBack: () -> Unit) {
         val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         } else {
-            emptyArray()
+            // Android 11 及以下 BLE 扫描需要定位权限
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }
         val missing = perms.filter {
             ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED

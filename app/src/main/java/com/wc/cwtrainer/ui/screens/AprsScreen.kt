@@ -1,8 +1,12 @@
 package com.wc.cwtrainer.ui.screens
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -46,6 +50,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -129,7 +134,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences("wc_aprs", Context.MODE_PRIVATE) }
 
-    var tab by remember { mutableIntStateOf(0) } // 0 信标 1 车队 2 轨迹
+    var tab by remember { mutableIntStateOf(0) } // 0 地图 1 信标 2 车队 3 轨迹
+    var workingBase by remember { mutableStateOf(AprsUploader.serverBase(ctx)) }
     var windowMin by remember { mutableIntStateOf(2) }
     var snapshot by remember { mutableStateOf<AprsSnapshot?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -173,7 +179,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         scope.launch {
             loading = true
             AprsApi.fetchStations(ctx, windowMin)
-                .onSuccess { snapshot = it; error = "" }
+                .onSuccess { snapshot = it; error = ""; workingBase = AprsUploader.serverBase(ctx) }
                 .onFailure { error = "加载失败：${it.message}" }
             loading = false
         }
@@ -225,7 +231,10 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             )
             val res = AprsUploader.upload(ctx, pos, rawPacket = null, source = "app-mobile", igate = false)
             uploadMsg = res.getOrElse { "上传失败：${it.message}" }
-            if (res.isSuccess) loadStations()
+            if (res.isSuccess) {
+                workingBase = AprsUploader.serverBase(ctx)
+                loadStations()
+            }
         }
     }
 
@@ -242,7 +251,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             }
             trackLoading = false
         }
-        tab = 2
+        tab = 3
     }
 
     val locationLauncher = rememberLauncherForActivityResult(
@@ -284,14 +293,47 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TabPill("信标", tab == 0, Modifier.weight(1f)) { tab = 0 }
-            TabPill("车队", tab == 1, Modifier.weight(1f)) { tab = 1 }
-            TabPill("轨迹", tab == 2, Modifier.weight(1f)) { tab = 2 }
+            TabPill("地图", tab == 0, Modifier.weight(1f)) { tab = 0 }
+            TabPill("信标", tab == 1, Modifier.weight(1f)) { tab = 1 }
+            TabPill("车队", tab == 2, Modifier.weight(1f)) { tab = 2 }
+            TabPill("轨迹", tab == 3, Modifier.weight(1f)) { tab = 3 }
         }
 
+        if (tab == 0) {
+            val mapUrl = workingBase.removeSuffix("/cw-sync").trimEnd('/') + "/aprs/"
+            AprsMapView(
+                url = mapUrl,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 10.dp)
+            )
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+                SectionCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = if (myLat != null && myLon != null) fmtLatLon(myLat!!, myLon!!)
+                                else "使用手机 GPS 定位后可直接上报 APRS 位置",
+                                color = if (myLat != null) TextMain else TextDim,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = mySource + (if (uploadMsg.isNotBlank()) " · $uploadMsg" else ""),
+                                color = TextDim, fontSize = 10.sp
+                            )
+                        }
+                        SmallButton(if (locating) "定位中" else "定位") { locatePhone() }
+                        Spacer(Modifier.width(6.dp))
+                        SmallButton("上报位置") { uploadMyPosition() }
+                    }
+                }
+            }
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
         ) {
@@ -371,7 +413,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             Spacer(Modifier.height(10.dp))
 
             when (tab) {
-                0 -> {
+                1 -> {
                     // 信标列表
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -399,7 +441,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         }
                     }
                 }
-                1 -> {
+                2 -> {
                     // 车队模式：添加列表、列表内删除、锁定
                     SectionCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -535,7 +577,34 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
 
             Spacer(Modifier.height(24.dp))
         }
+        }
     }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun AprsMapView(url: String, modifier: Modifier = Modifier) {
+    AndroidView(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Surface1),
+        factory = { c ->
+            WebView(c).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.databaseEnabled = true
+                webViewClient = WebViewClient()
+                webChromeClient = WebChromeClient()
+                setBackgroundColor(android.graphics.Color.parseColor("#0D1117"))
+                loadUrl(url)
+            }
+        },
+        update = { wv ->
+            if (wv.url == null || !wv.url!!.startsWith(url)) {
+                wv.loadUrl(url)
+            }
+        }
+    )
 }
 
 private fun addFleet(raw: String, list: MutableList<String>, onChanged: () -> Unit) {

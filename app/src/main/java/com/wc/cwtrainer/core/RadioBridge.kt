@@ -96,8 +96,9 @@ class RadioBridge(private val ctx: Context) {
                 val d = result?.device ?: return
                 val name = try { d.name } catch (e: Exception) { null }
                     ?: result.scanRecord?.deviceName
-                if (name.isNullOrBlank()) return
-                onFound(RadioDevice(name, d.address, false, true))
+                // 部分手台/车台 BLE 广播不带名称，也展示出来（用地址区分），避免设备被过滤掉
+                val shown = if (name.isNullOrBlank()) "未命名设备" else name
+                onFound(RadioDevice(shown, d.address, false, true))
             }
 
             override fun onScanFailed(errorCode: Int) {
@@ -141,12 +142,9 @@ class RadioBridge(private val ctx: Context) {
             try {
                 listener?.onStatus("正在连接（SPP 串口）…")
                 try { a.cancelDiscovery() } catch (e: Exception) { /* ignore */ }
-                val sock = dev.createRfcommSocketToServiceRecord(SPP_UUID)
-                try {
-                    sock.connect()
-                } catch (e: Exception) {
-                    try { sock.close() } catch (_: Exception) { /* ignore */ }
-                    listener?.onStatus("SPP 连接失败：${e.message ?: "无法连接"}")
+                val sock = connectSppSocket(dev)
+                if (sock == null) {
+                    listener?.onStatus("SPP 连接失败：请确认手台蓝牙已开启并已配对（部分机型需先在系统蓝牙配对）")
                     return@launch
                 }
                 sppSocket = sock
@@ -176,6 +174,29 @@ class RadioBridge(private val ctx: Context) {
         }
     }
 
+    /** 依次尝试：标准 SPP UUID → 不安全 RFCOMM → 反射 channel 1（兼容国产手台/车台） */
+    @SuppressLint("MissingPermission")
+    private fun connectSppSocket(dev: BluetoothDevice): BluetoothSocket? {
+        val attempts: List<() -> BluetoothSocket> = listOf(
+            { dev.createRfcommSocketToServiceRecord(SPP_UUID) },
+            { dev.createInsecureRfcommSocketToServiceRecord(SPP_UUID) },
+            {
+                val m = dev.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                m.invoke(dev, 1) as BluetoothSocket
+            }
+        )
+        for (make in attempts) {
+            val s = try { make() } catch (e: Exception) { null } ?: continue
+            try {
+                s.connect()
+                return s
+            } catch (e: Exception) {
+                try { s.close() } catch (_: Exception) { /* ignore */ }
+            }
+        }
+        return null
+    }
+
     @SuppressLint("MissingPermission")
     fun connectBle(address: String) {
         disconnect()
@@ -203,7 +224,7 @@ class RadioBridge(private val ctx: Context) {
                 try { g?.discoverServices() } catch (e: Exception) { /* ignore */ }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 connected = false
-                listener?.onStatus("BLE 已断开")
+                listener?.onStatus(if (status != BluetoothGatt.GATT_SUCCESS) "BLE 已断开（错误码 $status）" else "BLE 已断开")
                 try { g?.close() } catch (e: Exception) { /* ignore */ }
                 if (gatt === g) gatt = null
             }
@@ -238,9 +259,10 @@ class RadioBridge(private val ctx: Context) {
                     }
                 }
             } catch (e: Exception) { /* ignore */ }
+            val svcCount = try { g.services.size } catch (e: Exception) { 0 }
             listener?.onStatus(
-                if (enabled > 0) "BLE 已就绪，等待手台数据（已开启 $enabled 个通知通道）"
-                else "BLE 已连接，但未找到可通知通道"
+                if (enabled > 0) "BLE 已就绪（$svcCount 个服务 / $enabled 个通知通道），等待手台数据…"
+                else "BLE 已连接（$svcCount 个服务），但未找到可通知通道；该机型可能使用私有协议"
             )
         }
 

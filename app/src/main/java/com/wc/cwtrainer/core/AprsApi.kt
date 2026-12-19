@@ -41,22 +41,42 @@ object AprsApi {
     private const val TIMEOUT_MS = 8000
 
     private fun getJson(ctx: Context, path: String): JSONObject {
-        val base = AprsUploader.serverBase(ctx)
-        val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
-            setRequestProperty("Accept", "application/json")
+        var lastErr = "服务不可用"
+        for (base in AprsUploader.serverCandidates(ctx)) {
+            val conn = try {
+                (URL(base + path).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = TIMEOUT_MS
+                    readTimeout = TIMEOUT_MS
+                    setRequestProperty("Accept", "application/json")
+                }
+            } catch (e: Exception) {
+                lastErr = e.message ?: "地址无效"
+                continue
+            }
+            try {
+                val code = conn.responseCode
+                val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                if (code !in 200..299) {
+                    lastErr = "服务返回 $code"
+                    continue
+                }
+                val obj = try {
+                    JSONObject(text)
+                } catch (e: Exception) {
+                    lastErr = "服务返回异常"
+                    continue
+                }
+                AprsUploader.rememberWorking(ctx, base)
+                return obj
+            } catch (e: Exception) {
+                lastErr = e.message ?: "网络异常"
+            } finally {
+                conn.disconnect()
+            }
         }
-        try {
-            val code = conn.responseCode
-            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
-            if (code !in 200..299) throw IllegalStateException("服务返回 $code")
-            return JSONObject(text)
-        } finally {
-            conn.disconnect()
-        }
+        throw IllegalStateException(lastErr)
     }
 
     private fun optNum(o: JSONObject, key: String): Double? {
