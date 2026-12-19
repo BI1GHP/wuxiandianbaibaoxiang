@@ -793,13 +793,15 @@ let aprsRankAt = 0
 let aprsRanking = null
 const APRS_PORT = Number(process.env.APRS_PORT || 14580)
 const APRS_CALLSIGN = (process.env.APRS_CALLSIGN || 'N0CALL').toUpperCase()
+/** APRS-IS 上传口令（IGATE 写包需要已验证的 passcode；未配置时只读接收） */
+const APRS_PASSCODE = String(process.env.APRS_PASSCODE || '').trim()
 /** 默认收东亚 4500 km 范围；可用 APRS_FILTER 覆盖 APRS-IS 过滤表达式 */
 const APRS_FILTER = process.env.APRS_FILTER || 'r/35/105/4500'
 const APRS_DISABLED = process.env.APRS_DISABLE === '1'
 const APRS_KEEP_MS = 24 * 3600_000
 const APRS_MAX_TRACK = 600
 const aprsStore = new Map()
-const aprsState = { connected: false, since: 0, lastLineAt: 0, error: '' }
+const aprsState = { connected: false, since: 0, lastLineAt: 0, error: '', host: '' }
 let aprsSocket = null
 let aprsRetryTimer = null
 
@@ -848,32 +850,45 @@ function parseAprsPayload(payload) {
     speed = Number(cs[2]) * 1.852
     body = body.slice(cs[0].length)
   }
-  const altMatch = body.match(/\/A=(\d{6})/)
+  const altMatch = body.match(/\/A=(-?\d{5,6})/)
   if (altMatch) alt = Number(altMatch[1]) * 0.3048
-  let comment = body.replace(/\/A=\d{6}/, '').replace(/[|~].*$/, '').trim()
-  if (comment.length > 80) comment = comment.slice(0, 80)
+  let comment = body.replace(/\/A=-?\d{5,6}/, '').replace(/[|~].*$/, '').trim()
+  if (comment.length > 160) comment = comment.slice(0, 160)
   return { lat, lon, table, sym, course, speed, alt, comment }
 }
 
-function aprsIngest(line) {
+function aprsIngest(line, opts = {}) {
+  line = String(line || '').trim()
   const gt = line.indexOf('>')
   const colon = line.indexOf(':')
-  if (gt <= 0 || colon <= gt) return
+  if (gt <= 0 || colon <= gt) return false
   const src = line.slice(0, gt).toUpperCase()
-  if (!/^[A-Z0-9]{2,9}(-[0-9]{1,2})?$/.test(src) || src === APRS_CALLSIGN) return
+  if (!/^[A-Z0-9]{2,9}(-[0-9]{1,2})?$/.test(src)) return false
+  // APRS-IS 收到的自身呼号包跳过；APP 本地上传允许自身呼号（如手台发出的自身位置）
+  if (!opts.allowSelf && src === APRS_CALLSIGN) return false
   const p = parseAprsPayload(line.slice(colon + 1))
-  if (!p) return
-  const now = Date.now()
+  if (!p) return false
+  aprsIngestStation(src, p)
+  return true
+}
+
+/** 写入/更新台站记录与轨迹点（来源：APRS-IS / APP 蓝牙 / 音频解码） */
+function aprsIngestStation(call, p, time) {
+  const src = String(call || '').toUpperCase()
+  if (!/^[A-Z0-9]{2,9}(-[0-9]{1,2})?$/.test(src)) return false
+  if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return false
+  if (p.lat < -90 || p.lat > 90 || p.lon < -180 || p.lon > 180) return false
+  const now = Number.isFinite(time) && time > 0 ? time : Date.now()
   const rec = aprsStore.get(src) || { call: src, track: [] }
   rec.lat = p.lat
   rec.lon = p.lon
   rec.time = now
-  rec.table = p.table
-  rec.sym = p.sym
+  rec.table = p.table || '/'
+  rec.sym = p.sym || '>'
   rec.speed = p.speed
   rec.course = p.course
   rec.alt = p.alt
-  rec.comment = p.comment
+  rec.comment = p.comment || ''
   const last = rec.track[rec.track.length - 1]
   if (last && now - last.t < 30000 && Math.abs(last.lat - p.lat) < 1e-5 && Math.abs(last.lon - p.lon) < 1e-5) {
     last.t = now
@@ -882,7 +897,25 @@ function aprsIngest(line) {
     if (rec.track.length > APRS_MAX_TRACK) rec.track = rec.track.slice(-APRS_MAX_TRACK)
   }
   aprsStore.set(src, rec)
-  aprsState.lastLineAt = now
+  if (!aprsState.lastLineAt || now > aprsState.lastLineAt) aprsState.lastLineAt = now
+  return true
+}
+
+/** 通过已登录的 APRS-IS 连接上传原始 APRS 包（IGATE 写包，需要 APRS_PASSCODE） */
+function aprsIgateForward(rawPackets) {
+  if (!APRS_PASSCODE) return { ok: false, forwarded: 0, reason: '未配置 APRS_PASSCODE，IGATE 上传未开启' }
+  if (!aprsSocket || !aprsState.connected) return { ok: false, forwarded: 0, reason: 'APRS-IS 未连接' }
+  let forwarded = 0
+  for (const raw of rawPackets) {
+    const line = String(raw || '').trim()
+    if (!line || line.indexOf('>') <= 0 || line.indexOf(':') <= 0) continue
+    if (/[\r\n]/.test(line)) continue
+    try {
+      aprsSocket.write(line + '\r\n')
+      forwarded++
+    } catch { /* ignore */ }
+  }
+  return { ok: true, forwarded }
 }
 
 function aprsSummary(rec) {
@@ -965,8 +998,9 @@ async function aprsConnect() {
     aprsState.connected = true
     aprsState.since = Date.now()
     aprsState.error = ''
+    aprsState.host = host
     aprsTryIndex = 0
-    sock.write(`user ${APRS_CALLSIGN} pass -1 vers cw-sync 1.0 filter ${APRS_FILTER}\r\n`)
+    sock.write(`user ${APRS_CALLSIGN} pass ${APRS_PASSCODE || '-1'} vers cw-sync 1.0 filter ${APRS_FILTER}\r\n`)
   })
   sock.on('data', (chunk) => {
     buffer += chunk
@@ -1452,6 +1486,10 @@ const server = http.createServer(async (req, res) => {
           ok: true,
           call,
           connected: aprsState.connected,
+          server: aprsState.host || '',
+          since: aprsState.since || 0,
+          lastLineAt: aprsState.lastLineAt || 0,
+          error: aprsState.error || '',
           station: rec ? aprsSummary(rec) : null,
           track: rec ? rec.track.filter((p) => p.t >= since) : [],
           time: now
@@ -1468,10 +1506,78 @@ const server = http.createServer(async (req, res) => {
         ok: true,
         window: win,
         connected: aprsState.connected,
+        server: aprsState.host || '',
+        since: aprsState.since || 0,
+        lastLineAt: aprsState.lastLineAt || 0,
+        error: aprsState.error || '',
         updatedAt: aprsState.lastLineAt || 0,
         count: stations.length,
         stations,
         source: 'APRS-IS'
+      })
+    }
+
+    // APRS 信标上传：APP 蓝牙手台 / 音频解码 / 手动录入
+    // 支持 JSON: { packets: ["RAW APRS 包"], station: { call, lat, lon, speed, course, alt, comment, table, symbol, time }, igate: true }
+    // 或 text/plain：每行一条原始 APRS 包
+    if (pathname === '/api/aprs/ingest' && req.method === 'POST') {
+      let body = {}
+      const ctype = String(req.headers['content-type'] || '')
+      try {
+        const raw = await readBody(req)
+        if (ctype.includes('application/json') || raw.trim().startsWith('{')) {
+          body = JSON.parse(raw || '{}')
+        } else {
+          body = { packets: raw.split(/\r?\n/).filter(Boolean) }
+        }
+      } catch {
+        return send(res, 400, { ok: false, error: '请求体格式错误' })
+      }
+      const source = String(body.source || 'app').slice(0, 24)
+      const packets = []
+      if (Array.isArray(body.packets)) {
+        for (const p of body.packets) packets.push(String(p || ''))
+      }
+      if (body.raw) packets.push(String(body.raw))
+      let accepted = 0
+      const errors = []
+      for (const pkt of packets) {
+        const line = pkt.trim()
+        if (!line) continue
+        if (aprsIngest(line, { allowSelf: true })) accepted++
+        else errors.push('无效 APRS 包')
+      }
+      let stationAccepted = 0
+      if (body.station && typeof body.station === 'object') {
+        const s = body.station
+        const call = String(s.call || '').toUpperCase()
+        const lat = Number(s.lat)
+        const lon = Number(s.lon)
+        const p = {
+          lat,
+          lon,
+          table: s.table || '/',
+          sym: s.symbol || s.sym || '>',
+          speed: Number.isFinite(Number(s.speed)) ? Number(s.speed) : null,
+          course: Number.isFinite(Number(s.course)) ? Number(s.course) : null,
+          alt: Number.isFinite(Number(s.alt)) ? Number(s.alt) : null,
+          comment: String(s.comment || '').slice(0, 160)
+        }
+        if (aprsIngestStation(call, p, Number(s.time) || Date.now())) stationAccepted++
+        else errors.push('台站字段无效')
+      }
+      if (!accepted && !stationAccepted) {
+        return send(res, 400, { ok: false, error: errors[0] || '没有可用的 APRS 数据' })
+      }
+      let igate = null
+      if (body.igate) igate = aprsIgateForward(packets)
+      return send(res, 200, {
+        ok: true,
+        source,
+        accepted,
+        stationAccepted,
+        igate,
+        time: Date.now()
       })
     }
 

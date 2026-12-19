@@ -17,6 +17,13 @@ keystore.properties
 *.p12
 *.pfx
 
+# SSH 私钥（服务器部署用，绝不入库）
+*.pem
+*.key
+id_rsa
+id_ed25519
+id_dsa
+
 # 同步服务运行时数据（账号备份、会员开关、兑换码）
 server/data/
 

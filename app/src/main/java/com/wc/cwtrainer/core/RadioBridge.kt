@@ -1,0 +1,300 @@
+package com.wc.cwtrainer.core
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothSocket
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.content.Context
+import android.os.Build
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class RadioDevice(
+    val name: String,
+    val address: String,
+    val bonded: Boolean,
+    val ble: Boolean = false
+)
+
+/**
+ * 对讲机 / 车台蓝牙桥接：
+ * - 蓝牙经典 SPP（RFCOMM）读取串口数据；
+ * - BLE GATT 订阅所有通知特征（适配 FFE0/FFE1 等常见透传模块）；
+ * - 自动识别 KISS 帧 / APRS 文本 / NMEA，解析出位置后可自动上传服务端（可选 IGATE 上传）。
+ * 说明：不同品牌手台（如威诺 VR-N76/N7600、泉盛 K10PRO 等）蓝牙数据协议存在差异，
+ * 这里按通用透传模式解析，若设备使用私有协议需要在对应位置扩展解析器。
+ */
+class RadioBridge(private val ctx: Context) {
+
+    interface Listener {
+        fun onStatus(text: String)
+        fun onPacket(pos: AprsPosition)
+    }
+
+    var listener: Listener? = null
+    var autoUpload: Boolean = false
+    var igate: Boolean = false
+    var defaultCall: String = "BI1GHP"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var streamParser = AprsStreamParser(defaultCall)
+    private var sppSocket: BluetoothSocket? = null
+    private var gatt: BluetoothGatt? = null
+    private var readJob: Job? = null
+    private var scanning = false
+    private var scannerCallback: ScanCallback? = null
+    @Volatile
+    private var connected = false
+
+    private val adapter: BluetoothAdapter?
+        get() = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+
+    fun isBluetoothEnabled(): Boolean = try {
+        adapter?.isEnabled == true
+    } catch (e: Exception) {
+        false
+    }
+
+    @SuppressLint("MissingPermission")
+    fun pairedDevices(): List<RadioDevice> {
+        val list = ArrayList<RadioDevice>()
+        try {
+            adapter?.bondedDevices?.forEach { d ->
+                val name = try { d.name } catch (e: Exception) { null } ?: "未知设备"
+                list.add(RadioDevice(name, d.address, true, false))
+            }
+        } catch (e: Exception) { /* 权限不足等忽略 */ }
+        return list.sortedBy { it.name }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startBleScan(onFound: (RadioDevice) -> Unit) {
+        val a = adapter ?: run { listener?.onStatus("蓝牙不可用"); return }
+        if (scanning) return
+        val scanner = a.bluetoothLeScanner ?: run {
+            listener?.onStatus("当前设备不支持 BLE 扫描")
+            return
+        }
+        scanning = true
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult?) {
+                val d = result?.device ?: return
+                val name = try { d.name } catch (e: Exception) { null }
+                    ?: result.scanRecord?.deviceName
+                if (name.isNullOrBlank()) return
+                onFound(RadioDevice(name, d.address, false, true))
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                scanning = false
+                listener?.onStatus("BLE 扫描失败（$errorCode）")
+            }
+        }
+        scannerCallback = cb
+        try {
+            scanner.startScan(cb)
+            listener?.onStatus("正在扫描 BLE 设备（8 秒）…")
+            scope.launch {
+                delay(8000)
+                stopBleScan()
+                listener?.onStatus("BLE 扫描结束")
+            }
+        } catch (e: Exception) {
+            scanning = false
+            listener?.onStatus("BLE 扫描失败：${e.message}")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun stopBleScan() {
+        if (!scanning) return
+        scanning = false
+        try {
+            val cb = scannerCallback
+            if (cb != null) adapter?.bluetoothLeScanner?.stopScan(cb)
+        } catch (e: Exception) { /* ignore */ }
+        scannerCallback = null
+    }
+
+    @SuppressLint("MissingPermission")
+    fun connectSpp(address: String) {
+        disconnect()
+        val a = adapter ?: run { listener?.onStatus("蓝牙不可用"); return }
+        val dev = try { a.getRemoteDevice(address) } catch (e: Exception) { null }
+            ?: run { listener?.onStatus("设备地址无效"); return }
+        scope.launch {
+            try {
+                listener?.onStatus("正在连接（SPP 串口）…")
+                try { a.cancelDiscovery() } catch (e: Exception) { /* ignore */ }
+                val sock = dev.createRfcommSocketToServiceRecord(SPP_UUID)
+                try {
+                    sock.connect()
+                } catch (e: Exception) {
+                    try { sock.close() } catch (_: Exception) { /* ignore */ }
+                    listener?.onStatus("SPP 连接失败：${e.message ?: "无法连接"}")
+                    return@launch
+                }
+                sppSocket = sock
+                connected = true
+                streamParser = AprsStreamParser(defaultCall)
+                val devName = try { dev.name } catch (e: Exception) { address } ?: address
+                listener?.onStatus("已连接 SPP：$devName")
+                readJob = launch {
+                    val buf = ByteArray(1024)
+                    try {
+                        val input = sock.inputStream
+                        while (isActive && connected) {
+                            val n = input.read(buf)
+                            if (n <= 0) continue
+                            val packets = streamParser.feed(buf, n)
+                            for (p in packets) deliver(p)
+                        }
+                    } catch (e: Exception) {
+                        if (connected) listener?.onStatus("连接断开：${e.message ?: ""}")
+                    } finally {
+                        connected = false
+                    }
+                }
+            } catch (e: Exception) {
+                listener?.onStatus("连接失败：${e.message}")
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun connectBle(address: String) {
+        disconnect()
+        val a = adapter ?: run { listener?.onStatus("蓝牙不可用"); return }
+        val dev = try { a.getRemoteDevice(address) } catch (e: Exception) { null } ?: return
+        streamParser = AprsStreamParser(defaultCall)
+        listener?.onStatus("正在连接（BLE）…")
+        try {
+            gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                dev.connectGatt(ctx, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            } else {
+                dev.connectGatt(ctx, false, gattCallback)
+            }
+        } catch (e: Exception) {
+            listener?.onStatus("BLE 连接失败：${e.message}")
+        }
+    }
+
+    private val gattCallback = object : BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onConnectionStateChange(g: BluetoothGatt?, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                connected = true
+                listener?.onStatus("已连接 BLE，正在发现服务…")
+                try { g?.discoverServices() } catch (e: Exception) { /* ignore */ }
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                connected = false
+                listener?.onStatus("BLE 已断开")
+                try { g?.close() } catch (e: Exception) { /* ignore */ }
+                if (gatt === g) gatt = null
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onServicesDiscovered(g: BluetoothGatt?, status: Int) {
+            if (g == null) return
+            var enabled = 0
+            try {
+                for (svc in g.services) {
+                    for (ch in svc.characteristics) {
+                        val props = ch.properties
+                        val notify = (props and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0
+                        val indicate = (props and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
+                        if (!notify && !indicate) continue
+                        try {
+                            g.setCharacteristicNotification(ch, true)
+                            val cccd = ch.getDescriptor(CCCD_UUID)
+                            if (cccd != null) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                                    @Suppress("DEPRECATION")
+                                    g.writeDescriptor(cccd)
+                                }
+                                enabled++
+                            }
+                        } catch (e: Exception) { /* 单个特征失败忽略 */ }
+                    }
+                }
+            } catch (e: Exception) { /* ignore */ }
+            listener?.onStatus(
+                if (enabled > 0) "BLE 已就绪，等待手台数据（已开启 $enabled 个通知通道）"
+                else "BLE 已连接，但未找到可通知通道"
+            )
+        }
+
+        override fun onCharacteristicChanged(
+            g: BluetoothGatt,
+            ch: BluetoothGattCharacteristic,
+            value: ByteArray
+        ) {
+            handleBleData(value)
+        }
+
+        // Android 12 及以下系统使用旧版回调
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
+            @Suppress("DEPRECATION")
+            val v = ch.value
+            if (v != null) handleBleData(v)
+        }
+    }
+
+    private fun handleBleData(value: ByteArray) {
+        val packets = streamParser.feed(value, value.size)
+        for (p in packets) deliver(p)
+    }
+
+    private fun deliver(p: AprsPosition) {
+        listener?.onPacket(p)
+        if (autoUpload) {
+            scope.launch {
+                AprsUploader.upload(ctx, p, p.raw.takeIf { it.isNotBlank() }, source = "app-bt", igate = igate)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun disconnect() {
+        stopBleScan()
+        connected = false
+        try { readJob?.cancel() } catch (e: Exception) { /* ignore */ }
+        readJob = null
+        try { sppSocket?.close() } catch (e: Exception) { /* ignore */ }
+        sppSocket = null
+        try { gatt?.disconnect() } catch (e: Exception) { /* ignore */ }
+        try { gatt?.close() } catch (e: Exception) { /* ignore */ }
+        gatt = null
+    }
+
+    fun release() {
+        disconnect()
+        scope.cancel()
+    }
+
+    companion object {
+        private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+        private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
+    }
+}
