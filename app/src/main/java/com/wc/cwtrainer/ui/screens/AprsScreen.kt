@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.core.AprsApi
@@ -141,7 +142,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
 
     var tab by remember { mutableIntStateOf(0) } // 0 地图 1 信标 2 车队 3 轨迹
     var mapReload by remember { mutableIntStateOf(0) }
-    var mapUrl by remember { mutableStateOf<String?>(null) }
+    var mapUrl by remember { mutableStateOf<String?>(AprsUploader.mapUrl(ctx)) }
     var workingBase by remember { mutableStateOf(AprsUploader.serverBase(ctx)) }
     var windowMin by remember { mutableIntStateOf(2) }
     var snapshot by remember { mutableStateOf<AprsSnapshot?>(null) }
@@ -171,7 +172,19 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     var myLat by remember { mutableStateOf<Double?>(null) }
     var myLon by remember { mutableStateOf<Double?>(null) }
     var mySource by remember { mutableStateOf("尚未定位") }
-    var myCall by remember { mutableStateOf(prefs.getString("myCall", "BI1GHP") ?: "BI1GHP") }
+    val savedCallRaw = prefs.getString("myCall", "BI1GHP") ?: "BI1GHP"
+    var myCall by remember { mutableStateOf(savedCallRaw.trim().uppercase().substringBefore('-')) }
+    var mySsid by remember {
+        mutableIntStateOf(
+            (prefs.getInt("mySsid", -1).takeIf { it >= 0 }
+                ?: savedCallRaw.substringAfter('-', "").toIntOrNull()
+                ?: 9).coerceIn(0, 15)
+        )
+    }
+    var mySymbol by remember { mutableStateOf(prefs.getString("mySymbol", ">") ?: ">") }
+    var myTable by remember { mutableStateOf(prefs.getString("myTable", "/") ?: "/") }
+    var myPasscode by remember { mutableStateOf(prefs.getString("myPasscode", "") ?: "") }
+    var myIgate by remember { mutableStateOf(prefs.getBoolean("myIgate", false)) }
     var uploadMsg by remember { mutableStateOf("") }
     var locating by remember { mutableStateOf(false) }
 
@@ -225,18 +238,27 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             uploadMsg = "请先完成定位"
             return
         }
-        val call = myCall.trim().uppercase()
-        if (call.isEmpty()) {
+        val baseCall = myCall.trim().uppercase().replace(Regex("-[0-9]{1,2}$"), "")
+        if (baseCall.isEmpty()) {
             uploadMsg = "请填写呼号"
+            return
+        }
+        val call = if (mySsid > 0) "$baseCall-$mySsid" else baseCall
+        val pass = myPasscode.trim()
+        if (myIgate && pass.isEmpty()) {
+            uploadMsg = "请填写 APRS-IS 验证码，或取消勾选 IGATE"
             return
         }
         uploadMsg = "上传中…"
         scope.launch {
             val pos = AprsPosition(
                 call = call, lat = la, lon = lo,
-                comment = "手机 APRS 定位", raw = ""
+                comment = "手机 APRS 定位", table = myTable, symbol = mySymbol, raw = ""
             )
-            val res = AprsUploader.upload(ctx, pos, rawPacket = null, source = "app-mobile", igate = false)
+            val res = AprsUploader.upload(
+                ctx, pos, rawPacket = null, source = "app-mobile",
+                igate = myIgate, passcode = pass.ifBlank { null }
+            )
             uploadMsg = res.getOrElse { "上传失败：${it.message}" }
             if (res.isSuccess) {
                 workingBase = AprsUploader.serverBase(ctx)
@@ -274,9 +296,15 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         )
     }
 
-    // 解析可用的 APRS 地图页地址（校验返回 HTML，避免显示 JSON 错误）
+    // 先用当前服务地址立即加载地图，再后台校验是否有更合适的 APRS 页面地址
     LaunchedEffect(Unit) {
-        mapUrl = AprsApi.resolveMapUrl(ctx)
+        val immediate = AprsUploader.mapUrl(ctx)
+        if (mapUrl != immediate) mapUrl = immediate
+        val resolved = AprsApi.resolveMapUrl(ctx)
+        if (resolved != immediate) {
+            mapUrl = resolved
+            mapReload++
+        }
     }
 
     LaunchedEffect(windowMin) {
@@ -356,13 +384,39 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         SmallButton("上报位置") { uploadMyPosition() }
                         Spacer(Modifier.width(6.dp))
                         SmallButton("刷新地图") {
-                            scope.launch {
-                                mapUrl = null
-                                mapUrl = AprsApi.resolveMapUrl(ctx)
-                                mapReload++
-                            }
+                            mapReload++
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    AprsUploadSettings(
+                        call = myCall,
+                        onCall = {
+                            myCall = it.uppercase().replace(Regex("-[0-9]{1,2}$"), "")
+                            prefs.edit().putString("myCall", myCall).apply()
+                        },
+                        ssid = mySsid,
+                        onSsid = {
+                            mySsid = it.coerceIn(0, 15)
+                            prefs.edit().putInt("mySsid", mySsid).apply()
+                        },
+                        table = myTable,
+                        symbol = mySymbol,
+                        onSymbol = { t, s ->
+                            myTable = t
+                            mySymbol = s
+                            prefs.edit().putString("myTable", t).putString("mySymbol", s).apply()
+                        },
+                        passcode = myPasscode,
+                        onPasscode = {
+                            myPasscode = it.filter { ch -> ch.isDigit() }.take(6)
+                            prefs.edit().putString("myPasscode", myPasscode).apply()
+                        },
+                        igate = myIgate,
+                        onIgate = {
+                            myIgate = it
+                            prefs.edit().putBoolean("myIgate", it).apply()
+                        }
+                    )
                 }
             }
         } else {
@@ -425,17 +479,38 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CompactInput(
-                        value = myCall,
-                        placeholder = "呼号，如 BI1GHP-9",
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        myCall = it.uppercase()
-                        prefs.edit().putString("myCall", myCall).apply()
-                    }
                     SmallButton(if (locating) "定位中" else "定位") { locatePhone() }
                     SmallButton("上报位置") { uploadMyPosition() }
                 }
+                AprsUploadSettings(
+                    call = myCall,
+                    onCall = {
+                        myCall = it.uppercase().replace(Regex("-[0-9]{1,2}$"), "")
+                        prefs.edit().putString("myCall", myCall).apply()
+                    },
+                    ssid = mySsid,
+                    onSsid = {
+                        mySsid = it.coerceIn(0, 15)
+                        prefs.edit().putInt("mySsid", mySsid).apply()
+                    },
+                    table = myTable,
+                    symbol = mySymbol,
+                    onSymbol = { t, s ->
+                        myTable = t
+                        mySymbol = s
+                        prefs.edit().putString("myTable", t).putString("mySymbol", s).apply()
+                    },
+                    passcode = myPasscode,
+                    onPasscode = {
+                        myPasscode = it.filter { ch -> ch.isDigit() }.take(6)
+                        prefs.edit().putString("myPasscode", myPasscode).apply()
+                    },
+                    igate = myIgate,
+                    onIgate = {
+                        myIgate = it
+                        prefs.edit().putBoolean("myIgate", it).apply()
+                    }
+                )
                 if (uploadMsg.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -635,6 +710,11 @@ private fun AprsMapView(url: String, modifier: Modifier = Modifier) {
                 settings.builtInZoomControls = false
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 settings.setGeolocationEnabled(true)
+                settings.javaScriptCanOpenWindowsAutomatically = true
+                settings.loadsImagesAutomatically = true
+                settings.allowFileAccess = true
+                settings.allowContentAccess = true
+                settings.cacheMode = WebSettings.LOAD_DEFAULT
                 webViewClient = object : WebViewClient() {
                     override fun onReceivedError(
                         view: WebView?,
@@ -772,10 +852,96 @@ private fun TrackCanvas(track: List<AprsTrackPoint>, modifier: Modifier = Modifi
 }
 
 @Composable
+private fun AprsUploadSettings(
+    call: String,
+    onCall: (String) -> Unit,
+    ssid: Int,
+    onSsid: (Int) -> Unit,
+    table: String,
+    symbol: String,
+    onSymbol: (String, String) -> Unit,
+    passcode: String,
+    onPasscode: (String) -> Unit,
+    igate: Boolean,
+    onIgate: (Boolean) -> Unit
+) {
+    val symbols = listOf(
+        Triple("小车", "/", ">"),
+        Triple("人员", "/", "["),
+        Triple("自行车", "/", "b"),
+        Triple("卡车", "/", "k"),
+        Triple("房屋", "/", "-"),
+        Triple("船只", "/", "s"),
+        Triple("飞机", "/", "^")
+    )
+    Spacer(Modifier.height(8.dp))
+    SectionTitle("上报设置", trailing = if (ssid > 0) "$call-$ssid" else call)
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        CompactInput(
+            value = call,
+            placeholder = "呼号（不含 SSID）",
+            modifier = Modifier.weight(1f)
+        ) { onCall(it) }
+        CompactInput(
+            value = ssid.toString(),
+            placeholder = "SSID",
+            modifier = Modifier.width(72.dp),
+            keyboardType = KeyboardType.Number
+        ) { v ->
+            val n = v.filter { it.isDigit() }.take(2).toIntOrNull() ?: 0
+            onSsid(n.coerceIn(0, 15))
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Text("信标样式", color = TextDim, fontSize = 10.sp)
+    Spacer(Modifier.height(4.dp))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        symbols.forEach { (label, t, s) ->
+            val selected = table == t && symbol == s
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (selected) Amber.copy(alpha = 0.16f) else Surface1)
+                    .border(1.dp, if (selected) Amber.copy(alpha = 0.6f) else Line, RoundedCornerShape(999.dp))
+                    .clickable { onSymbol(t, s) }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text("$label $s", color = if (selected) Amber else TextDim, fontSize = 11.sp)
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        CompactInput(
+            value = passcode,
+            placeholder = "APRS-IS 验证码（呼号 Passcode）",
+            modifier = Modifier.weight(1f),
+            keyboardType = KeyboardType.Number
+        ) { onPasscode(it) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = igate, onCheckedChange = onIgate)
+            Text("IGATE", color = if (igate) Amber else TextDim, fontSize = 11.sp)
+        }
+    }
+    Text(
+        "验证码为 APRS-IS 呼号验证码（数字），勾选 IGATE 后上报位置时同步转发 APRS-IS；不勾选仅上传到本服务地图。",
+        color = TextDim, fontSize = 9.sp, lineHeight = 13.sp,
+        modifier = Modifier.padding(top = 4.dp)
+    )
+}
+
+@Composable
 private fun CompactInput(
     value: String,
     placeholder: String,
     modifier: Modifier = Modifier,
+    keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Search,
     onDone: (() -> Unit)? = null,
     onChange: (String) -> Unit
@@ -786,7 +952,7 @@ private fun CompactInput(
         singleLine = true,
         placeholder = { Text(placeholder, color = TextDim, fontSize = 11.sp) },
         textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 12.sp),
-        keyboardOptions = KeyboardOptions(imeAction = imeAction),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
             if (onDone != null) onDone() else onChange(value)
         }),

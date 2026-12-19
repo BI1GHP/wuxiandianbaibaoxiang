@@ -55,6 +55,9 @@ object AprsUploader {
     /** 站点根地址（去掉 /cw-sync 后缀），用于加载 /aprs/ 地图页 */
     fun siteBase(ctx: Context): String = siteBaseOf(serverBase(ctx))
 
+    /** APRS 地图页地址：直接由当前服务地址推导，避免预检请求阻塞导致一直显示“正在加载” */
+    fun mapUrl(ctx: Context): String = siteBase(ctx).trimEnd('/') + "/aprs/"
+
     fun rememberWorking(ctx: Context, base: String) {
         try {
             ctx.getSharedPreferences("wc_aprs", Context.MODE_PRIVATE)
@@ -62,10 +65,17 @@ object AprsUploader {
         } catch (e: Exception) { /* ignore */ }
     }
 
-    private fun buildBody(pos: AprsPosition, rawPacket: String?, source: String, igate: Boolean): String {
+    private fun buildBody(
+        pos: AprsPosition,
+        rawPacket: String?,
+        source: String,
+        igate: Boolean,
+        passcode: String?
+    ): String {
         val body = JSONObject().apply {
             put("source", source)
             put("igate", igate)
+            if (!passcode.isNullOrBlank()) put("passcode", passcode.trim())
             if (!rawPacket.isNullOrBlank()) {
                 put("packets", JSONArray().put(rawPacket))
             }
@@ -109,7 +119,9 @@ object AprsUploader {
             }
             val ig = obj.optJSONObject("igate")
             return if (igate && ig != null && !ig.optBoolean("ok")) {
-                "已上传地图（IGATE：${ig.optString("reason", "未转发")}）"
+                "已上传地图（APRS-IS：${ig.optString("reason", "未转发")}）"
+            } else if (igate && ig != null) {
+                "已上传并转发 APRS-IS（${ig.optInt("forwarded", 0)} 包）"
             } else {
                 "已上传"
             }
@@ -123,10 +135,11 @@ object AprsUploader {
         pos: AprsPosition,
         rawPacket: String? = null,
         source: String = "app",
-        igate: Boolean = false
+        igate: Boolean = false,
+        passcode: String? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val json = buildBody(pos, rawPacket, source, igate)
+            val json = buildBody(pos, rawPacket, source, igate, passcode)
             var lastErr = "上传失败"
             for (base in serverCandidates(ctx)) {
                 try {

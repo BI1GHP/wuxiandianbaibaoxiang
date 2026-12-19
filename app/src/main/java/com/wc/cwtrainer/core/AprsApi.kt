@@ -162,8 +162,8 @@ object AprsApi {
             try {
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 5000
-                    readTimeout = 5000
+                    connectTimeout = 2500
+                    readTimeout = 2500
                     instanceFollowRedirects = true
                     setRequestProperty("Accept", "text/html")
                 }
@@ -172,12 +172,14 @@ object AprsApi {
                     val ct = conn.contentType ?: ""
                     if (code in 200..299 && ct.contains("html", true)) {
                         val head = conn.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
-                            val buf = CharArray(256)
+                            val buf = CharArray(4096)
                             val n = br.read(buf)
                             if (n > 0) String(buf, 0, n) else ""
                         }
                         val low = head.trimStart().lowercase()
-                        if (low.startsWith("<!doctype") || low.startsWith("<html") || low.contains("<html")) {
+                        val isHtml = low.startsWith("<!doctype") || low.startsWith("<html") || low.contains("<html")
+                        // 只接受真正的 APRS 地图页，避免误把其它服务的 SPA 页面当成地图
+                        if (isHtml && (low.contains("aprs-standalone") || low.contains("aprs 信标"))) {
                             return@withContext url
                         }
                     }

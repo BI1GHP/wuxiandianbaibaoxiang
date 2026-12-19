@@ -901,6 +901,109 @@ function aprsIngestStation(call, p, time) {
   return true
 }
 
+/** 计算呼号对应的 APRS-IS 标准验证码（忽略 SSID 后缀） */
+function aprsPasscodeFor(call) {
+  const base = String(call || '').trim().toUpperCase().split('-')[0]
+  if (!base) return 0
+  let hash = 0x73e2
+  for (let i = 0; i < base.length; i += 2) {
+    hash ^= base.charCodeAt(i) << 8
+    if (i + 1 < base.length) hash ^= base.charCodeAt(i + 1)
+  }
+  return hash & 0x7fff
+}
+
+/** 由结构化位置生成标准 APRS 位置包（供 APP 手机定位上传后转发 APRS-IS） */
+function aprsBuildPositionPacket(call, s) {
+  const src = String(call || '').trim().toUpperCase()
+  const lat = Number(s.lat)
+  const lon = Number(s.lon)
+  if (!src || !Number.isFinite(lat) || !Number.isFinite(lon)) return ''
+  const aLat = Math.abs(lat)
+  const aLon = Math.abs(lon)
+  const latDeg = Math.floor(aLat)
+  const lonDeg = Math.floor(aLon)
+  const latMin = (aLat - latDeg) * 60
+  const lonMin = (aLon - lonDeg) * 60
+  const latStr = String(latDeg).padStart(2, '0') + latMin.toFixed(2).padStart(5, '0') + (lat >= 0 ? 'N' : 'S')
+  const lonStr = String(lonDeg).padStart(3, '0') + lonMin.toFixed(2).padStart(5, '0') + (lon >= 0 ? 'E' : 'W')
+  const table = String(s.table || '/').charAt(0) || '/'
+  const sym = String(s.symbol || s.sym || '>').charAt(0) || '>'
+  let body = '!' + latStr + table + lonStr + sym
+  const course = Number(s.course)
+  const speedKmh = Number(s.speed)
+  if (Number.isFinite(course) || Number.isFinite(speedKmh)) {
+    const c = Number.isFinite(course) ? Math.max(0, Math.min(360, Math.round(course))) : 0
+    const knots = Number.isFinite(speedKmh) ? Math.max(0, Math.min(999, Math.round(speedKmh / 1.852))) : 0
+    body += String(c).padStart(3, '0') + '/' + String(knots).padStart(3, '0')
+  }
+  if (Number.isFinite(Number(s.alt))) body += '/A=' + String(Math.round(Number(s.alt) / 0.3048)).padStart(6, '0')
+  const comment = String(s.comment || '').replace(/[|\r\n]/g, ' ').trim().slice(0, 80)
+  if (comment) body += comment
+  return src + '>APRS,TCPIP*:' + body
+}
+
+/** 用用户自己的呼号和 APRS-IS 验证码建立短连接上传（不依赖服务端环境变量） */
+function aprsSendViaIs(call, passcode, packets) {
+  return new Promise((resolve) => {
+    const src = String(call || '').trim().toUpperCase()
+    const pass = String(passcode || '').trim()
+    if (!src || !pass) return resolve({ ok: false, forwarded: 0, reason: '缺少呼号或 APRS-IS 验证码' })
+    if (Number(pass) !== aprsPasscodeFor(src)) {
+      return resolve({ ok: false, forwarded: 0, reason: 'APRS-IS 验证码与呼号不匹配' })
+    }
+    const host = (aprsState.host || APRS_HOSTS[0] || 'asia.aprs2.net').split(':')[0]
+    const sock = net.createConnection({ host, port: APRS_PORT })
+    let done = false
+    let loggedIn = false
+    let forwarded = 0
+    const finish = (res) => {
+      if (done) return
+      done = true
+      try { sock.destroy() } catch { /* ignore */ }
+      resolve(res)
+    }
+    const timer = setTimeout(() => {
+      finish({ ok: false, forwarded, reason: loggedIn ? 'APRS-IS 响应超时' : 'APRS-IS 连接超时' })
+    }, 8000)
+    sock.setEncoding('utf8')
+    sock.on('connect', () => {
+      sock.write(`user ${src} pass ${pass} vers cw-sync 1.0\r\n`)
+    })
+    sock.on('data', (chunk) => {
+      const text = String(chunk)
+      if (loggedIn) return
+      if (/logresp/i.test(text)) {
+        if (/verified/i.test(text) && !/unverified/i.test(text)) {
+          loggedIn = true
+          for (const raw of packets) {
+            const line = String(raw || '').trim()
+            if (!line || line.indexOf('>') <= 0 || line.indexOf(':') <= 0 || /[\r\n]/.test(line)) continue
+            try { sock.write(line + '\r\n'); forwarded++ } catch { /* ignore */ }
+          }
+          setTimeout(() => {
+            clearTimeout(timer)
+            finish({ ok: true, forwarded, reason: '' })
+          }, 900)
+        } else {
+          clearTimeout(timer)
+          finish({ ok: false, forwarded: 0, reason: 'APRS-IS 登录未验证，请检查呼号与验证码' })
+        }
+      }
+    })
+    sock.on('error', (err) => {
+      clearTimeout(timer)
+      finish({ ok: false, forwarded, reason: String(err && err.message || err) })
+    })
+    sock.on('close', () => {
+      if (!done) {
+        clearTimeout(timer)
+        finish({ ok: forwarded > 0, forwarded, reason: loggedIn ? '' : 'APRS-IS 连接已关闭' })
+      }
+    })
+  })
+}
+
 /** 通过已登录的 APRS-IS 连接上传原始 APRS 包（IGATE 写包，需要 APRS_PASSCODE） */
 function aprsIgateForward(rawPackets) {
   if (!APRS_PASSCODE) return { ok: false, forwarded: 0, reason: '未配置 APRS_PASSCODE，IGATE 上传未开启' }
@@ -1299,71 +1402,297 @@ async function caiyunWeather(lon, lat) {
 }
 
 /* =========================================================================
- * 全球航班 / 航线（OpenSky 全球状态 + adsbdb 航线资料）
+ * 全球航班 / 航线（adsb.fi + adsb.lol 实时状态 + adsbdb 航线资料）
  * ========================================================================= */
-let flightGlobal = { at: 0, data: null, loading: false }
 const flightBboxCache = new Map()
+const flightPointCache = new Map()
 const routeCache = new Map()
 
-function compactFlights(j) {
-  const list = []
-  for (const s of j.states || []) {
-    const call = String(s[1] || '').trim().toUpperCase()
-    const lat = Number(s[6])
-    const lon = Number(s[5])
-    if (!call || !Number.isFinite(lat) || !Number.isFinite(lon) || s[8]) continue
-    const alt = Number.isFinite(s[13]) ? s[13] : s[7]
-    const speed = Number.isFinite(s[9]) ? Math.round(s[9] * 3.6) : 0
-    list.push([s[0], call, Number(lat.toFixed(3)), Number(lon.toFixed(3)),
-      Math.round(alt || 0), speed, Math.round(s[10] || 0), s[2] || '', s[14] || ''])
-  }
-  return { ok: true, updatedAt: (j.time || Math.floor(Date.now() / 1000)) * 1000, count: list.length, f: list }
+const FLIGHT_CACHE_MS = 12_000
+const FLIGHT_BBOX_CACHE_MS = 12_000
+const FLIGHT_MAX_DIST_NM = 250
+const FLIGHT_GAP_MS = 1100
+
+// 航空枢纽采样点：大范围视野和全球视图按枢纽拉取 250 海里内实时航班
+const GLOBAL_HUBS = [
+  [39.9, 116.4], [31.2, 121.5], [23.1, 113.3], [30.6, 104.1],
+  [35.7, 139.7], [1.36, 103.8], [25.2, 55.3], [51.5, -0.45],
+  [50.1, 8.68], [-26.2, 28.0], [40.7, -74.0], [34.05, -118.4],
+  [-23.5, -46.6], [-33.9, 151.2]
+]
+
+const flightSourceState = {
+  'adsb.fi': { blockedUntil: 0 },
+  'adsb.lol': { blockedUntil: 0 }
 }
 
-async function fetchOpenSky(bbox) {
-  let u = 'https://opensky-network.org/api/states/all'
-  if (bbox) {
-    u += '?lamin=' + bbox[0] + '&lomin=' + bbox[1] + '&lamax=' + bbox[2] + '&lomax=' + bbox[3]
+let flightGate = Promise.resolve()
+let flightLastStart = 0
+
+// 两个免费接口都限制请求频率，串行排队并保持约 1 秒间隔，避免 429
+function flightThrottle(task) {
+  const run = flightGate.then(async () => {
+    const wait = flightLastStart + FLIGHT_GAP_MS - Date.now()
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait))
+    flightLastStart = Date.now()
+    return task()
+  })
+  flightGate = run.catch(() => {})
+  return run
+}
+
+function compactAdsb(aircraft) {
+  const list = []
+  const seen = new Set()
+  for (const a of aircraft || []) {
+    if (!a) continue
+    const hex = String(a.hex || '').toLowerCase()
+    const lat = Number(a.lat)
+    const lon = Number(a.lon)
+    if (!hex || !Number.isFinite(lat) || !Number.isFinite(lon)) continue
+    if (seen.has(hex)) continue
+    seen.add(hex)
+    const call = String(a.flight || '').trim().toUpperCase() || hex.toUpperCase()
+    const altFt = Number(a.alt_baro)
+    const altGeom = Number(a.alt_geom)
+    const alt = Number.isFinite(altFt) ? Math.round(altFt * 0.3048)
+      : (Number.isFinite(altGeom) ? Math.round(altGeom * 0.3048) : 0)
+    const speed = Number.isFinite(Number(a.gs)) ? Math.round(Number(a.gs) * 1.852) : 0
+    const track = Number.isFinite(Number(a.track)) ? Math.round(Number(a.track)) : 0
+    list.push([
+      hex, call, Number(lat.toFixed(3)), Number(lon.toFixed(3)),
+      alt, speed, track, String(a.r || a.t || ''), String(a.squawk || '')
+    ])
   }
+  return list
+}
+
+async function fetchAdsbFiPoint(lat, lon, distNm) {
+  const u = 'https://opendata.adsb.fi/api/v2/lat/' + lat.toFixed(3) +
+    '/lon/' + lon.toFixed(3) + '/dist/' + Math.round(distNm)
   const resp = await fetch(u, {
-    signal: AbortSignal.timeout(bbox ? 20_000 : 90_000),
+    signal: AbortSignal.timeout(9000),
     headers: { 'user-agent': 'cw-sync/1.0' }
   })
-  if (!resp.ok) throw new Error('OpenSky HTTP ' + resp.status)
-  return compactFlights(await resp.json())
+  if (!resp.ok) throw new Error('adsb.fi HTTP ' + resp.status)
+  const j = await resp.json()
+  return compactAdsb(j.aircraft)
 }
 
-async function refreshGlobalFlights() {
-  if (flightGlobal.loading) return
-  flightGlobal.loading = true
+async function fetchAdsbLolPoint(lat, lon, distNm) {
+  const u = 'https://api.adsb.lol/v2/point/' + lat.toFixed(3) +
+    '/' + lon.toFixed(3) + '/' + Math.round(distNm)
+  const resp = await fetch(u, {
+    signal: AbortSignal.timeout(10_000),
+    headers: { 'user-agent': 'cw-sync/1.0' }
+  })
+  if (!resp.ok) throw new Error('adsb.lol HTTP ' + resp.status)
+  const j = await resp.json()
+  return compactAdsb(j.ac)
+}
+
+async function fetchPointFlights(lat, lon, distNm) {
+  const d = Math.max(10, Math.min(FLIGHT_MAX_DIST_NM, Math.round(distNm)))
+  const key = lat.toFixed(2) + ',' + lon.toFixed(2) + ',' + d
+  const hit = flightPointCache.get(key)
+  const now = Date.now()
+  if (hit && hit.data && now - hit.at < FLIGHT_CACHE_MS) return hit.data
+  if (hit && hit.pending) return hit.pending
+  const task = (async () => {
+    const order = ['adsb.fi', 'adsb.lol'].sort((a, b) => {
+      const ba = flightSourceState[a].blockedUntil > Date.now() ? 1 : 0
+      const bb = flightSourceState[b].blockedUntil > Date.now() ? 1 : 0
+      return ba - bb
+    })
+    let lastErr = null
+    for (const name of order) {
+      try {
+        const list = await flightThrottle(() => (
+          name === 'adsb.fi' ? fetchAdsbFiPoint(lat, lon, d) : fetchAdsbLolPoint(lat, lon, d)
+        ))
+        return { ok: true, list, source: name }
+      } catch (err) {
+        lastErr = err
+        const msg = String(err && err.message || err)
+        flightSourceState[name].blockedUntil = Date.now() + (/429|too many/i.test(msg) ? 30_000 : 5_000)
+      }
+    }
+    throw lastErr || new Error('航班接口暂不可用')
+  })()
+  flightPointCache.set(key, { at: 0, data: null, pending: task })
   try {
-    const data = await fetchOpenSky(null)
-    flightGlobal = { at: Date.now(), data, loading: false }
+    const res = await task
+    flightPointCache.set(key, { at: Date.now(), data: res, pending: null })
+    if (flightPointCache.size > 120) flightPointCache.delete(flightPointCache.keys().next().value)
+    return res
   } catch (err) {
-    flightGlobal.loading = false
-    flightGlobal.error = String(err && err.message || err)
+    flightPointCache.delete(key)
+    throw err
   }
+}
+
+async function fetchMultiPoints(points) {
+  const results = await Promise.allSettled(
+    points.map((p) => fetchPointFlights(p[0], p[1], p[2]))
+  )
+  const map = new Map()
+  let okCount = 0
+  let source = ''
+  for (const r of results) {
+    if (r.status !== 'fulfilled' || !r.value || !r.value.ok) continue
+    okCount++
+    if (!source) source = r.value.source
+    for (const f of r.value.list) {
+      if (!map.has(f[0])) map.set(f[0], f)
+    }
+  }
+  if (!okCount) throw new Error('航班数据源暂不可用')
+  return { list: Array.from(map.values()), source }
+}
+
+function bboxPoints(bbox) {
+  const [lamin, lomin, lamax, lomax] = bbox
+  const latSpan = lamax - lamin
+  const lonSpan = lomax - lomin
+  const cLat = (lamin + lamax) / 2
+  const cLon = (lomin + lomax) / 2
+  const latKm = latSpan * 111.32
+  const lonKm = lonSpan * 111.32 * Math.max(0.15, Math.cos(cLat * Math.PI / 180))
+  const halfDiagNm = Math.sqrt(latKm * latKm + lonKm * lonKm) / 2 / 1.852
+  if (halfDiagNm + 20 <= FLIGHT_MAX_DIST_NM) {
+    return { single: [cLat, cLon, Math.max(20, halfDiagNm + 20)] }
+  }
+  // 大范围视野：取视野内的航空枢纽点（最多 9 个），每个覆盖 250 海里
+  const inside = GLOBAL_HUBS
+    .filter((h) => h[0] >= lamin && h[0] <= lamax && h[1] >= lomin && h[1] <= lomax)
+    .sort((a, b) => (
+      ((a[0] - cLat) * (a[0] - cLat) + (a[1] - cLon) * (a[1] - cLon)) -
+      ((b[0] - cLat) * (b[0] - cLat) + (b[1] - cLon) * (b[1] - cLon))
+    ))
+    .slice(0, 4)
+  if (inside.length) return { points: inside.map((h) => [h[0], h[1], FLIGHT_MAX_DIST_NM]) }
+  const pts = []
+  for (let i = 0; i < 2; i++) {
+    const lat = lamin + latSpan * (i + 0.5) / 2
+    for (let j = 0; j < 2; j++) {
+      const lon = lomin + lonSpan * (j + 0.5) / 2
+      pts.push([lat, lon, FLIGHT_MAX_DIST_NM])
+    }
+  }
+  return { points: pts }
+}
+
+let flightGlobal = {
+  at: 0,
+  data: null,
+  loading: false,
+  error: '',
+  hubs: new Map()
+}
+let flightGlobalCycle = null
+
+function rebuildGlobalData() {
+  const map = new Map()
+  let latest = 0
+  for (const rec of flightGlobal.hubs.values()) {
+    if (rec.at > latest) latest = rec.at
+    for (const f of rec.list) {
+      if (!map.has(f[0])) map.set(f[0], f)
+    }
+  }
+  const list = Array.from(map.values())
+  flightGlobal.data = {
+    ok: true,
+    updatedAt: latest || Date.now(),
+    count: list.length,
+    source: 'adsb.fi / adsb.lol',
+    f: list
+  }
+  flightGlobal.at = Date.now()
+}
+
+function startGlobalCycle() {
+  if (flightGlobalCycle) return flightGlobalCycle
+  flightGlobal.loading = true
+  flightGlobalCycle = (async () => {
+    try {
+      for (const hub of GLOBAL_HUBS) {
+        const key = hub[0].toFixed(1) + ',' + hub[1].toFixed(1)
+        try {
+          const res = await fetchPointFlights(hub[0], hub[1], FLIGHT_MAX_DIST_NM)
+          flightGlobal.hubs.set(key, { list: res.list, at: Date.now() })
+          rebuildGlobalData()
+        } catch { /* 单个枢纽失败不影响其它 */ }
+      }
+      flightGlobal.error = ''
+    } catch (err) {
+      flightGlobal.error = String(err && err.message || err)
+    } finally {
+      flightGlobal.loading = false
+      flightGlobalCycle = null
+    }
+  })()
+  return flightGlobalCycle
 }
 
 async function fetchFlights(bbox) {
   if (bbox) {
     const key = bbox.join(',')
     const hit = flightBboxCache.get(key)
-    if (hit && Date.now() - hit.at < 180_000) return hit.data
-    try {
-      const data = await fetchOpenSky(bbox)
-      flightBboxCache.set(key, { at: Date.now(), data })
-      if (flightBboxCache.size > 40) flightBboxCache.delete(flightBboxCache.keys().next().value)
-      return data
-    } catch (err) {
-      if (hit) return { ...hit.data, stale: true, error: String(err && err.message || err) }
-      return { ok: false, error: String(err && err.message || err) }
+    const now = Date.now()
+    if (hit && hit.data && now - hit.at < FLIGHT_BBOX_CACHE_MS) return hit.data
+    if (hit && hit.pending) return hit.pending
+    const task = (async () => {
+      try {
+        const plan = bboxPoints(bbox)
+        let res
+        if (plan.single) {
+          const one = await fetchPointFlights(plan.single[0], plan.single[1], plan.single[2])
+          res = { list: one.list, source: one.source }
+        } else {
+          res = await fetchMultiPoints(plan.points)
+        }
+        return {
+          ok: true,
+          updatedAt: Date.now(),
+          count: res.list.length,
+          source: res.source,
+          f: res.list
+        }
+      } catch (err) {
+        const msg = String(err && err.message || err)
+        if (hit && hit.data) return { ...hit.data, stale: true, error: msg }
+        return { ok: false, error: msg }
+      }
+    })()
+    flightBboxCache.set(key, { at: 0, data: hit ? hit.data : null, pending: task })
+    const data = await task
+    if (data && data.ok) {
+      flightBboxCache.set(key, { at: Date.now(), data, pending: null })
+      if (flightBboxCache.size > 60) flightBboxCache.delete(flightBboxCache.keys().next().value)
+    } else {
+      flightBboxCache.delete(key)
     }
+    return data
   }
-  if (flightGlobal.data) {
-    return { ...flightGlobal.data, stale: Date.now() - flightGlobal.at > 20 * 60_000, loading: flightGlobal.loading }
+  // 全球视图：按枢纽增量刷新，已返回的数据随每个枢纽更新
+  const now = Date.now()
+  if (!flightGlobal.data) {
+    const cycle = startGlobalCycle()
+    await Promise.race([
+      cycle,
+      (async () => {
+        for (let i = 0; i < 40; i++) {
+          await new Promise((r) => setTimeout(r, 250))
+          if (flightGlobal.hubs.size >= 3) break
+        }
+      })()
+    ])
+    if (flightGlobal.data) return { ...flightGlobal.data, loading: flightGlobal.loading }
+    return { ok: true, loading: true, count: 0, f: [], error: flightGlobal.error || '' }
   }
-  return { ok: true, loading: true, count: 0, f: [], error: flightGlobal.error || '' }
+  if (!flightGlobal.loading && now - flightGlobal.at > 25_000) startGlobalCycle()
+  return { ...flightGlobal.data, stale: false, loading: flightGlobal.loading }
 }
 
 function routeAirport(a) {
@@ -1570,7 +1899,21 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { ok: false, error: errors[0] || '没有可用的 APRS 数据' })
       }
       let igate = null
-      if (body.igate) igate = aprsIgateForward(packets)
+      if (body.igate) {
+        const passcode = String(body.passcode || '').trim()
+        const uploadPackets = packets.slice()
+        const stObj = body.station && typeof body.station === 'object' ? body.station : null
+        const stationCall = stObj ? String(stObj.call || '').toUpperCase() : ''
+        if (!uploadPackets.length && stObj) {
+          const pkt = aprsBuildPositionPacket(stationCall, stObj)
+          if (pkt) uploadPackets.push(pkt)
+        }
+        const callForIs = stationCall ||
+          (uploadPackets[0] ? String(uploadPackets[0]).split('>')[0].trim().toUpperCase() : '')
+        igate = passcode
+          ? await aprsSendViaIs(callForIs, passcode, uploadPackets)
+          : aprsIgateForward(uploadPackets)
+      }
       return send(res, 200, {
         ok: true,
         source,
@@ -1581,7 +1924,7 @@ const server = http.createServer(async (req, res) => {
       })
     }
 
-    // 全球航班实时状态（OpenSky；小范围按视野查询，全球用后台快照）
+    // 航班实时状态（adsb.fi / adsb.lol；小范围按视野查询，大范围按枢纽采样）
     if (pathname === '/api/flights' && req.method === 'GET') {
       const vals = ['lamin', 'lomin', 'lamax', 'lomax'].map((k) => Number(url.searchParams.get(k)))
       let bbox = null
@@ -2316,9 +2659,7 @@ server.listen(PORT, HOST, async () => {
   const removed = await cleanupExpired()
   if (removed) console.log(`启动清理: 删除 ${removed} 条过期记录`)
 
-  // 全球航班后台快照（OpenSky 全量较慢，15 分钟刷新一次）
-  refreshGlobalFlights()
-  setInterval(refreshGlobalFlights, 5 * 60_000).unref()
+  // 航班数据在首次请求时按需拉取（adsb.fi / adsb.lol 实时接口）
 
   // 每 6 小时巡检一次；unref 保证定时器不阻止进程退出
   if (TTL_MS) {
