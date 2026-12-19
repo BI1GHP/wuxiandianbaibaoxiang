@@ -213,7 +213,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                     CheckRow("IGATE 转发", igate) { igate = it }
                 }
                 Text(
-                    text = "支持带 APRS/GPS 的手台、车台（如威诺 VR-N76/N7600、泉盛 K10PRO 等）：蓝牙串口或 BLE 透传的 APRS 文本、KISS 帧、NMEA 位置均可自动识别并上传；IGATE 转发需服务端配置 APRS_PASSCODE。",
+                    text = "支持带 APRS/GPS 的手台、车台：泉盛 UV-K10 Pro 已适配私有 BLE 协议（FF12/FFF3，AB CD 帧）；威诺 VR-N76/N7600 等通用 BLE 透传设备支持 APRS 文本、KISS 帧、NMEA 位置。K10 Pro 请先在机身开启当前信道的 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接；IGATE 转发需服务端配置 APRS_PASSCODE。",
                     color = TextDim, fontSize = 10.sp, lineHeight = 15.sp,
                     modifier = Modifier.padding(top = 6.dp)
                 )
