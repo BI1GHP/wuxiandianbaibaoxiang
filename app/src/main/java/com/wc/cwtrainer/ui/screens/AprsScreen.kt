@@ -4,7 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
+import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +39,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -135,6 +140,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     val prefs = remember { ctx.getSharedPreferences("wc_aprs", Context.MODE_PRIVATE) }
 
     var tab by remember { mutableIntStateOf(0) } // 0 地图 1 信标 2 车队 3 轨迹
+    var mapReload by remember { mutableIntStateOf(0) }
     var workingBase by remember { mutableStateOf(AprsUploader.serverBase(ctx)) }
     var windowMin by remember { mutableIntStateOf(2) }
     var snapshot by remember { mutableStateOf<AprsSnapshot?>(null) }
@@ -301,13 +307,15 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
 
         if (tab == 0) {
             val mapUrl = workingBase.removeSuffix("/cw-sync").trimEnd('/') + "/aprs/"
-            AprsMapView(
-                url = mapUrl,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 10.dp)
-            )
+            key(mapReload) {
+                AprsMapView(
+                    url = mapUrl,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 10.dp)
+                )
+            }
             Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -326,6 +334,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         SmallButton(if (locating) "定位中" else "定位") { locatePhone() }
                         Spacer(Modifier.width(6.dp))
                         SmallButton("上报位置") { uploadMyPosition() }
+                        Spacer(Modifier.width(6.dp))
+                        SmallButton("刷新地图") { mapReload++ }
                     }
                 }
             }
@@ -593,8 +603,37 @@ private fun AprsMapView(url: String, modifier: Modifier = Modifier) {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.databaseEnabled = true
-                webViewClient = WebViewClient()
-                webChromeClient = WebChromeClient()
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                settings.setSupportZoom(true)
+                settings.builtInZoomControls = false
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                settings.setGeolocationEnabled(true)
+                webViewClient = object : WebViewClient() {
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?
+                    ) {
+                        super.onReceivedError(view, request, error)
+                        if (request?.isForMainFrame == true) {
+                            val msg = error?.description?.toString() ?: "网络错误"
+                            view?.loadDataWithBaseURL(
+                                null,
+                                "<html><body style='background:#0D1117;color:#E6EDF3;font-family:sans-serif;padding:24px;font-size:14px'>地图加载失败：$msg<br><br>请检查网络后点击下方“刷新地图”重试</body></html>",
+                                "text/html", "utf-8", null
+                            )
+                        }
+                    }
+                }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onGeolocationPermissionsShowPrompt(
+                        origin: String?,
+                        callback: GeolocationPermissions.Callback?
+                    ) {
+                        callback?.invoke(origin, true, false)
+                    }
+                }
                 setBackgroundColor(android.graphics.Color.parseColor("#0D1117"))
                 loadUrl(url)
             }

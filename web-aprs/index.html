@@ -2485,7 +2485,7 @@ function updateClock() {
  * 内置 Canvas 世界地图
  * ========================================================================= */
 function loadLand() {
-  fetch('vendor/land-110m.geojson').then(function (res) {
+  fetch('/sat/vendor/land-110m.geojson').then(function (res) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
   }).then(function (json) {
@@ -2498,7 +2498,7 @@ function loadLand() {
 }
 
 function loadCountries() {
-  fetch('vendor/countries-110m.geojson').then(function (res) {
+  fetch('/sat/vendor/countries-110m.geojson').then(function (res) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
   }).then(function (json) {
@@ -7153,6 +7153,8 @@ function init() {
     bindMapEvents();
     setLocation(state.lat, state.lon, { source: '默认 · 北京' });
     tryInitAMap();
+    loadLand();
+    loadCountries();
     syncMobileClass();
     window.addEventListener('resize', function () {
       syncMobileClass();
