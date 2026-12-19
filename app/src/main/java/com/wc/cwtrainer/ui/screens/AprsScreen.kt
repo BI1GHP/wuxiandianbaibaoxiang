@@ -141,6 +141,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
 
     var tab by remember { mutableIntStateOf(0) } // 0 地图 1 信标 2 车队 3 轨迹
     var mapReload by remember { mutableIntStateOf(0) }
+    var mapUrl by remember { mutableStateOf<String?>(null) }
     var workingBase by remember { mutableStateOf(AprsUploader.serverBase(ctx)) }
     var windowMin by remember { mutableIntStateOf(2) }
     var snapshot by remember { mutableStateOf<AprsSnapshot?>(null) }
@@ -273,6 +274,11 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         )
     }
 
+    // 解析可用的 APRS 地图页地址（校验返回 HTML，避免显示 JSON 错误）
+    LaunchedEffect(Unit) {
+        mapUrl = AprsApi.resolveMapUrl(ctx)
+    }
+
     LaunchedEffect(windowMin) {
         loadStations()
         while (true) {
@@ -306,15 +312,29 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         }
 
         if (tab == 0) {
-            val mapUrl = workingBase.removeSuffix("/cw-sync").trimEnd('/') + "/aprs/"
-            key(mapReload) {
-                AprsMapView(
-                    url = mapUrl,
+            val currentMapUrl = mapUrl
+            if (currentMapUrl == null) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .padding(horizontal = 10.dp)
-                )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Surface1),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("正在加载 APRS 地图…", color = TextDim, fontSize = 12.sp)
+                }
+            } else {
+                key(mapReload) {
+                    AprsMapView(
+                        url = currentMapUrl,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = 10.dp)
+                    )
+                }
             }
             Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
                 SectionCard {
@@ -335,7 +355,13 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Spacer(Modifier.width(6.dp))
                         SmallButton("上报位置") { uploadMyPosition() }
                         Spacer(Modifier.width(6.dp))
-                        SmallButton("刷新地图") { mapReload++ }
+                        SmallButton("刷新地图") {
+                            scope.launch {
+                                mapUrl = null
+                                mapUrl = AprsApi.resolveMapUrl(ctx)
+                                mapReload++
+                            }
+                        }
                     }
                 }
             }

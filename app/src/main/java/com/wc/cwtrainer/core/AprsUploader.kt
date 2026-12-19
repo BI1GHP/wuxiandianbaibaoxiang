@@ -39,11 +39,21 @@ object AprsUploader {
 
     fun serverBase(ctx: Context): String = serverCandidates(ctx).first()
 
-    /** 站点根地址（去掉 /cw-sync 后缀），用于加载 /aprs/ 地图页 */
-    fun siteBase(ctx: Context): String {
-        val base = serverBase(ctx)
-        return base.removeSuffix("/cw-sync").trimEnd('/')
+    /** 从同步服务地址推导站点根地址（去掉 /cw-sync 及其后路径，仅保留 scheme://host[:port]） */
+    fun siteBaseOf(base: String): String {
+        val b = base.trim().trimEnd('/')
+        val idx = b.indexOf("/cw-sync")
+        if (idx >= 0) return b.substring(0, idx).trimEnd('/')
+        val schemeEnd = b.indexOf("://")
+        if (schemeEnd >= 0) {
+            val pathStart = b.indexOf('/', schemeEnd + 3)
+            if (pathStart >= 0) return b.substring(0, pathStart).trimEnd('/')
+        }
+        return b.trimEnd('/')
     }
+
+    /** 站点根地址（去掉 /cw-sync 后缀），用于加载 /aprs/ 地图页 */
+    fun siteBase(ctx: Context): String = siteBaseOf(serverBase(ctx))
 
     fun rememberWorking(ctx: Context, base: String) {
         try {

@@ -145,6 +145,50 @@ object AprsApi {
             }
         }
 
+    /**
+     * 解析 APRS 地图页地址：依次尝试各服务器对应的 /aprs/ 页面，确认返回 HTML 后再使用，
+     * 避免把 JSON 错误响应直接显示在 WebView 中。
+     */
+    suspend fun resolveMapUrl(ctx: Context): String = withContext(Dispatchers.IO) {
+        val seen = LinkedHashSet<String>()
+        for (base in AprsUploader.serverCandidates(ctx)) {
+            val root = AprsUploader.siteBaseOf(base)
+            if (root.startsWith("http://") || root.startsWith("https://")) {
+                seen.add(root.trimEnd('/') + "/aprs/")
+            }
+        }
+        seen.add("http://82.156.226.104/aprs/")
+        for (url in seen) {
+            try {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    instanceFollowRedirects = true
+                    setRequestProperty("Accept", "text/html")
+                }
+                try {
+                    val code = conn.responseCode
+                    val ct = conn.contentType ?: ""
+                    if (code in 200..299 && ct.contains("html", true)) {
+                        val head = conn.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
+                            val buf = CharArray(256)
+                            val n = br.read(buf)
+                            if (n > 0) String(buf, 0, n) else ""
+                        }
+                        val low = head.trimStart().lowercase()
+                        if (low.startsWith("<!doctype") || low.startsWith("<html") || low.contains("<html")) {
+                            return@withContext url
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: Exception) { /* 尝试下一个 */ }
+        }
+        "http://82.156.226.104/aprs/"
+    }
+
     /** IP 兜底定位（手机未授权定位或拿不到 GPS 时使用） */
     suspend fun fetchGeo(ctx: Context): Pair<Double, Double>? = withContext(Dispatchers.IO) {
         runCatching {
