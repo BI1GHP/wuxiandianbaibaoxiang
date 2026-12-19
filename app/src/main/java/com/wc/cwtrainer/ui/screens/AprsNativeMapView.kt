@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.LruCache
@@ -83,6 +84,11 @@ class AprsNativeMapView(context: Context) : View(context) {
         val lat: Double,
         val lon: Double
     )
+
+    // 官方 APRS 符号集（来源：https://github.com/hessu/aprs-symbols/，16 列 x 6 行精灵图）
+    private val symPrimary: Bitmap? by lazy { loadAssetBitmap("aprs/sym0.png") }
+    private val symSecondary: Bitmap? by lazy { loadAssetBitmap("aprs/sym1.png") }
+    private val symPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -551,41 +557,66 @@ class AprsNativeMapView(context: Context) : View(context) {
         val bounce = markerBounceY(st.call, now)
         val cx = p.x
         val cy = p.y + bounce
-        if (!selected && zoom < 6.0) {
-            fillPaint.color = Color.parseColor("#FFC857")
-            canvas.drawCircle(cx, cy, 3.2f * density, fillPaint)
-            strokePaint.color = Color.argb(180, 13, 17, 23)
-            strokePaint.strokeWidth = 1f * density
-            canvas.drawCircle(cx, cy, 3.2f * density, strokePaint)
-            return
-        }
-        val r = (if (selected) 15f else 12f) * density
+        val iconSize = (when {
+            selected -> 36f
+            zoom < 6.0 -> 20f
+            else -> 28f
+        }) * density
+        val half = iconSize / 2f
         if (selected) {
-            fillPaint.color = Color.argb(55, 34, 211, 238)
-            canvas.drawCircle(cx, cy, r + 7f * density, fillPaint)
+            fillPaint.color = Color.argb(65, 34, 211, 238)
+            canvas.drawCircle(cx, cy, half + 8f * density, fillPaint)
+            strokePaint.color = Color.parseColor("#22D3EE")
+            strokePaint.strokeWidth = 2.6f * density
+            canvas.drawCircle(cx, cy, half + 4f * density, strokePaint)
         }
-        fillPaint.color = if (selected) Color.parseColor("#0F2530") else Color.argb(232, 20, 27, 38)
-        canvas.drawCircle(cx, cy, r, fillPaint)
-        strokePaint.color = if (selected) Color.parseColor("#22D3EE") else Color.parseColor("#FFC857")
-        strokePaint.strokeWidth = (if (selected) 2.6f else 1.8f) * density
-        canvas.drawCircle(cx, cy, r, strokePaint)
-        textPaint.textSize = (if (selected) 12f else 10f) * scaledDensity
-        textPaint.color = Color.WHITE
-        textPaint.textAlign = Paint.Align.CENTER
-        val glyph = aprsGlyph(st)
-        val fm = textPaint.fontMetrics
-        canvas.drawText(glyph, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+        val sprite = if (st.table == "\\") symSecondary else symPrimary
+        val ch = st.symbol.firstOrNull()?.code ?: '>'.code
+        val idx = (ch - 33).coerceIn(0, 95)
+        var drawn = false
+        if (sprite != null) {
+            val cell = sprite.width / 16
+            val col = idx % 16
+            val row = idx / 16
+            if (row * cell + cell <= sprite.height) {
+                val src = Rect(col * cell, row * cell, (col + 1) * cell, (row + 1) * cell)
+                val dst = RectF(cx - half, cy - half, cx + half, cy + half)
+                canvas.drawBitmap(sprite, src, dst, symPaint)
+                drawn = true
+            }
+        }
+        if (!drawn) {
+            fillPaint.color = if (selected) Color.parseColor("#0F2530") else Color.argb(232, 20, 27, 38)
+            canvas.drawCircle(cx, cy, half, fillPaint)
+            strokePaint.color = if (selected) Color.parseColor("#22D3EE") else Color.parseColor("#FFC857")
+            strokePaint.strokeWidth = 2f * density
+            canvas.drawCircle(cx, cy, half, strokePaint)
+            textPaint.textSize = 12f * scaledDensity
+            textPaint.color = Color.WHITE
+            textPaint.textAlign = Paint.Align.CENTER
+            val fm = textPaint.fontMetrics
+            canvas.drawText(st.symbol.take(1).ifEmpty { "•" }, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+        }
         val showLabel = selected || (zoom >= 8.0 && visibleCount <= 140)
         if (showLabel) {
-            textPaint.textSize = 9.5f * scaledDensity
-            textPaint.color = if (selected) Color.parseColor("#E6EDF7") else Color.argb(225, 230, 237, 247)
+            textPaint.textSize = (if (selected) 10.5f else 9.5f) * scaledDensity
+            textPaint.color = Color.WHITE
+            textPaint.textAlign = Paint.Align.CENTER
             val tw = textPaint.measureText(st.call)
-            val ly = cy + r + 12f * density
+            val ly = cy + half + 13f * density
             canvas.drawRoundRect(
-                RectF(cx - tw / 2f - 4f * density, ly - 10f * density, cx + tw / 2f + 4f * density, ly + 3f * density),
-                4f * density, 4f * density, labelBgPaint
+                RectF(cx - tw / 2f - 5f * density, ly - 11f * density, cx + tw / 2f + 5f * density, ly + 4f * density),
+                5f * density, 5f * density, labelBgPaint
             )
             canvas.drawText(st.call, cx, ly, textPaint)
+        }
+    }
+
+    private fun loadAssetBitmap(name: String): Bitmap? {
+        return try {
+            context.assets.open(name).use { BitmapFactory.decodeStream(it) }
+        } catch (_: Exception) {
+            null
         }
     }
 

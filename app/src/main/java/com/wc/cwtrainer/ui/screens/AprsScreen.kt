@@ -133,6 +133,12 @@ private fun matchesFleet(st: AprsStation, terms: List<String>): Boolean {
     return false
 }
 
+// 地图浮层固定高对比配色，避免受 App 主题底色影响看不清
+private val MapPanelBg = Color(0xF2111820)
+private val MapPanelBorder = Color(0xFF566579)
+private val MapPanelText = Color(0xFFFFFFFF)
+private val MapPanelSub = Color(0xFFC9D4E3)
+
 private fun openAmapNavigation(ctx: Context, fromLat: Double?, fromLon: Double?, st: AprsStation) {
     val to = "${st.lon},${st.lat},${Uri.encode(st.call)}"
     val from = if (fromLat != null && fromLon != null) {
@@ -455,9 +461,9 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xCC0D1117))
-                                .border(1.dp, Line, RoundedCornerShape(999.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .background(MapPanelBg)
+                                .border(1.dp, MapPanelBorder, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -465,7 +471,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                     .width(7.dp)
                                     .height(7.dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(if (snapshot?.connected == false) Color(0xFFFF7A7A) else Green)
+                                    .background(if (snapshot?.connected == false) Color(0xFFFF7A7A) else Color(0xFF4ADE80))
                             )
                             Spacer(Modifier.width(5.dp))
                             Text(
@@ -476,7 +482,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                     append(" · ${visibleStations.size} 台")
                                     if (fleetOn) append(" · 车队")
                                 },
-                                color = TextMain, fontSize = 10.sp
+                                color = MapPanelText, fontSize = 10.5.sp, fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -487,17 +493,17 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
-                                .padding(top = 46.dp)
+                                .padding(top = 48.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xE60F2530))
-                                .border(1.dp, Cyan.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                                .background(Color(0xF20F2530))
+                                .border(1.dp, Color(0xFF67E8F9), RoundedCornerShape(999.dp))
                                 .clickable {
                                     val st = stations.firstOrNull { it.call.equals(nc, true) }
                                     if (st != null) selectFromList(st)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
-                            Text("新信标 $nc", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text("新信标 $nc", color = Color(0xFFE6FBFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -549,14 +555,15 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                     } else {
                         Text(
                             "点击信标查看详情 · 拖动平移 · 双指缩放",
-                            color = TextMain.copy(alpha = 0.85f),
-                            fontSize = 10.sp,
+                            color = MapPanelText,
+                            fontSize = 10.5.sp,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = 12.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xB30D1117))
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .background(Color(0xE6111820))
+                                .border(1.dp, MapPanelBorder, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 11.dp, vertical = 5.dp)
                         )
                     }
                 }
@@ -837,49 +844,74 @@ private fun SelectedBeaconCard(
     onClose: () -> Unit
 ) {
     val grid = AprsNativeMapView.latLonToGrid(st.lat, st.lon)
-    SectionCard {
-        Column(Modifier.heightIn(max = 290.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(st.call, color = Amber, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(8.dp))
-                Text(fmtAgo(st.time), color = TextDim, fontSize = 10.sp)
-                Spacer(Modifier.weight(1f))
-                SmallButton("关闭") { onClose() }
-            }
-            Spacer(Modifier.height(6.dp))
-            val distText = if (myLat != null && myLon != null) {
-                val d = distKm(myLat, myLon, st.lat, st.lon)
-                val b = bearingDeg(myLat, myLon, st.lat, st.lon)
-                "距离 ${if (d < 10) "%.2f".format(d) else "%.1f".format(d)} km · 方位 ${b.roundToInt()}°"
-            } else {
-                "未定位，无法计算距离"
-            }
-            Text(distText, color = Cyan, fontSize = 11.sp)
-            Spacer(Modifier.height(3.dp))
-            Text("${fmtLatLon(st.lat, st.lon)} · 网格 $grid", color = TextMain, fontSize = 10.sp)
-            Spacer(Modifier.height(3.dp))
-            val meta = buildList {
-                if (st.speed != null) add("速度 ${st.speed.roundToInt()} km/h")
-                if (st.course != null) add("方向 ${st.course.roundToInt()}°")
-                if (st.alt != null) add("高度 ${st.alt.roundToInt()} m")
-            }.joinToString(" · ")
-            if (meta.isNotBlank()) {
-                Text(meta, color = TextDim, fontSize = 10.sp)
-                Spacer(Modifier.height(3.dp))
-            }
-            Text("接收路径：${pathText(st)}", color = TextDim, fontSize = 10.sp)
-            Text("转发路径：${forwardText(st)}", color = TextDim, fontSize = 10.sp)
-            if (st.comment.isNotBlank()) {
-                Spacer(Modifier.height(3.dp))
-                Text(st.comment, color = TextMain.copy(alpha = 0.8f), fontSize = 10.sp, lineHeight = 14.sp)
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                SmallButton("导航") { onNavigate() }
-                SmallButton("重播路径") { onReplay() }
-                SmallButton(if (trackLoading) "轨迹加载中" else if (trackCount > 1) "刷新轨迹" else "加载轨迹") { onRefreshTrack() }
-            }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xF7111820))
+            .border(1.5.dp, MapPanelBorder, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(st.call, color = Color(0xFFFFC857), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text(fmtAgo(st.time), color = MapPanelSub, fontSize = 11.sp)
+            Spacer(Modifier.weight(1f))
+            MapActionButton("关闭") { onClose() }
         }
+        Spacer(Modifier.height(6.dp))
+        val distText = if (myLat != null && myLon != null) {
+            val d = distKm(myLat, myLon, st.lat, st.lon)
+            val b = bearingDeg(myLat, myLon, st.lat, st.lon)
+            "距离 ${if (d < 10) "%.2f".format(d) else "%.1f".format(d)} km · 方位 ${b.roundToInt()}°"
+        } else {
+            "未定位，无法计算距离"
+        }
+        Text(distText, color = Color(0xFF67E8F9), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(3.dp))
+        Text("${fmtLatLon(st.lat, st.lon)} · 网格 $grid", color = MapPanelText, fontSize = 11.sp)
+        Spacer(Modifier.height(3.dp))
+        val meta = buildList {
+            if (st.speed != null) add("速度 ${st.speed.roundToInt()} km/h")
+            if (st.course != null) add("方向 ${st.course.roundToInt()}°")
+            if (st.alt != null) add("高度 ${st.alt.roundToInt()} m")
+        }.joinToString(" · ")
+        if (meta.isNotBlank()) {
+            Text(meta, color = MapPanelSub, fontSize = 11.sp)
+            Spacer(Modifier.height(3.dp))
+        }
+        Text("接收路径：${pathText(st)}", color = MapPanelSub, fontSize = 11.sp)
+        Text("转发路径：${forwardText(st)}", color = MapPanelSub, fontSize = 11.sp)
+        if (st.comment.isNotBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(st.comment, color = MapPanelText, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            MapActionButton("导航", primary = true) { onNavigate() }
+            MapActionButton("重播路径") { onReplay() }
+            MapActionButton(if (trackLoading) "轨迹加载中" else if (trackCount > 1) "刷新轨迹" else "加载轨迹") { onRefreshTrack() }
+        }
+    }
+}
+
+@Composable
+private fun MapActionButton(text: String, primary: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (primary) Color(0xFFFFC857) else Color(0xFF243247))
+            .border(1.dp, if (primary) Color(0xFFFFE2A0) else Color(0xFF5B6B80), RoundedCornerShape(9.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text,
+            color = if (primary) Color(0xFF1A1203) else Color(0xFFFFFFFF),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -887,15 +919,15 @@ private fun SelectedBeaconCard(
 private fun MapCtrlButton(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .width(38.dp)
-            .height(38.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xDD0D1117))
-            .border(1.dp, Line, RoundedCornerShape(10.dp))
+            .width(42.dp)
+            .height(42.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(MapPanelBg)
+            .border(1.5.dp, MapPanelBorder, RoundedCornerShape(11.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = MapPanelText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
     }
 }
 
