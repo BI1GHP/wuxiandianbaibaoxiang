@@ -45,20 +45,46 @@ object PhoneLocation {
     @SuppressLint("MissingPermission")
     suspend fun current(ctx: Context): Pair<Double, Double>? {
         if (!hasPermission(ctx)) return null
-        val cached = lastKnown(ctx)
-        if (cached != null) return cached
         val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        val provider = when {
-            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> return null
+        val providers = ArrayList<String>()
+        if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) providers.add(LocationManager.GPS_PROVIDER)
+        if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) providers.add(LocationManager.NETWORK_PROVIDER)
+        if (providers.isNotEmpty()) {
+            val fresh = requestFresh(lm, providers)
+            if (fresh != null) return fresh
         }
-        return withTimeoutOrNull(6000) {
+        // 无法获取实时定位时退回最近一次位置
+        return lastKnown(ctx)
+    }
+
+    /** 优先等待高精度实时定位（GPS 优先），超时后返回期间收到的最佳结果 */
+    @SuppressLint("MissingPermission")
+    private suspend fun requestFresh(lm: LocationManager, providers: List<String>): Pair<Double, Double>? {
+        var bestSeen: Location? = null
+        val fresh = withTimeoutOrNull(9000) {
             suspendCancellableCoroutine { cont ->
-                val listener = object : LocationListener {
+                var best: Location? = null
+                var finished = false
+                lateinit var listener: LocationListener
+                fun finish() {
+                    if (finished) return
+                    finished = true
+                    try { lm.removeUpdates(listener) } catch (e: Exception) { /* ignore */ }
+                    if (cont.isActive) cont.resume(best?.let { it.latitude to it.longitude })
+                }
+                listener = object : LocationListener {
                     override fun onLocationChanged(location: Location) {
-                        try { lm.removeUpdates(this) } catch (e: Exception) { /* ignore */ }
-                        if (cont.isActive) cont.resume(location.latitude to location.longitude)
+                        val cur = best
+                        val better = cur == null ||
+                            location.accuracy < cur.accuracy ||
+                            (location.provider == LocationManager.GPS_PROVIDER &&
+                                cur.provider != LocationManager.GPS_PROVIDER)
+                        if (better) {
+                            best = location
+                            bestSeen = location
+                        }
+                        // 精度达到 50 米内即可返回，避免一直等待
+                        if (location.accuracy <= 50f) finish()
                     }
 
                     @Deprecated("Deprecated in Java")
@@ -69,14 +95,18 @@ object PhoneLocation {
                     override fun onProviderDisabled(provider: String) { /* ignore */ }
                 }
                 try {
-                    lm.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+                    for (p in providers) {
+                        lm.requestLocationUpdates(p, 1000L, 0f, listener, Looper.getMainLooper())
+                    }
                     cont.invokeOnCancellation {
                         try { lm.removeUpdates(listener) } catch (e: Exception) { /* ignore */ }
                     }
                 } catch (e: Exception) {
-                    if (cont.isActive) cont.resume(null)
+                    finish()
                 }
             }
         }
+        if (fresh != null) return fresh
+        return bestSeen?.let { it.latitude to it.longitude }
     }
 }

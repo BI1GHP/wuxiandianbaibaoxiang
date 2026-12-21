@@ -798,7 +798,7 @@ const APRS_PASSCODE = String(process.env.APRS_PASSCODE || '').trim()
 /** 默认收东亚 4500 km 范围；可用 APRS_FILTER 覆盖 APRS-IS 过滤表达式 */
 const APRS_FILTER = process.env.APRS_FILTER || 'r/35/105/4500'
 const APRS_DISABLED = process.env.APRS_DISABLE === '1'
-const APRS_KEEP_MS = 24 * 3600_000
+const APRS_KEEP_MS = 72 * 3600_000
 const APRS_MAX_TRACK = 600
 const aprsStore = new Map()
 const aprsState = { connected: false, since: 0, lastLineAt: 0, error: '', host: '' }
@@ -1846,8 +1846,18 @@ const server = http.createServer(async (req, res) => {
           time: now
         })
       }
-      const win = Math.min(1440, Math.max(1, Number(url.searchParams.get('window')) || 2))
-      const since = now - win * 60_000
+      const winRaw = String(url.searchParams.get('window') || '').trim().toLowerCase()
+      let win
+      let since
+      if (winRaw === 'today' || winRaw === 'day') {
+        // 当日：按北京时间（UTC+8）当日 00:00 至次日 00:00
+        const bjNow = new Date(now + 8 * 3600_000)
+        since = Date.UTC(bjNow.getUTCFullYear(), bjNow.getUTCMonth(), bjNow.getUTCDate()) - 8 * 3600_000
+        win = 'today'
+      } else {
+        win = Math.min(4320, Math.max(1, Number(winRaw) || 10))
+        since = now - win * 60_000
+      }
       const stations = []
       for (const rec of aprsStore.values()) {
         if (rec.time >= since) stations.push(aprsSummary(rec))

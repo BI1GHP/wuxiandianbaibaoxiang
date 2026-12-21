@@ -120,10 +120,10 @@ object AprsApi {
         )
     }
 
-    suspend fun fetchStations(ctx: Context, windowMin: Int): Result<AprsSnapshot> =
+    suspend fun fetchStations(ctx: Context, window: String = "10"): Result<AprsSnapshot> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val obj = getJson(ctx, "/api/aprs?window=$windowMin")
+                val obj = getJson(ctx, "/api/aprs?window=$window")
                 if (!obj.optBoolean("ok", true)) throw IllegalStateException(obj.optString("error", "服务不可用"))
                 val arr = obj.optJSONArray("stations") ?: JSONArray()
                 val list = ArrayList<AprsStation>()

@@ -48,6 +48,8 @@ class AprsNativeMapView(context: Context) : View(context) {
 
     var onSelect: ((AprsStation?) -> Unit)? = null
     var onNewBeacon: ((AprsStation) -> Unit)? = null
+    var onCenterChanged: ((Double, Double) -> Unit)? = null
+    private var lastCenterNotify = 0L
 
     private val density = resources.displayMetrics.density
     private val scaledDensity = resources.displayMetrics.scaledDensity
@@ -248,9 +250,20 @@ class AprsNativeMapView(context: Context) : View(context) {
         centerLonGcj = normalizeLon(g.second)
         if (zoomTo != null) zoom = zoomTo.coerceIn(2.0, 18.0)
         invalidate()
+        notifyCenter(true)
     }
 
     fun currentZoom(): Double = zoom
+
+    fun currentCenterWgs(): Pair<Double, Double> = gcj02ToWgs84(centerLatGcj, centerLonGcj)
+
+    private fun notifyCenter(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCenterNotify < 90L) return
+        lastCenterNotify = now
+        val w = gcj02ToWgs84(centerLatGcj, centerLonGcj)
+        onCenterChanged?.invoke(w.first, w.second)
+    }
 
     fun zoomBy(delta: Double) {
         zoom = (zoom + delta).coerceIn(2.0, 18.0)
@@ -272,6 +285,7 @@ class AprsNativeMapView(context: Context) : View(context) {
         centerLonGcj = xToLon(cx, z)
         centerLatGcj = yToLat(cy.coerceIn(0.0, world), z).coerceIn(-85.0, 85.0)
         invalidate()
+        notifyCenter()
     }
 
     private fun zoomAround(focusX: Float, focusY: Float, factor: Float) {
@@ -287,6 +301,7 @@ class AprsNativeMapView(context: Context) : View(context) {
         centerLonGcj = normalizeLon(xToLon(cx, zoom))
         centerLatGcj = yToLat(cy.coerceIn(0.0, world), zoom).coerceIn(-85.0, 85.0)
         invalidate()
+        notifyCenter()
     }
 
     private fun screenToGeoGcj(x: Float, y: Float): Pair<Double, Double> {
@@ -380,7 +395,6 @@ class AprsNativeMapView(context: Context) : View(context) {
         drawAnim(canvas, now)
         drawMyLocation(canvas)
         drawStations(canvas, now)
-        drawCoordReadout(canvas)
         if (anim != null) postInvalidateOnAnimation()
     }
 

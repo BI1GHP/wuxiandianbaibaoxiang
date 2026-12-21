@@ -1156,7 +1156,8 @@ body.aprs-standalone #followView{display:none!important}</style>
             <button type="button" data-window="10" class="active">实时</button>
             <button type="button" data-window="30">30 分钟</button>
             <button type="button" data-window="60">1 小时</button>
-            <button type="button" data-window="1440">当日</button>
+            <button type="button" data-window="today">当日</button>
+            <button type="button" data-window="4320">72 小时</button>
           </div>
           <div class="aprs-fleet" id="aprsFleet">
             <div class="aprs-fleet-head">
@@ -3934,7 +3935,7 @@ function refreshFleetData() {
   for (var n = 0; n < list.length; n++) {
     (function (call) {
       pending++;
-      aprsFetch(APRS_API + '?call=' + encodeURIComponent(call) + '&hours=24').then(function (data) {
+      aprsFetch(APRS_API + '?call=' + encodeURIComponent(call) + '&hours=' + aprsTrackHours()).then(function (data) {
         if (reqId !== state.aprsFleetReqId) return;
         if (data && data.ok !== false) {
           if (data.station && aprsMatchesFleet(data.station, terms)) {
@@ -4064,10 +4065,16 @@ function selectAprs(call) {
   refreshAprsTrack(call, true);
 }
 
-/** 拉取选中台站 24 小时轨迹并绘制；focus=true 时自动调整视野到轨迹范围 */
+function aprsTrackHours() {
+  var w = state.aprsWindow;
+  if (w === 'today' || Number(w) >= 1440) return 72;
+  return 24;
+}
+
+/** 拉取选中台站轨迹并绘制；focus=true 时自动调整视野到轨迹范围 */
 function refreshAprsTrack(call, focus) {
   var reqId = ++state.aprsTrackReqId;
-  aprsFetch(APRS_API + '?call=' + encodeURIComponent(call) + '&hours=24').then(function (data) {
+  aprsFetch(APRS_API + '?call=' + encodeURIComponent(call) + '&hours=' + aprsTrackHours()).then(function (data) {
     if (reqId !== state.aprsTrackReqId || state.aprsSelected !== call) return;
     if (!data || data.ok === false) return;
     state.aprsTrack = Array.isArray(data.track) ? data.track : [];
@@ -5780,7 +5787,7 @@ function locateOnMap() {
       done(pos.coords.latitude, pos.coords.longitude, 'GPS 定位', 14);
     }, function () {
       locateByIpForMap(done, fail);
-    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
     return;
   }
   locateByIpForMap(done, fail);
@@ -7729,7 +7736,8 @@ function bindUI() {
   els.aprsFilters.addEventListener('click', function (ev) {
     var btn = ev.target.closest ? ev.target.closest('button') : null;
     if (!btn) return;
-    state.aprsWindow = Number(btn.getAttribute('data-window')) || 10;
+    var winRaw = btn.getAttribute('data-window');
+    state.aprsWindow = winRaw === 'today' ? 'today' : (Number(winRaw) || 10);
     var btns = els.aprsFilters.querySelectorAll('button');
     for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('active', btns[i] === btn);
     loadAprs();

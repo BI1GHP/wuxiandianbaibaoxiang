@@ -167,7 +167,9 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     val prefs = remember { ctx.getSharedPreferences("wc_aprs", Context.MODE_PRIVATE) }
 
     var tab by remember { mutableIntStateOf(0) } // 0 地图 1 信标 2 车队 3 上报
-    var windowMin by remember { mutableIntStateOf(10) }
+    var windowKey by remember { mutableStateOf("10") }
+    var mapCenterLat by remember { mutableStateOf(39.9042) }
+    var mapCenterLon by remember { mutableStateOf(116.4074) }
     var snapshot by remember { mutableStateOf<AprsSnapshot?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -225,7 +227,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     fun loadStations() {
         scope.launch {
             loading = true
-            AprsApi.fetchStations(ctx, windowMin)
+            AprsApi.fetchStations(ctx, windowKey)
                 .onSuccess { snapshot = it; error = "" }
                 .onFailure { error = "加载失败：${it.message}" }
             loading = false
@@ -346,7 +348,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         )
     }
 
-    LaunchedEffect(windowMin) {
+    LaunchedEffect(windowKey) {
         loadStations()
         while (true) {
             delay(10000)
@@ -438,8 +440,15 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                     }
                                 }
                                 onNewBeacon = { st -> post { newBeaconCall = st.call } }
+                                onCenterChanged = { la, lo ->
+                                    mapCenterLat = la
+                                    mapCenterLon = lo
+                                }
                                 post {
                                     mapView = this
+                                    val c = currentCenterWgs()
+                                    mapCenterLat = c.first
+                                    mapCenterLon = c.second
                                     setMyLocation(myLat, myLon)
                                     setStations(visibleStations)
                                 }
@@ -458,13 +467,12 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         }
                     )
 
-                    // 顶部状态条
-                    Row(
+                    // 左上角：状态 + 坐标/网格（固定排布，避免被任何浮层遮挡）
+                    Column(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier
@@ -493,15 +501,32 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                 color = MapPanelText, fontSize = 10.5.sp, fontWeight = FontWeight.Medium
                             )
                         }
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MapPanelBg)
+                                .border(1.dp, MapPanelBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "WGS84 ${fmtLatLon(mapCenterLat, mapCenterLon)}",
+                                color = MapPanelText, fontSize = 10.sp, fontWeight = FontWeight.Medium
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "梅登海德 ${AprsNativeMapView.latLonToGrid(mapCenterLat, mapCenterLon)} · 标准地图",
+                                color = Color(0xFF67E8F9), fontSize = 9.5.sp
+                            )
+                        }
                     }
 
-                    // 新信标提示
+                    // 新信标提示（放在右侧控制按钮下方，避免遮挡左上角坐标/网格）
                     val nc = newBeaconCall
                     if (nc != null) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 48.dp)
+                                .align(Alignment.TopEnd)
+                                .padding(top = 204.dp, end = 10.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(Color(0xF20F2530))
                                 .border(1.dp, Color(0xFF67E8F9), RoundedCornerShape(999.dp))
@@ -594,8 +619,14 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(10 to "实时", 30 to "30分钟", 60 to "1小时", 1440 to "当日").forEach { (w, label) ->
-                                WindowChip(label, windowMin == w) { windowMin = w }
+                            listOf(
+                                "10" to "实时",
+                                "30" to "30分钟",
+                                "60" to "1小时",
+                                "today" to "当日",
+                                "4320" to "72小时"
+                            ).forEach { (w, label) ->
+                                WindowChip(label, windowKey == w) { windowKey = w }
                             }
                         }
                         Spacer(Modifier.height(8.dp))
