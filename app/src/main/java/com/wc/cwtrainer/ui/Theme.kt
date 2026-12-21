@@ -178,23 +178,23 @@ val CyberPalette = WcColors(
     onAccent = Color(0xFF14000A)
 )
 
-/** 皮肤 H：蛤蟆电台（品牌图标同源配色：琥珀纸底 + 咖啡描边 + 蛙绿/电台橙） */
+/** 默认主题：深空玻璃（深空底色 + 青色辉光 + 玻璃面板） */
 val FrogPalette = WcColors(
-    isDark = false,
-    bg = Color(0xFFF2D9A8),
-    surface1 = Color(0xFFFBEFD2),
-    surface2 = Color(0xFFE6C98F),
-    line = Color(0xFFB8935A),
-    accent = Color(0xFF834817),
-    accentAlt = Color(0xFF435F2A),
-    info = Color(0xFF305F52),
-    textMain = Color(0xFF3A2A1A),
-    textDim = Color(0xFF655440),
-    danger = Color(0xFF933B28),
-    ledDim = Color(0xFFD8BE92),
-    metalLight = Color(0xFFFFF6E0),
-    metalDark = Color(0xFFE3CD9F),
-    onAccent = Color(0xFFFFF8EC)
+    isDark = true,
+    bg = Color(0xFF060A12),
+    surface1 = Color(0xFF0D1422),
+    surface2 = Color(0xFF0A111E),
+    line = Color(0xFF1E293B),
+    accent = Color(0xFF38BDF8),
+    accentAlt = Color(0xFF34D399),
+    info = Color(0xFF818CF8),
+    textMain = Color(0xFFF8FAFC),
+    textDim = Color(0xFF94A3B8),
+    danger = Color(0xFFF87171),
+    ledDim = Color(0xFF334155),
+    metalLight = Color(0xFF16243A),
+    metalDark = Color(0xFF060A12),
+    onAccent = Color(0xFF04121E)
 )
 
 fun paletteOf(mode: ThemeMode): WcColors = when (mode) {

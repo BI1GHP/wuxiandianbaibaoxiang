@@ -1008,6 +1008,269 @@ body.is-mobile .caiyun-panel{left:8px;right:8px;bottom:8px;width:auto}
 .caiyun-gate p{margin:6px 0 10px;font-size:11px;color:var(--muted);line-height:1.5}
 .caiyun-gate input{width:100%;margin-bottom:10px}
 .caiyun-gate .gate-actions{display:flex;gap:8px}
+
+/* =========================================================================
+ * 深空玻璃科技风 · 全局主题覆层
+ * ========================================================================= */
+:root{
+  --bg:#060A12;
+  --bg2:#0A111E;
+  --panel:#0D1422;
+  --panel2:#0A111E;
+  --line:#1E293B;
+  --text:#F8FAFC;
+  --muted:#94A3B8;
+  --amber:#38BDF8;
+  --green:#34D399;
+  --danger:#F87171;
+  --cyan:#38BDF8;
+  --indigo:#818CF8;
+}
+body{
+  background:
+    radial-gradient(1100px 520px at 50% -18%, rgba(56,189,248,.10), transparent 62%),
+    radial-gradient(720px 420px at 100% 0%, rgba(129,140,248,.08), transparent 60%),
+    var(--bg);
+}
+.topbar{
+  background:rgba(8,13,23,.88);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+  border-bottom:1px solid rgba(148,163,184,.14);
+}
+.brand-mark{
+  background:radial-gradient(circle at 35% 30%, #7DD3FC, #38BDF8 55%, #2563EB);
+  box-shadow:0 0 18px rgba(56,189,248,.45);
+}
+.brand-mark::after{border-color:rgba(4,18,30,.78)}
+.brand-text small{color:#7C8CA6}
+.view-tabs{background:rgba(13,20,34,.9);border-color:var(--line)}
+.view-tabs button.active{background:rgba(56,189,248,.16);color:#7DD3FC;box-shadow:inset 0 0 0 1px rgba(56,189,248,.35)}
+.home-link,.sidebar-toggle,.btn{
+  background:rgba(13,20,34,.9);border-color:var(--line);color:#CBD5E1;border-radius:10px;
+}
+.home-link:hover,.btn:hover,.sidebar-toggle:hover{
+  border-color:rgba(56,189,248,.45);color:#7DD3FC;background:rgba(56,189,248,.08);
+}
+.sidebar{
+  background:rgba(13,20,34,.92);
+  backdrop-filter:blur(14px);
+  border-right:1px solid var(--line);
+}
+.sidebar-head{border-bottom:1px solid var(--line);color:var(--muted)}
+.card{
+  background:linear-gradient(180deg,rgba(255,255,255,.04),rgba(255,255,255,.012)),var(--panel2);
+  border-color:var(--line);border-radius:16px;
+}
+.card-title{color:#94A3B8}
+.input{background:#080E1A;border-color:var(--line);color:var(--text);border-radius:10px}
+.input:focus{border-color:rgba(56,189,248,.7);box-shadow:0 0 0 3px rgba(56,189,248,.12)}
+.input::placeholder{color:#64748B}
+.chip{background:#080E1A;border-color:var(--line);color:var(--muted)}
+.chip:hover{color:var(--text);border-color:rgba(56,189,248,.4)}
+.chip.active{background:rgba(56,189,248,.14);border-color:rgba(56,189,248,.65);color:#7DD3FC}
+.btn-amber{
+  background:linear-gradient(180deg,#7DD3FC,#38BDF8);
+  border-color:#0EA5E9;color:#04121E;font-weight:700;
+  box-shadow:0 2px 14px rgba(56,189,248,.28);
+}
+.btn-amber:hover{background:linear-gradient(180deg,#A5E3FF,#55C6FA)}
+.check{color:var(--muted)}
+.check input{border-color:#334155;background:#080E1A}
+.check input:checked{border-color:#38BDF8;background:rgba(56,189,248,.14)}
+.check input::before{background:#38BDF8}
+.station-row,.sat-row{background:rgba(11,18,32,.85);border-color:transparent;border-radius:10px}
+.station-row:hover,.sat-row:hover{background:rgba(22,34,54,.96);border-color:rgba(56,189,248,.18)}
+.station-row.selected,.sat-row.selected{border-color:rgba(56,189,248,.62);background:rgba(56,189,248,.10)}
+.sat-el,.station-el{color:#7DD3FC}
+.sat-row.visible{background:rgba(16,28,46,.95);border-color:rgba(56,189,248,.18)}
+.sat-row.visible:hover{background:rgba(22,38,60,.98)}
+.badge.linear,.badge.station{background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.3);color:#7DD3FC}
+.sat-list,.sidebar-body{scrollbar-color:#243247 transparent}
+.sat-list::-webkit-scrollbar-thumb,.sidebar-body::-webkit-scrollbar-thumb{background:#243247;border-radius:8px}
+.detail-panel{
+  background:rgba(10,16,28,.94);border-color:var(--line);border-radius:18px;
+  box-shadow:0 22px 60px rgba(2,6,23,.6);
+}
+.detail-head{background:linear-gradient(180deg,rgba(56,189,248,.07),transparent);border-bottom-color:var(--line)}
+.icon-btn{background:rgba(13,20,34,.9);border-color:var(--line);color:var(--muted);border-radius:9px}
+.icon-btn:hover{color:#7DD3FC;background:rgba(56,189,248,.1)}
+.live-item,.pass-row{background:rgba(8,14,26,.85);border-color:var(--line);border-radius:10px}
+.live-item b.amber,.pass-countdown{color:#7DD3FC}
+.map-status,.map-hud,.map-legend,.globe-hint{
+  background:rgba(8,13,23,.82);border-color:rgba(148,163,184,.18);border-radius:12px;
+  backdrop-filter:blur(14px);
+}
+#toast{background:rgba(10,16,28,.96);border-color:rgba(56,189,248,.32);border-radius:12px}
+.follow-hud{background:rgba(8,13,23,.86);border-color:rgba(148,163,184,.18);border-radius:14px}
+.caiyun-gate{background:#0B1322;border-color:var(--line)}
+.amap-css-station::before{border-color:rgba(56,189,248,.4);box-shadow:0 0 20px rgba(56,189,248,.25)}
+.amap-css-halo{background:radial-gradient(circle,rgba(56,189,248,.32),rgba(56,189,248,0) 68%)}
+.amap-css-label{background:rgba(255,255,255,.92);border-color:rgba(15,23,42,.1);color:#0F172A}
+.sat-row.selected .sat-el{color:#38BDF8}
+
+/* ---------- APRS 独立页：紧凑顶栏，把高度还给地图 ---------- */
+body.aprs-standalone .topbar{height:48px;min-height:48px;padding:0 12px}
+body.aprs-standalone .brand-mark{width:26px;height:26px;border-radius:8px}
+body.aprs-standalone .brand-text b{font-size:13.5px}
+body.aprs-standalone .brand-text small{font-size:9.5px;letter-spacing:.08em}
+body.aprs-standalone .clock{font-size:10px}
+body.aprs-standalone .home-link{height:28px;padding:0 10px;font-size:11px}
+
+/* ---------- 地图浮层：白玻璃浅色 ---------- */
+#mapView .aprs-panel,
+#mapView .aprs-modes,
+#mapView .layer-toggle,
+#mapView .layer-panel,
+#mapView .map-zoom button,
+#mapView .map-coord,
+#mapView .aprs-density,
+#mapView .aprs-popup{
+  background:rgba(255,255,255,.90);
+  border-color:rgba(15,23,42,.10);
+  color:#0F172A;
+  box-shadow:0 14px 36px rgba(2,6,23,.18);
+  backdrop-filter:blur(16px) saturate(1.35);
+  -webkit-backdrop-filter:blur(16px) saturate(1.35);
+}
+#mapView .aprs-panel{
+  left:12px;top:12px;width:304px;max-height:calc(100% - 72px);
+  padding:12px;border-radius:18px;
+}
+#mapView .aprs-panel.collapsed{max-height:none}
+#mapView .aprs-top .input{
+  background:rgba(241,245,249,.96);border-color:rgba(15,23,42,.08);color:#0F172A;
+  border-radius:10px;padding:7px 10px;
+}
+#mapView .aprs-top .input::placeholder{color:#94A3B8}
+#mapView .aprs-top .input:focus{border-color:#38BDF8;box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+#mapView .aprs-panel .btn{
+  background:rgba(241,245,249,.96);border-color:rgba(15,23,42,.08);color:#334155;
+  border-radius:10px;font-weight:600;
+}
+#mapView .aprs-panel .btn:hover{background:#E2E8F0;border-color:#CBD5E1;color:#0F172A}
+#mapView .aprs-filters button{
+  background:rgba(241,245,249,.92);border-color:rgba(15,23,42,.08);color:#475569;
+  padding:5px 10px;font-size:10.5px;
+}
+#mapView .aprs-filters button:hover{color:#0F172A;border-color:rgba(56,189,248,.45)}
+#mapView .aprs-filters button.active{background:#0F172A;border-color:#0F172A;color:#fff;font-weight:600}
+#mapView .aprs-meta{color:#64748B}
+#mapView .aprs-status{color:#059669}
+#mapView .aprs-status::before{background:#10B981;box-shadow:0 0 6px rgba(16,185,129,.7)}
+#mapView .aprs-status.warn{color:#B45309}
+#mapView .aprs-status.warn::before{background:#F59E0B;box-shadow:0 0 6px rgba(245,158,11,.7)}
+#mapView .aprs-status.off{color:#DC2626}
+#mapView .aprs-status.off::before{background:#EF4444;box-shadow:none}
+#mapView .aprs-list{scrollbar-color:rgba(100,116,139,.4) transparent;gap:4px;margin-top:8px}
+#mapView .aprs-list::-webkit-scrollbar-thumb{background:rgba(100,116,139,.35)}
+#mapView .aprs-row{
+  background:rgba(248,250,252,.92);border-color:rgba(15,23,42,.06);color:#0F172A;
+  border-radius:10px;padding:7px 9px;
+}
+#mapView .aprs-row:hover{background:#F1F5F9;border-color:rgba(56,189,248,.4)}
+#mapView .aprs-row.selected{background:#E0F2FE;border-color:#38BDF8}
+#mapView .aprs-call{color:#0F172A}
+#mapView .aprs-time,#mapView .aprs-sub{color:#64748B}
+#mapView .aprs-empty{color:#64748B}
+#mapView .aprs-fleet-on,#mapView .aprs-fleet-empty,#mapView .aprs-heat-check{color:#475569}
+#mapView .aprs-fleet.active .aprs-fleet-on{color:#0369A1}
+#mapView .aprs-fleet-lock{color:#0369A1}
+#mapView .aprs-fleet-add .input{background:rgba(241,245,249,.96);border-color:rgba(15,23,42,.08);color:#0F172A}
+#mapView .aprs-fleet-tag{background:#E0F2FE;border-color:#7DD3FC;color:#0369A1}
+#mapView .aprs-fleet-del{color:#0369A1}
+#mapView .aprs-fleet-del:hover{color:#0F172A}
+#mapView .aprs-heat-check input{accent-color:#0EA5E9}
+#mapView .aprs-modes button{color:#475569}
+#mapView .aprs-modes button:hover{color:#0F172A}
+#mapView .aprs-modes button.active{background:#0F172A;color:#fff;box-shadow:none}
+#mapView .layer-toggle{color:#334155;font-weight:600}
+#mapView .layer-toggle:hover{color:#0369A1}
+#mapView .layer-toggle.open{color:#0369A1;border-color:rgba(56,189,248,.5);background:rgba(255,255,255,.96)}
+#mapView .layer-panel{background:rgba(255,255,255,.95);border-radius:16px}
+#mapView .layer-panel .basemap-switch button{color:#475569}
+#mapView .layer-panel .basemap-switch button.active{background:rgba(56,189,248,.16);color:#0369A1;box-shadow:inset 0 0 0 1px rgba(56,189,248,.45)}
+#mapView .layer-panel .map-switch button{color:#475569}
+#mapView .layer-panel .map-switch button.active{background:#0F172A;color:#fff;box-shadow:none}
+#mapView .map-zoom{gap:8px}
+#mapView .map-zoom button{
+  width:42px;height:42px;border-radius:14px;color:#0F172A;font-size:19px;
+  transition:transform .12s,color .15s,border-color .15s;
+}
+#mapView .map-zoom button:hover{color:#0369A1;border-color:rgba(56,189,248,.55);transform:translateY(-1px)}
+#mapView .map-zoom button.active{color:#0369A1;border-color:rgba(56,189,248,.55);background:#E0F2FE}
+#mapView .map-coord{
+  left:50%;bottom:12px;transform:translateX(-50%);
+  max-width:calc(100% - 340px);padding:7px 13px;border-radius:999px;
+  color:#0F172A;font-size:10.5px;text-align:center;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
+}
+#mapView .aprs-density{
+  left:50%;bottom:48px;transform:translateX(-50%);
+  background:rgba(255,255,255,.92);color:#334155;border-color:rgba(15,23,42,.08);
+  font-size:10.5px;
+}
+#mapView .aprs-popup{
+  width:330px;border-radius:18px;padding:12px 14px;color:#0F172A;
+  box-shadow:0 20px 48px rgba(2,6,23,.24);
+}
+#mapView .aprs-popup-call{color:#0F172A;font-size:14px}
+#mapView .aprs-popup-sub{color:#64748B}
+#mapView .aprs-popup-close{
+  top:6px;right:6px;width:24px;height:24px;border-radius:8px;
+  background:#F1F5F9;color:#64748B;font-size:15px;display:flex;align-items:center;justify-content:center;
+}
+#mapView .aprs-popup-close:hover{color:#0F172A;background:#E2E8F0}
+#mapView .aprs-popup-grid span:nth-child(odd){color:#64748B}
+#mapView .aprs-popup-grid span:nth-child(even){color:#0F172A}
+#mapView .aprs-popup-btn{
+  border-radius:10px;background:#F1F5F9;border-color:rgba(15,23,42,.08);
+  color:#334155;font-weight:600;padding:7px 9px;
+}
+#mapView .aprs-popup-btn:hover{background:#E2E8F0;color:#0F172A}
+#mapView .aprs-popup-btn.active{background:#E0F2FE;border-color:#38BDF8;color:#0369A1}
+#mapView .aprs-popup-btn.nav{background:#0EA5E9;border-color:#0284C7;color:#fff}
+#mapView .aprs-popup-btn.nav:hover{background:#0284C7;color:#fff}
+.amap-aprs-item .aprs-label{
+  background:rgba(255,255,255,.92);border-color:rgba(15,23,42,.08);color:#0F172A;
+  box-shadow:0 2px 8px rgba(2,6,23,.12);
+}
+.aprs-popup.dock-bottom{
+  left:8px!important;right:8px;top:auto!important;bottom:8px;
+  width:auto;max-width:none;max-height:46vh;border-radius:20px;
+}
+
+/* 平板：略微收窄左侧面板 */
+@media (min-width:761px) and (max-width:1100px){
+  #mapView .aprs-panel{width:280px}
+  #mapView .map-coord{max-width:calc(100% - 310px)}
+}
+
+/* 手机端：白玻璃底部抽屉 + 避让布局，杜绝遮挡叠加 */
+@media (max-width:760px){
+  body.aprs-standalone .topbar{height:48px;min-height:48px}
+  #mapView .aprs-panel{
+    left:8px;right:8px;bottom:8px;top:auto;width:auto;max-height:42vh;z-index:23;
+    border-radius:20px;padding:10px 12px;
+  }
+  #mapView .aprs-panel.collapsed{max-height:none}
+  #mapView .aprs-modes{left:8px;top:58px;transform:none;z-index:24}
+  #mapView .aprs-modes button{padding:4px 12px}
+  #mapView .map-coord{
+    left:8px;right:64px;top:8px;bottom:auto;transform:none;
+    max-width:none;font-size:9.5px;line-height:1.35;border-radius:12px;
+    padding:6px 9px;white-space:normal;text-align:left;z-index:20;
+  }
+  #mapView .aprs-density{
+    left:8px;right:8px;bottom:calc(42vh + 16px);transform:none;
+    max-width:none;white-space:normal;text-align:center;font-size:9.5px;z-index:22;
+  }
+  #mapView .map-zoom{right:8px;top:26%}
+  #mapView .map-zoom button{width:36px;height:36px;border-radius:12px;font-size:17px}
+  #mapView .layer-toggle{right:8px;top:8px}
+  #mapView .aprs-popup{width:auto;max-width:calc(100% - 16px);border-radius:18px}
+  body.aprs-standalone .home-link{font-size:11px;padding:0 9px}
+}
 /* 独立 APRS 页面：隐藏卫星追踪相关界面，仅保留 APRS 功能 */
 body.aprs-standalone .sidebar,
 body.aprs-standalone .sidebar-reopen,
@@ -1119,7 +1382,6 @@ body.aprs-standalone #followView{display:none!important}</style>
       <section class="view active" id="mapView">
         <canvas id="mapCanvas"></canvas>
         <div id="amapContainer"></div>
-
         <button type="button" class="layer-toggle" id="layerToggle" aria-expanded="false" aria-controls="layerPanel">☰ 图层</button>
         <div class="layer-panel" id="layerPanel">
         <div class="map-switch" id="mapModeSwitch" role="tablist" aria-label="地图图层">
@@ -3767,6 +4029,14 @@ function showAprsInfo(st) {
   el.classList.add('show');
   var mw = els.mapView.clientWidth;
   var mh = els.mapView.clientHeight;
+  // 窄屏：详情卡停靠底部，避免遮挡信标与地图控件
+  if (mw <= 760) {
+    el.classList.add('dock-bottom');
+    el.style.left = '8px';
+    el.style.top = 'auto';
+    return;
+  }
+  el.classList.remove('dock-bottom');
   var pw = el.offsetWidth || 300, ph = el.offsetHeight || 150;
   var mv = els.mapView.getBoundingClientRect();
   var minLeft = 8;
@@ -7925,8 +8195,7 @@ function init() {
     setMapMode('aprs');
     setTimeout(function () { autoLocate(true); }, 600);
     return;
-  }
-  updateClock();
+  }  updateClock();
   bindUI();
   bindMapEvents();
   setLocation(state.lat, state.lon, { source: '默认 · 北京' });

@@ -1,30 +1,30 @@
 :root {
-  /* field（默认深色） */
-  --bg: #12161c;
-  --surface: #1e242d;
-  --surface2: #0a0d11;
-  --line: #2a3240;
-  --amber: #ffc857;
-  --green: #3ddc97;
-  --red: #f44;
-  --text: #e6edf7;
-  --dim: #7a8599;
-  --glow: #1b2530;
+  /* 深空玻璃（默认） */
+  --bg: #060A12;
+  --surface: #0D1422;
+  --surface2: #0A111E;
+  --line: #1E293B;
+  --amber: #38BDF8;
+  --green: #34D399;
+  --red: #F87171;
+  --text: #F8FAFC;
+  --dim: #94A3B8;
+  --glow: #0f1c2e;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/* 米色纸感 */
+/* 深空玻璃（与默认一致，兼容旧版 frog 主题键） */
 [data-theme="frog"] {
-  --bg: #f2d9a8;
-  --surface: #fbefd2;
-  --surface2: #e6c98f;
-  --line: #c9a46a;
-  --amber: #d97a2b;
-  --green: #6e9b45;
-  --red: #b84a32;
-  --text: #3a2a1a;
-  --dim: #8a7357;
-  --glow: #fff3d6;
+  --bg: #060A12;
+  --surface: #0D1422;
+  --surface2: #0A111E;
+  --line: #1E293B;
+  --amber: #38BDF8;
+  --green: #34D399;
+  --red: #F87171;
+  --text: #F8FAFC;
+  --dim: #94A3B8;
+  --glow: #0f1c2e;
 }
 
 /* 绿色 LED */
@@ -113,8 +113,8 @@ body { display: flex; justify-content: center; padding: 20px 14px 48px; }
 }
 .chip:hover { border-color: #3c4757; }
 .chip.on {
-  background: rgba(255, 200, 87, .14);
-  border-color: rgba(255, 200, 87, .65);
+  background: rgba(56, 189, 248, .14);
+  border-color: rgba(56, 189, 248, .65);
   color: var(--amber);
 }
 

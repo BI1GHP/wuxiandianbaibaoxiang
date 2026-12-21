@@ -127,18 +127,22 @@ private fun ToolTile(
 ) {
     Column(
         modifier = modifier
-            .height(124.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Surface1)
-            .border(1.dp, Line, RoundedCornerShape(16.dp))
+            .height(126.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.16f), Surface1)
+                )
+            )
+            .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
             .clickable { onClick() }
-            .padding(13.dp)
+            .padding(14.dp)
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(accent.copy(alpha = 0.14f))
-                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(accent.copy(alpha = 0.18f))
+                .padding(horizontal = 7.dp, vertical = 3.dp)
         ) {
             Text(
                 text = glyph,

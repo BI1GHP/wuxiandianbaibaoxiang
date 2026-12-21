@@ -3,15 +3,18 @@ package com.wc.cwtrainer.ui.screens
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,9 +23,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -42,10 +48,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -57,10 +70,9 @@ import com.wc.cwtrainer.core.AprsTrackPoint
 import com.wc.cwtrainer.core.AprsUploader
 import com.wc.cwtrainer.core.PhoneLocation
 import com.wc.cwtrainer.ui.Amber
-import com.wc.cwtrainer.ui.Cyan
+import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.Green
 import com.wc.cwtrainer.ui.Line
-import com.wc.cwtrainer.ui.ScreenHeader
 import com.wc.cwtrainer.ui.SectionCard
 import com.wc.cwtrainer.ui.SectionTitle
 import com.wc.cwtrainer.ui.Surface1
@@ -133,11 +145,24 @@ private fun matchesFleet(st: AprsStation, terms: List<String>): Boolean {
     return false
 }
 
-// 地图浮层固定高对比配色，避免受 App 主题底色影响看不清
-private val MapPanelBg = Color(0xF2111820)
-private val MapPanelBorder = Color(0xFF566579)
-private val MapPanelText = Color(0xFFFFFFFF)
-private val MapPanelSub = Color(0xFFC9D4E3)
+private fun windowLabel(key: String): String = when (key) {
+    "10" -> "实时 10 分钟"
+    "30" -> "近 30 分钟"
+    "60" -> "近 1 小时"
+    "today" -> "当日 24 小时"
+    "4320" -> "近 72 小时"
+    else -> "实时"
+}
+
+// 地图白玻璃浮层配色：浅色半透明底 + 深色文字，保证在标准地图上清晰可读
+private val GlassBg = Color(0xF5FFFFFF)
+private val GlassBgSoft = Color(0xEBFFFFFF)
+private val GlassBorder = Color(0x2B0F172A)
+private val GlassText = Color(0xFF0F172A)
+private val GlassSub = Color(0xFF475569)
+private val GlassAccent = Color(0xFF0369A1)
+private val GlassGreen = Color(0xFF059669)
+private val GlassRed = Color(0xFFDC2626)
 
 private fun openAmapNavigation(ctx: Context, fromLat: Double?, fromLon: Double?, st: AprsStation) {
     val to = "${st.lon},${st.lat},${Uri.encode(st.call)}"
@@ -153,12 +178,10 @@ private fun openAmapNavigation(ctx: Context, fromLat: Double?, fromLon: Double?,
 }
 
 /**
- * 独立 APRS 模块（原生实现，不依赖网页版 / WebView）：
- * - 地图：原生 View 加载高德标准地图瓦片，支持拖动、缩放、点击信标、轨迹、新信标动画；
- * - 信标：列表 / 搜索 / 时间窗；
- * - 车队：列表添加删除、锁定过滤；
- * - 上报：手机定位、信标样式、SSID、APRS-IS 验证码与 IGATE；
- * - 蓝牙手台 / 音频信标接入入口。
+ * 独立 APRS 模块（原生地图 + 白玻璃浮层）：
+ * - 地图全屏铺底，左上状态/坐标卡、右侧竖向控制、底部可展开信标抽屉；
+ * - 选中信标弹出白玻璃详情卡（信息双列网格 + 路径 + 操作按钮）；
+ * - 车队 / 上报为独立面板，从抽屉入口进入。
  */
 @Composable
 fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
@@ -166,7 +189,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences("wc_aprs", Context.MODE_PRIVATE) }
 
-    var tab by remember { mutableIntStateOf(0) } // 0 地图 1 信标 2 车队 3 上报
+    var panel by remember { mutableIntStateOf(0) } // 0 地图 1 车队 2 上报
+    var sheetExpanded by remember { mutableStateOf(false) }
     var windowKey by remember { mutableStateOf("10") }
     var mapCenterLat by remember { mutableStateOf(39.9042) }
     var mapCenterLon by remember { mutableStateOf(116.4074) }
@@ -262,7 +286,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         selectedCall = st.call
         selectedStation = st
         focusCall = st.call
-        tab = 0
+        panel = 0
+        sheetExpanded = false
         loadTrackFor(st.call)
     }
 
@@ -365,10 +390,10 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         it.call.contains(search.trim(), true) || it.comment.contains(search.trim(), true)
     }
 
-    // 从列表点击信标后，地图页创建/更新时居中并播放动画
-    LaunchedEffect(focusCall, tab, mapView) {
+    // 从列表点击信标后，地图居中并播放动画
+    LaunchedEffect(focusCall, panel, mapView) {
         val fc = focusCall ?: return@LaunchedEffect
-        if (tab != 0) return@LaunchedEffect
+        if (panel != 0) return@LaunchedEffect
         val view = mapView ?: return@LaunchedEffect
         val st = visibleStations.firstOrNull { it.call.equals(fc, true) }
             ?: stations.firstOrNull { it.call.equals(fc, true) }
@@ -378,9 +403,9 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         focusCall = null
     }
 
-    LaunchedEffect(mapView, myLat, myLon, tab) {
+    LaunchedEffect(mapView, myLat, myLon, panel) {
         val view = mapView ?: return@LaunchedEffect
-        if (tab != 0) return@LaunchedEffect
+        if (panel != 0) return@LaunchedEffect
         if (myLat != null && myLon != null && !centeredOnMe && selectedCall == null) {
             view.centerOn(myLat!!, myLon!!, 9.0)
             centeredOnMe = true
@@ -393,482 +418,622 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         if (newBeaconCall == call) newBeaconCall = null
     }
 
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader(
-            title = "APRS 信标",
-            subtitle = "APRS · NATIVE MAP",
-            onBack = onBack,
-            status = if (snapshot?.connected == false) "OFFLINE" else if (snapshot == null) "SYNC" else "LIVE"
+    BoxWithConstraints(Modifier.fillMaxSize().background(Bg)) {
+        val sheetMaxHeight = maxHeight * 0.62f
+
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { c ->
+                AprsNativeMapView(c).apply {
+                    onSelect = { st ->
+                        if (st != null) {
+                            selectedCall = st.call
+                            selectedStation = st
+                            sheetExpanded = false
+                            loadTrackFor(st.call)
+                        } else {
+                            selectedCall = null
+                            selectedStation = null
+                            track = emptyList()
+                            trackLoading = false
+                        }
+                    }
+                    onNewBeacon = { st -> post { newBeaconCall = st.call } }
+                    onCenterChanged = { la, lo ->
+                        mapCenterLat = la
+                        mapCenterLon = lo
+                    }
+                    post {
+                        mapView = this
+                        val c0 = currentCenterWgs()
+                        mapCenterLat = c0.first
+                        mapCenterLon = c0.second
+                        setMyLocation(myLat, myLon)
+                        setStations(visibleStations)
+                    }
+                }
+            },
+            update = { view ->
+                view.setStations(visibleStations)
+                view.setMyLocation(myLat, myLon)
+                if (selectedCall != null) {
+                    view.selectStation(selectedCall, false)
+                    view.setTrack(track)
+                } else {
+                    view.selectStation(null, false)
+                    view.setTrack(emptyList())
+                }
+            }
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            TabPill("地图", tab == 0, Modifier.weight(1f)) { tab = 0 }
-            TabPill("信标", tab == 1, Modifier.weight(1f)) { tab = 1 }
-            TabPill("车队", tab == 2, Modifier.weight(1f)) { tab = 2 }
-            TabPill("上报", tab == 3, Modifier.weight(1f)) { tab = 3 }
-        }
-
-        when (tab) {
-            0 -> {
-                Box(
+        if (panel == 0) {
+            // ---------- 顶部：返回 + 状态 / 坐标玻璃卡 ----------
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GlassCircleButton("‹", 42.dp, 24.sp) { onBack() }
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
                         .weight(1f)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Surface1)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(GlassBg)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { c ->
-                            AprsNativeMapView(c).apply {
-                                onSelect = { st ->
-                                    if (st != null) {
-                                        selectedCall = st.call
-                                        selectedStation = st
-                                        loadTrackFor(st.call)
-                                    } else {
-                                        selectedCall = null
-                                        selectedStation = null
-                                        track = emptyList()
-                                        trackLoading = false
-                                    }
-                                }
-                                onNewBeacon = { st -> post { newBeaconCall = st.call } }
-                                onCenterChanged = { la, lo ->
-                                    mapCenterLat = la
-                                    mapCenterLon = lo
-                                }
-                                post {
-                                    mapView = this
-                                    val c = currentCenterWgs()
-                                    mapCenterLat = c.first
-                                    mapCenterLon = c.second
-                                    setMyLocation(myLat, myLon)
-                                    setStations(visibleStations)
-                                }
-                            }
-                        },
-                        update = { view ->
-                            view.setStations(visibleStations)
-                            view.setMyLocation(myLat, myLon)
-                            if (selectedCall != null) {
-                                view.selectStation(selectedCall, false)
-                                view.setTrack(track)
-                            } else {
-                                view.selectStation(null, false)
-                                view.setTrack(emptyList())
-                            }
-                        }
-                    )
-
-                    // 左上角：状态 + 坐标/网格（固定排布，避免被任何浮层遮挡）
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MapPanelBg)
-                                .border(1.dp, MapPanelBorder, RoundedCornerShape(999.dp))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                Modifier
-                                    .width(7.dp)
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(50))
-                                    .background(if (snapshot?.connected == false) Color(0xFFFF7A7A) else Color(0xFF4ADE80))
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = buildString {
-                                    if (snapshot == null) append("加载中…")
-                                    else if (snapshot?.connected == false) append("APRS-IS 未连接")
-                                    else append("实时接收")
-                                    append(" · ${visibleStations.size} 台")
-                                    if (fleetOn) append(" · 车队")
-                                },
-                                color = MapPanelText, fontSize = 10.5.sp, fontWeight = FontWeight.Medium
-                            )
-                        }
-                        Column(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MapPanelBg)
-                                .border(1.dp, MapPanelBorder, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 9.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "WGS84 ${fmtLatLon(mapCenterLat, mapCenterLon)}",
-                                color = MapPanelText, fontSize = 10.sp, fontWeight = FontWeight.Medium
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "梅登海德 ${AprsNativeMapView.latLonToGrid(mapCenterLat, mapCenterLon)} · 标准地图",
-                                color = Color(0xFF67E8F9), fontSize = 9.5.sp
-                            )
-                        }
-                    }
-
-                    // 新信标提示（放在右侧控制按钮下方，避免遮挡左上角坐标/网格）
-                    val nc = newBeaconCall
-                    if (nc != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val ok = snapshot?.connected != false
                         Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 204.dp, end = 10.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xF20F2530))
-                                .border(1.dp, Color(0xFF67E8F9), RoundedCornerShape(999.dp))
-                                .clickable {
-                                    val st = stations.firstOrNull { it.call.equals(nc, true) }
-                                    if (st != null) selectFromList(st)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text("新信标 $nc", color = Color(0xFFE6FBFF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    // 右侧地图控制
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        MapCtrlButton("+") { mapView?.zoomBy(1.0) }
-                        MapCtrlButton("−") { mapView?.zoomBy(-1.0) }
-                        MapCtrlButton("◎") {
-                            val la = myLat
-                            val lo = myLon
-                            if (la != null && lo != null) {
-                                mapView?.centerOn(la, lo, 14.0)
-                                centeredOnMe = true
-                            } else {
-                                locatePhone(true)
-                            }
-                        }
-                        MapCtrlButton("⌖") {
-                            val st = selectedStation
-                            if (st != null) mapView?.centerOn(st.lat, st.lon, max(mapView?.currentZoom() ?: 10.0, 10.0))
-                        }
-                    }
-
-                    // 底部：选中信标详情卡 / 提示
-                    val st = selectedStation
-                    if (st != null) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(8.dp)
-                        ) {
-                            SelectedBeaconCard(
-                                st = st,
-                                myLat = myLat,
-                                myLon = myLon,
-                                trackCount = track.size,
-                                trackLoading = trackLoading,
-                                onReplay = { mapView?.selectStation(st.call, true) },
-                                onRefreshTrack = { loadTrackFor(st.call) },
-                                onNavigate = { openAmapNavigation(ctx, myLat, myLon, st) },
-                                onClose = { clearSelection() }
-                            )
-                        }
-                    } else {
-                        Text(
-                            "点击信标查看详情 · 拖动平移 · 双指缩放",
-                            color = MapPanelText,
-                            fontSize = 10.5.sp,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 12.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0xE6111820))
-                                .border(1.dp, MapPanelBorder, RoundedCornerShape(999.dp))
-                                .padding(horizontal = 11.dp, vertical = 5.dp)
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (ok) GlassGreen else GlassRed)
                         )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = buildString {
+                                if (snapshot == null) append("正在同步信标")
+                                else if (snapshot?.connected == false) append("APRS-IS 未连接")
+                                else append("实时接收")
+                                if (fleetOn) append(" · 车队")
+                            },
+                            color = GlassText,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "${visibleStations.size} 台",
+                            color = GlassAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "WGS84 ${fmtLatLon(mapCenterLat, mapCenterLon)}",
+                        color = GlassText,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "梅登海德 ${AprsNativeMapView.latLonToGrid(mapCenterLat, mapCenterLon)} · 高德标准底图",
+                        color = GlassSub,
+                        fontSize = 9.5.sp,
+                        maxLines = 1
+                    )
+                    if (error.isNotBlank()) {
+                        Text(error, color = GlassRed, fontSize = 9.5.sp, maxLines = 1)
                     }
                 }
             }
 
-            1 -> {
+            // ---------- 右侧竖向地图控制 ----------
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 104.dp, end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GlassSquareButton("+") { mapView?.zoomBy(1.0) }
+                GlassSquareButton("−") { mapView?.zoomBy(-1.0) }
+                GlassSquareButton("◎") {
+                    val la = myLat
+                    val lo = myLon
+                    if (la != null && lo != null) {
+                        mapView?.centerOn(la, lo, 14.0)
+                        centeredOnMe = true
+                    } else {
+                        locatePhone(true)
+                    }
+                }
+                GlassSquareButton("⌖") {
+                    val st = selectedStation
+                    if (st != null) {
+                        mapView?.centerOn(st.lat, st.lon, max(mapView?.currentZoom() ?: 10.0, 10.0))
+                    }
+                }
+            }
+
+            // ---------- 新信标提示 ----------
+            val nc = newBeaconCall
+            if (nc != null) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 108.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(GlassBg)
+                        .border(1.dp, Color(0x5538BDF8), RoundedCornerShape(999.dp))
+                        .clickable {
+                            val st = stations.firstOrNull { it.call.equals(nc, true) }
+                            if (st != null) selectFromList(st)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF0EA5E9)))
+                    Spacer(Modifier.width(6.dp))
+                    Text("新信标 $nc", color = GlassText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // ---------- 底部：选中详情卡 / 可展开信标抽屉 ----------
+            val st = selectedStation
+            if (st != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(10.dp)
+                ) {
+                    SelectedBeaconCard(
+                        st = st,
+                        myLat = myLat,
+                        myLon = myLon,
+                        trackCount = track.size,
+                        trackLoading = trackLoading,
+                        onReplay = { mapView?.selectStation(st.call, true) },
+                        onRefreshTrack = { loadTrackFor(st.call) },
+                        onNavigate = { openAmapNavigation(ctx, myLat, myLon, st) },
+                        onClose = { clearSelection() }
+                    )
+                }
+            } else {
+                val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .then(if (sheetExpanded) Modifier.height(sheetMaxHeight) else Modifier)
+                        .clip(sheetShape)
+                        .background(GlassBg)
+                        .border(1.dp, GlassBorder, sheetShape)
+                        .padding(horizontal = 14.dp)
                 ) {
-                    Spacer(Modifier.height(6.dp))
-                    StatusCard(snapshot, stations.size, afterFleet.size, fleetOn, loading, error) { loadStations() }
-                    Spacer(Modifier.height(10.dp))
-                    SectionCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(
-                                "10" to "实时",
-                                "30" to "30分钟",
-                                "60" to "1小时",
-                                "today" to "当日",
-                                "4320" to "72小时"
-                            ).forEach { (w, label) ->
-                                WindowChip(label, windowKey == w) { windowKey = w }
+                    // 拖动手柄（点击展开 / 收起）
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { sheetExpanded = !sheetExpanded }
+                            .padding(top = 9.dp, bottom = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier
+                                .width(38.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x330F172A))
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = if (fleetOn) "车队信标" else "信标列表",
+                                color = GlassText,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            val upd = snapshot?.updatedAt?.takeIf { it > 0 }?.let { " · 更新 ${fmtAgo(it)}" } ?: ""
+                            Text(
+                                text = "${windowLabel(windowKey)} · ${visibleStations.size} 台$upd",
+                                color = GlassSub,
+                                fontSize = 10.sp,
+                                maxLines = 1
+                            )
+                        }
+                        GlassMiniButton("车队") { panel = 1; sheetExpanded = false }
+                        Spacer(Modifier.width(6.dp))
+                        GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
+                        Spacer(Modifier.width(6.dp))
+                        GlassCircleButton(if (sheetExpanded) "⌄" else "⌃", 34.dp, 16.sp) {
+                            sheetExpanded = !sheetExpanded
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "10" to "实时",
+                            "30" to "30分",
+                            "60" to "1时",
+                            "today" to "当日",
+                            "4320" to "72时"
+                        ).forEach { (w, label) ->
+                            GlassChip(label, windowKey == w) { windowKey = w }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    GlassSearchField(
+                        value = search,
+                        placeholder = "搜索呼号 / 报文内容",
+                        modifier = Modifier.fillMaxWidth()
+                    ) { search = it }
+                    if (sheetExpanded) {
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(GlassBorder))
+                        if (visibleStations.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (loading) "正在加载信标…"
+                                    else if (fleetOn) "车队模式已开启，请到「车队」添加呼号或名称"
+                                    else "当前时间窗内无信标",
+                                    color = GlassSub, fontSize = 11.sp
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(top = 6.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                visibleStations.take(150).forEach { item ->
+                                    StationRow(
+                                        st = item, myLat = myLat, myLon = myLon,
+                                        selected = selectedCall == item.call, light = true
+                                    ) { selectFromList(item) }
+                                }
+                                if (visibleStations.size > 150) {
+                                    Text(
+                                        "仅显示前 150 台，共 ${visibleStations.size} 台",
+                                        color = GlassSub, fontSize = 10.sp,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        CompactInput(
-                            value = search,
-                            placeholder = "搜索呼号 / 报文内容",
-                            modifier = Modifier.fillMaxWidth()
-                        ) { search = it }
-                        Spacer(Modifier.height(8.dp))
-                        if (visibleStations.isEmpty()) {
-                            EmptyHint(
-                                if (loading) "正在加载信标…"
-                                else if (fleetOn) "车队模式已开启，请在“车队”页添加呼号或名称"
-                                else "当前时间窗内无信标"
-                            )
-                        } else {
-                            visibleStations.take(150).forEach { item ->
-                                StationRow(item, myLat, myLon, selectedCall == item.call) { selectFromList(item) }
+                    } else {
+                        Spacer(Modifier.height(7.dp))
+                        Text(
+                            "点击地图信标查看详情 · 上滑展开列表 · 拖动平移 · 双指缩放",
+                            color = GlassSub,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            // ---------- 车队 / 上报 独立面板 ----------
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Bg)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Surface1)
+                            .border(1.dp, Line, CircleShape)
+                            .clickable { panel = 0 },
+                        contentAlignment = Alignment.Center
+                    ) { Text("‹", color = TextMain, fontSize = 22.sp) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = if (panel == 1) "车队" else "上报位置",
+                            color = TextMain,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (panel == 1) "FLEET · LOCK MODE" else "UPLOAD · POSITION",
+                            color = TextDim,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 1.6.sp
+                        )
+                    }
+                }
+
+                if (panel == 1) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        SectionCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = fleetOn, onCheckedChange = {
+                                    fleetOn = it
+                                    saveFleet()
+                                })
+                                Text("车队模式", color = if (fleetOn) Amber else TextDim, fontSize = 12.sp)
+                                Spacer(Modifier.weight(1f))
+                                if (fleetOn) Text("已锁定 · 取消勾选退出", color = Amber, fontSize = 10.sp)
                             }
-                            if (visibleStations.size > 150) {
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                CompactInput(
+                                    value = fleetInput,
+                                    placeholder = "输入呼号或名称后点添加",
+                                    modifier = Modifier.weight(1f),
+                                    imeAction = ImeAction.Done,
+                                    onDone = {
+                                        addFleet(fleetInput, fleetList) { fleetInput = ""; saveFleet() }
+                                    }
+                                ) { fleetInput = it }
+                                SmallButton("添加") {
+                                    addFleet(fleetInput, fleetList) { fleetInput = ""; saveFleet() }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            if (fleetList.isEmpty()) {
+                                Text("尚未添加车队成员", color = TextDim, fontSize = 10.sp)
+                            } else {
+                                fleetList.forEach { term ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 3.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Surface2)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(term, color = Amber, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                        SmallButton("删除") {
+                                            fleetList.remove(term)
+                                            saveFleet()
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                if (fleetOn) "仅显示列表内呼号/名称对应的信标，其余屏蔽；取消勾选“车队模式”退出锁定。"
+                                else "勾选“车队模式”后进入锁定状态，只显示列表内呼号或名称的信标。",
+                                color = TextDim, fontSize = 10.sp, lineHeight = 15.sp
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (fleetOn) {
+                            SectionCard {
+                                SectionTitle("车队信标", trailing = "${visibleStations.size} 台")
+                                Spacer(Modifier.height(4.dp))
+                                if (visibleStations.isEmpty()) {
+                                    EmptyHint(if (fleetList.isEmpty()) "请先在上方列表添加呼号或名称" else "车队台站当前无数据，稍候自动刷新")
+                                } else {
+                                    visibleStations.forEach { item ->
+                                        StationRow(item, myLat, myLon, selectedCall == item.call, light = false) {
+                                            selectFromList(item)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(20.dp))
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        SectionCard {
+                            SectionTitle("我的位置", trailing = mySource)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = if (myLat != null && myLon != null) fmtLatLon(myLat!!, myLon!!)
+                                else "使用手机 GPS 定位后可直接上报 APRS 位置",
+                                color = if (myLat != null) TextMain else TextDim,
+                                fontSize = 12.sp
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SmallButton(if (locating) "定位中" else "定位") { locatePhone() }
+                                SmallButton("上报位置") { uploadMyPosition() }
+                            }
+                            if (uploadMsg.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    "仅显示前 150 台，共 ${visibleStations.size} 台",
-                                    color = TextDim, fontSize = 10.sp,
-                                    modifier = Modifier.padding(top = 4.dp)
+                                    uploadMsg,
+                                    color = if (uploadMsg.startsWith("上传失败")) Color(0xFFF87171) else Green,
+                                    fontSize = 10.sp
                                 )
                             }
                         }
-                    }
-                    Spacer(Modifier.height(20.dp))
-                }
-            }
-
-            2 -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                ) {
-                    Spacer(Modifier.height(6.dp))
-                    SectionCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = fleetOn, onCheckedChange = {
-                                fleetOn = it
-                                saveFleet()
-                            })
-                            Text("车队模式", color = if (fleetOn) Amber else TextDim, fontSize = 12.sp)
-                            Spacer(Modifier.weight(1f))
-                            if (fleetOn) Text("已锁定 · 取消勾选退出", color = Amber, fontSize = 10.sp)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CompactInput(
-                                value = fleetInput,
-                                placeholder = "输入呼号或名称后点添加",
-                                modifier = Modifier.weight(1f),
-                                imeAction = ImeAction.Done,
-                                onDone = {
-                                    addFleet(fleetInput, fleetList) { fleetInput = ""; saveFleet() }
-                                }
-                            ) { fleetInput = it }
-                            SmallButton("添加") {
-                                addFleet(fleetInput, fleetList) { fleetInput = ""; saveFleet() }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        if (fleetList.isEmpty()) {
-                            Text("尚未添加车队成员", color = TextDim, fontSize = 10.sp)
-                        } else {
-                            fleetList.forEach { term ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 3.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Surface2)
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(term, color = Amber, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                    SmallButton("删除") {
-                                        fleetList.remove(term)
-                                        saveFleet()
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            if (fleetOn) "仅显示列表内呼号/名称对应的信标，其余屏蔽；取消勾选“车队模式”退出锁定。"
-                            else "勾选“车队模式”后进入锁定状态，只显示列表内呼号或名称的信标。",
-                            color = TextDim, fontSize = 10.sp, lineHeight = 15.sp
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    if (fleetOn) {
+                        Spacer(Modifier.height(10.dp))
                         SectionCard {
-                            SectionTitle("车队信标", trailing = "${visibleStations.size} 台")
-                            Spacer(Modifier.height(4.dp))
-                            if (visibleStations.isEmpty()) {
-                                EmptyHint(if (fleetList.isEmpty()) "请先在上方列表添加呼号或名称" else "车队台站当前无数据，稍候自动刷新")
-                            } else {
-                                visibleStations.forEach { item ->
-                                    StationRow(item, myLat, myLon, selectedCall == item.call) { selectFromList(item) }
+                            AprsUploadSettings(
+                                call = myCall,
+                                onCall = {
+                                    myCall = it.uppercase().replace(Regex("-[0-9]{1,2}$"), "")
+                                    prefs.edit().putString("myCall", myCall).apply()
+                                },
+                                ssid = mySsid,
+                                onSsid = {
+                                    mySsid = it.coerceIn(0, 15)
+                                    prefs.edit().putInt("mySsid", mySsid).apply()
+                                },
+                                table = myTable,
+                                symbol = mySymbol,
+                                onSymbol = { t, s ->
+                                    myTable = t
+                                    mySymbol = s
+                                    prefs.edit().putString("myTable", t).putString("mySymbol", s).apply()
+                                },
+                                passcode = myPasscode,
+                                onPasscode = {
+                                    myPasscode = it.filter { ch -> ch.isDigit() }.take(6)
+                                    prefs.edit().putString("myPasscode", myPasscode).apply()
+                                },
+                                igate = myIgate,
+                                onIgate = {
+                                    myIgate = it
+                                    prefs.edit().putBoolean("myIgate", it).apply()
                                 }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(20.dp))
-                }
-            }
-
-            else -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp)
-                ) {
-                    Spacer(Modifier.height(6.dp))
-                    SectionCard {
-                        SectionTitle("我的位置", trailing = mySource)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (myLat != null && myLon != null) fmtLatLon(myLat!!, myLon!!)
-                            else "使用手机 GPS 定位后可直接上报 APRS 位置",
-                            color = if (myLat != null) TextMain else TextDim,
-                            fontSize = 12.sp
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SmallButton(if (locating) "定位中" else "定位") { locatePhone() }
-                            SmallButton("上报位置") { uploadMyPosition() }
-                        }
-                        if (uploadMsg.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                uploadMsg,
-                                color = if (uploadMsg.startsWith("上传失败")) Color(0xFFFF7A7A) else Green,
-                                fontSize = 10.sp
                             )
                         }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    SectionCard {
-                        AprsUploadSettings(
-                            call = myCall,
-                            onCall = {
-                                myCall = it.uppercase().replace(Regex("-[0-9]{1,2}$"), "")
-                                prefs.edit().putString("myCall", myCall).apply()
-                            },
-                            ssid = mySsid,
-                            onSsid = {
-                                mySsid = it.coerceIn(0, 15)
-                                prefs.edit().putInt("mySsid", mySsid).apply()
-                            },
-                            table = myTable,
-                            symbol = mySymbol,
-                            onSymbol = { t, s ->
-                                myTable = t
-                                mySymbol = s
-                                prefs.edit().putString("myTable", t).putString("mySymbol", s).apply()
-                            },
-                            passcode = myPasscode,
-                            onPasscode = {
-                                myPasscode = it.filter { ch -> ch.isDigit() }.take(6)
-                                prefs.edit().putString("myPasscode", myPasscode).apply()
-                            },
-                            igate = myIgate,
-                            onIgate = {
-                                myIgate = it
-                                prefs.edit().putBoolean("myIgate", it).apply()
+                        Spacer(Modifier.height(10.dp))
+                        SectionCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("蓝牙手台 / 音频信标", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Text("连接手台车台或监听 APRS 音频，自动上传信标", color = TextDim, fontSize = 10.sp)
+                                }
+                                SmallButton("进入接入") { onOpenRadio() }
                             }
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    SectionCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("蓝牙手台 / 音频信标", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                Text("连接手台车台或监听 APRS 音频，自动上传信标", color = TextDim, fontSize = 10.sp)
-                            }
-                            SmallButton("进入接入") { onOpenRadio() }
                         }
+                        Spacer(Modifier.height(20.dp))
                     }
-                    Spacer(Modifier.height(20.dp))
                 }
             }
         }
     }
 }
 
+// ---------------- 白玻璃浮层组件 ----------------
+
 @Composable
-private fun StatusCard(
-    snapshot: AprsSnapshot?,
-    total: Int,
-    fleetCount: Int,
-    fleetOn: Boolean,
-    loading: Boolean,
-    error: String,
-    onRefresh: () -> Unit
-) {
-    SectionCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .width(8.dp)
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(if (snapshot?.connected == false) Color(0xFFFF7A7A) else Green)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = buildString {
-                    if (snapshot == null) append("APRS 加载中…")
-                    else if (snapshot.connected == false) append("APRS-IS 未连接")
-                    else append("实时接收中")
-                    val srv = snapshot?.server ?: ""
-                    if (srv.isNotBlank()) append(" · $srv")
-                },
-                color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f)
-            )
-            SmallButton(if (loading) "刷新中" else "刷新") { onRefresh() }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "共 $total 台" +
-                (if (fleetOn) " · 车队 $fleetCount 台" else "") +
-                (snapshot?.updatedAt?.takeIf { it > 0 }?.let { " · 更新 ${fmtAgo(it)}" } ?: ""),
-            color = TextDim, fontSize = 10.sp
-        )
-        if (error.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(error, color = Color(0xFFFF7A7A), fontSize = 10.sp)
-        }
+private fun GlassCircleButton(text: String, size: androidx.compose.ui.unit.Dp, fontSize: androidx.compose.ui.unit.TextUnit, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(GlassBg)
+            .border(1.dp, GlassBorder, CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = GlassText, fontSize = fontSize, fontWeight = FontWeight.Bold)
     }
+}
+
+@Composable
+private fun GlassSquareButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(GlassBg)
+            .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = GlassText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun GlassMiniButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xFF0F172A))
+            .clickable { onClick() }
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun GlassChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (selected) Color(0xFF0F172A) else Color(0xFFF1F5F9))
+            .border(1.dp, if (selected) Color(0xFF0F172A) else Color(0xFFE2E8F0), RoundedCornerShape(999.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (selected) Color.White else GlassSub,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+@Composable
+private fun GlassSearchField(
+    value: String,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onChange: (String) -> Unit
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = TextStyle(color = GlassText, fontSize = 12.sp),
+        cursorBrush = SolidColor(Color(0xFF0284C7)),
+        modifier = modifier,
+        decorationBox = { inner ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFFF1F5F9))
+                    .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("⌕", color = GlassSub, fontSize = 14.sp)
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, color = Color(0xFF94A3B8), fontSize = 12.sp)
+                    }
+                    inner()
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -887,17 +1052,26 @@ private fun SelectedBeaconCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xF7111820))
-            .border(1.5.dp, MapPanelBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(GlassBg)
+            .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(st.call, color = Color(0xFFFFC857), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            AprsSymbolBadge(st.table, st.symbol, 26)
             Spacer(Modifier.width(8.dp))
-            Text(fmtAgo(st.time), color = MapPanelSub, fontSize = 11.sp)
+            Text(st.call, color = GlassText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text(fmtAgo(st.time), color = GlassSub, fontSize = 11.sp)
             Spacer(Modifier.weight(1f))
-            MapActionButton("关闭") { onClose() }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF1F5F9))
+                    .clickable { onClose() },
+                contentAlignment = Alignment.Center
+            ) { Text("✕", color = GlassSub, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
         }
         Spacer(Modifier.height(6.dp))
         val distText = if (myLat != null && myLon != null) {
@@ -905,69 +1079,147 @@ private fun SelectedBeaconCard(
             val b = bearingDeg(myLat, myLon, st.lat, st.lon)
             "距离 ${if (d < 10) "%.2f".format(d) else "%.1f".format(d)} km · 方位 ${b.roundToInt()}°"
         } else {
-            "未定位，无法计算距离"
+            "未定位，无法计算距离与方位"
         }
-        Text(distText, color = Color(0xFF67E8F9), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(3.dp))
-        Text("${fmtLatLon(st.lat, st.lon)} · 网格 $grid", color = MapPanelText, fontSize = 11.sp)
-        Spacer(Modifier.height(3.dp))
-        val meta = buildList {
-            if (st.speed != null) add("速度 ${st.speed.roundToInt()} km/h")
-            if (st.course != null) add("方向 ${st.course.roundToInt()}°")
-            if (st.alt != null) add("高度 ${st.alt.roundToInt()} m")
-        }.joinToString(" · ")
-        if (meta.isNotBlank()) {
-            Text(meta, color = MapPanelSub, fontSize = 11.sp)
-            Spacer(Modifier.height(3.dp))
-        }
-        Text("接收路径：${pathText(st)}", color = MapPanelSub, fontSize = 11.sp)
-        Text("转发路径：${forwardText(st)}", color = MapPanelSub, fontSize = 11.sp)
-        if (st.comment.isNotBlank()) {
-            Spacer(Modifier.height(3.dp))
-            Text(st.comment, color = MapPanelText, fontSize = 11.sp, lineHeight = 15.sp)
-        }
+        Text(distText, color = GlassAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            MapActionButton("导航", primary = true) { onNavigate() }
-            MapActionButton("重播路径") { onReplay() }
-            MapActionButton(if (trackLoading) "轨迹加载中" else if (trackCount > 1) "刷新轨迹" else "加载轨迹") { onRefreshTrack() }
+        val speed = st.speed?.let { "${it.roundToInt()} km/h" } ?: "--"
+        val course = st.course?.let { "${it.roundToInt()}°" } ?: "--"
+        val alt = st.alt?.let { "${it.roundToInt()} m" } ?: "--"
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassInfoCell("纬度 LAT", "%.5f°%s".format(abs(st.lat), if (st.lat >= 0) "N" else "S"), Modifier.weight(1f))
+            GlassInfoCell("经度 LON", "%.5f°%s".format(abs(st.lon), if (st.lon >= 0) "E" else "W"), Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassInfoCell("梅登海德", grid, Modifier.weight(1f))
+            GlassInfoCell("速度 / 方向", "$speed · $course", Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassInfoCell("高度 ALT", alt, Modifier.weight(1f))
+            GlassInfoCell("报文时间", if (st.time > 0) fmtAgo(st.time) else "--", Modifier.weight(1f))
+        }
+
+        Spacer(Modifier.height(8.dp))
+        GlassPathLine("接收路径", pathText(st))
+        Spacer(Modifier.height(3.dp))
+        GlassPathLine("转发路径", forwardText(st))
+        if (st.comment.isNotBlank()) {
+            Spacer(Modifier.height(5.dp))
+            Text(st.comment, color = GlassText, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlassActionButton("导航", primary = true, modifier = Modifier.weight(1.15f)) { onNavigate() }
+            GlassActionButton("重播", modifier = Modifier.weight(0.9f)) { onReplay() }
+            GlassActionButton(
+                if (trackLoading) "加载中" else if (trackCount > 1) "轨迹 $trackCount" else "轨迹",
+                modifier = Modifier.weight(1f)
+            ) { onRefreshTrack() }
         }
     }
 }
 
 @Composable
-private fun MapActionButton(text: String, primary: Boolean = false, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (primary) Color(0xFFFFC857) else Color(0xFF243247))
-            .border(1.dp, if (primary) Color(0xFFFFE2A0) else Color(0xFF5B6B80), RoundedCornerShape(9.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center
+private fun GlassInfoCell(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFFF8FAFC))
+            .padding(horizontal = 9.dp, vertical = 6.dp)
     ) {
+        Text(label, color = Color(0xFF64748B), fontSize = 9.sp, letterSpacing = 0.5.sp)
         Text(
-            text,
-            color = if (primary) Color(0xFF1A1203) else Color(0xFFFFFFFF),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
+            value,
+            color = GlassText,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1
         )
     }
 }
 
 @Composable
-private fun MapCtrlButton(text: String, onClick: () -> Unit) {
+private fun GlassPathLine(label: String, value: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Text(label, color = Color(0xFF64748B), fontSize = 10.sp, modifier = Modifier.width(54.dp))
+        Text(
+            value,
+            color = GlassText,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun GlassActionButton(
+    text: String,
+    primary: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     Box(
-        modifier = Modifier
-            .width(42.dp)
-            .height(42.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(MapPanelBg)
-            .border(1.5.dp, MapPanelBorder, RoundedCornerShape(11.dp))
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (primary) Color(0xFF0EA5E9) else Color(0xFFF1F5F9))
+            .border(
+                1.dp,
+                if (primary) Color(0xFF0284C7) else Color(0xFFE2E8F0),
+                RoundedCornerShape(12.dp)
+            )
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = MapPanelText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text,
+            color = if (primary) Color.White else GlassText,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+/** 使用官方 APRS 图标精灵渲染信标样式（sym0 / sym1 为 16×16 精灵表） */
+@Composable
+private fun AprsSymbolBadge(table: String, symbol: String, size: Int) {
+    val ctx = LocalContext.current
+    val bmp = remember(table) {
+        runCatching {
+            ctx.assets.open(if (table == "\\") "aprs/sym1.png" else "aprs/sym0.png")
+                .use { BitmapFactory.decodeStream(it) }
+        }.getOrNull()
+    }
+    if (bmp == null) {
+        Text(symbol, color = GlassText, fontSize = size.sp)
+        return
+    }
+    val image = remember(bmp) { bmp.asImageBitmap() }
+    Canvas(Modifier.size(size.dp)) {
+        val cell = bmp.width / 16
+        if (cell <= 0) return@Canvas
+        val idx = ((symbol.firstOrNull()?.code ?: 62) - 33).coerceIn(0, 95)
+        val col = idx % 16
+        val row = idx / 16
+        if (row * cell + cell > bmp.height) return@Canvas
+        drawImage(
+            image = image,
+            srcOffset = IntOffset(col * cell, row * cell),
+            srcSize = IntSize(cell, cell),
+            dstOffset = IntOffset(0, 0),
+            dstSize = IntSize(this.size.width.roundToInt(), this.size.height.roundToInt()),
+            filterQuality = FilterQuality.Medium
+        )
     }
 }
 
@@ -990,30 +1242,46 @@ private fun StationRow(
     myLat: Double?,
     myLon: Double?,
     selected: Boolean,
+    light: Boolean,
     onClick: () -> Unit
 ) {
+    val bg = if (light) {
+        if (selected) Color(0xFFE0F2FE) else Color(0xFFF8FAFC)
+    } else {
+        if (selected) Amber.copy(alpha = 0.14f) else Surface2
+    }
+    val borderColor = if (light) {
+        if (selected) Color(0xFF38BDF8) else Color(0xFFE2E8F0)
+    } else {
+        if (selected) Amber.copy(alpha = 0.5f) else Line
+    }
+    val callColor = if (light) Color(0xFF0369A1) else Amber
+    val mainColor = if (light) GlassText else TextMain
+    val subColor = if (light) GlassSub else TextDim
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Amber.copy(alpha = 0.14f) else Surface2)
-            .border(1.dp, if (selected) Amber.copy(alpha = 0.5f) else Line, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .padding(horizontal = 11.dp, vertical = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(st.call, color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            AprsSymbolBadge(st.table, st.symbol, 20)
+            Spacer(Modifier.width(6.dp))
+            Text(st.call, color = callColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.weight(1f))
             if (myLat != null && myLon != null) {
                 val d = distKm(myLat, myLon, st.lat, st.lon)
                 Text(
                     if (d < 1.0) "${(d * 1000).roundToInt()} m" else "%.1f km".format(d),
-                    color = Cyan, fontSize = 10.sp
+                    color = if (light) GlassAccent else Amber, fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
                 )
                 Spacer(Modifier.width(6.dp))
             }
-            Text(fmtAgo(st.time), color = TextDim, fontSize = 10.sp)
+            Text(fmtAgo(st.time), color = subColor, fontSize = 10.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val meta = buildList {
@@ -1021,13 +1289,13 @@ private fun StationRow(
                 if (st.alt != null) add("${st.alt.roundToInt()} m")
                 add("%.2f, %.2f".format(st.lat, st.lon))
             }.joinToString(" · ")
-            Text(meta, color = TextDim, fontSize = 10.sp)
+            Text(meta, color = subColor, fontSize = 10.sp, maxLines = 1)
         }
         if (st.comment.isNotBlank()) {
-            Text(st.comment, color = TextMain.copy(alpha = 0.75f), fontSize = 10.sp, lineHeight = 14.sp)
+            Text(st.comment, color = mainColor.copy(alpha = 0.78f), fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2)
         }
         if (st.path.isNotEmpty()) {
-            Text("路径：${st.path.joinToString(" → ")}", color = TextDim, fontSize = 9.sp)
+            Text("路径：${st.path.joinToString(" → ")}", color = subColor, fontSize = 9.sp, maxLines = 1)
         }
     }
 }
@@ -1074,8 +1342,8 @@ private fun AprsUploadSettings(
         }
     }
     Spacer(Modifier.height(8.dp))
-    Text("信标样式", color = TextDim, fontSize = 10.sp)
-    Spacer(Modifier.height(4.dp))
+    Text("信标样式（官方 APRS 图标）", color = TextDim, fontSize = 10.sp)
+    Spacer(Modifier.height(5.dp))
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1084,15 +1352,18 @@ private fun AprsUploadSettings(
     ) {
         symbols.forEach { (label, t, s) ->
             val selected = table == t && symbol == s
-            Box(
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (selected) Amber.copy(alpha = 0.16f) else Surface1)
-                    .border(1.dp, if (selected) Amber.copy(alpha = 0.6f) else Line, RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) Amber.copy(alpha = 0.16f) else Surface2)
+                    .border(1.dp, if (selected) Amber.copy(alpha = 0.7f) else Line, RoundedCornerShape(12.dp))
                     .clickable { onSymbol(t, s) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("$label $s", color = if (selected) Amber else TextDim, fontSize = 11.sp)
+                AprsSymbolBadge(t, s, 20)
+                Spacer(Modifier.width(5.dp))
+                Text(label, color = if (selected) Amber else TextDim, fontSize = 11.sp)
             }
         }
     }
@@ -1131,7 +1402,7 @@ private fun CompactInput(
         onValueChange = onChange,
         singleLine = true,
         placeholder = { Text(placeholder, color = TextDim, fontSize = 11.sp) },
-        textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 12.sp),
+        textStyle = TextStyle(color = TextMain, fontSize = 12.sp),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
             if (onDone != null) onDone() else onChange(value)
@@ -1150,47 +1421,17 @@ private fun CompactInput(
 }
 
 @Composable
-private fun TabPill(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Amber.copy(alpha = 0.16f) else Surface1)
-            .border(1.dp, if (selected) Amber.copy(alpha = 0.6f) else Line, RoundedCornerShape(10.dp))
-            .clickable { onClick() }
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, color = if (selected) Amber else TextDim, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun WindowChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (selected) Amber.copy(alpha = 0.16f) else Surface1)
-            .border(1.dp, if (selected) Amber.copy(alpha = 0.6f) else Line, RoundedCornerShape(999.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text, color = if (selected) Amber else TextDim, fontSize = 11.sp)
-    }
-}
-
-@Composable
 private fun SmallButton(text: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(Amber.copy(alpha = 0.16f))
-            .border(1.dp, Amber.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .border(1.dp, Amber.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
             .clickable { onClick() }
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = Amber, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = Amber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -1199,7 +1440,7 @@ private fun EmptyHint(text: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(Surface1)
             .padding(vertical = 18.dp, horizontal = 12.dp),
         contentAlignment = Alignment.Center

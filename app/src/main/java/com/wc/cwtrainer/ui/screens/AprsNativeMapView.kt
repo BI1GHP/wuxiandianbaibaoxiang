@@ -123,7 +123,7 @@ class AprsNativeMapView(context: Context) : View(context) {
     }
     private val labelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.argb(205, 13, 17, 23)
+        color = Color.argb(238, 255, 255, 255)
     }
     private val headFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -629,7 +629,7 @@ class AprsNativeMapView(context: Context) : View(context) {
         val showLabel = selected || (zoom >= 8.0 && visibleCount <= 140)
         if (showLabel) {
             textPaint.textSize = (if (selected) 10.5f else 9.5f) * scaledDensity
-            textPaint.color = Color.WHITE
+            textPaint.color = Color.parseColor("#0F172A")
             textPaint.textAlign = Paint.Align.CENTER
             val tw = textPaint.measureText(st.call)
             val ly = cy + half + 13f * density

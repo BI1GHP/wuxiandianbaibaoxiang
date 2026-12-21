@@ -8,7 +8,7 @@
   /* 跟随站点皮肤：hma.theme = field(默认深色) / frog(米色) / led(绿光) / cyber(紫) */
   (function () {
     try {
-      var t = localStorage.getItem('hma.theme') || 'frog';
+      var t = localStorage.getItem('hma.theme') || 'field';
       var r = document.documentElement;
       if (t === 'field') { r.removeAttribute('data-theme'); }
       else { r.setAttribute('data-theme', t); }
