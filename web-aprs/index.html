@@ -1153,8 +1153,7 @@ body.aprs-standalone #followView{display:none!important}</style>
             <button type="button" class="btn" id="aprsToggle" title="收起 / 展开信标列表">收起</button>
           </div>
           <div class="aprs-filters" id="aprsFilters">
-            <button type="button" data-window="2" class="active">实时</button>
-            <button type="button" data-window="5">5 分钟</button>
+            <button type="button" data-window="10" class="active">实时</button>
             <button type="button" data-window="30">30 分钟</button>
             <button type="button" data-window="60">1 小时</button>
             <button type="button" data-window="1440">当日</button>
@@ -1448,7 +1447,7 @@ var state = {
   tickCount: 0,
   toastTimer: null,
   mapMode: 'aprs',
-  aprsWindow: 2,
+  aprsWindow: 10,
   aprsQuery: '',
   aprsStations: [],
   aprsTrack: [],
@@ -2450,7 +2449,7 @@ function locateMe() {
     els.geoBtn.disabled = false;
     els.geoBtn.textContent = oldText;
     setLocation(la, lo, { source: 'GPS 定位', recenter: true });
-    if (state.amap) state.amap.setZoomAndCenter(12, toMapPos(state.lat, state.lon));
+    if (state.amap) state.amap.setZoomAndCenter(14, toMapPos(state.lat, state.lon));
     showToast('定位成功：' + fmtCoord(la, lo) + '（已换算网格）');
   };
   var fail = function (msg) {
@@ -4603,11 +4602,6 @@ function triggerAprsBeaconAnim(rec) {
     for (var i = 0; i < digis.length; i++) {
       forward.push({ lat: digis[i].lat, lon: digis[i].lon });
     }
-  } else if (isNum(state.lat) && isNum(state.lon)) {
-    var dkm = aprsDistanceKm(state.lat, state.lon, rec.lat, rec.lon);
-    if (dkm < 2500) {
-      forward = [{ lat: rec.lat, lon: rec.lon }, { lat: state.lat, lon: state.lon }];
-    }
   }
   var m = state.aprsMarkers.get(rec.call);
   if (m && m.el) {
@@ -5763,7 +5757,7 @@ function locateOnMap() {
   var done = function (la, lo, src, zoom) {
     els.aprsLocate.disabled = false;
     setLocation(la, lo, { source: src || '地图定位', recenter: true });
-    if (state.amap) state.amap.setZoomAndCenter(zoom || 12, toMapPos(state.lat, state.lon));
+    if (state.amap) state.amap.setZoomAndCenter(zoom || 14, toMapPos(state.lat, state.lon));
     showToast('定位成功：' + fmtCoord(la, lo));
   };
   var fail = function (msg) {
@@ -5773,7 +5767,7 @@ function locateOnMap() {
   if (window.CWTrainerAndroid && typeof window.CWTrainerAndroid.requestLocation === 'function') {
     window.onNativeLocation = function (la, lo) {
       if (!isNum(la) || !isNum(lo)) return;
-      done(la, lo, '手机定位', 12);
+      done(la, lo, '手机定位', 14);
     };
     try { window.CWTrainerAndroid.requestLocation(); } catch (e) { /* ignore */ }
     setTimeout(function () {
@@ -5783,7 +5777,7 @@ function locateOnMap() {
   }
   if (navigator.geolocation && (window.isSecureContext || location.protocol === 'https:')) {
     navigator.geolocation.getCurrentPosition(function (pos) {
-      done(pos.coords.latitude, pos.coords.longitude, 'GPS 定位', 12);
+      done(pos.coords.latitude, pos.coords.longitude, 'GPS 定位', 14);
     }, function () {
       locateByIpForMap(done, fail);
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
@@ -7735,7 +7729,7 @@ function bindUI() {
   els.aprsFilters.addEventListener('click', function (ev) {
     var btn = ev.target.closest ? ev.target.closest('button') : null;
     if (!btn) return;
-    state.aprsWindow = Number(btn.getAttribute('data-window')) || 2;
+    state.aprsWindow = Number(btn.getAttribute('data-window')) || 10;
     var btns = els.aprsFilters.querySelectorAll('button');
     for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('active', btns[i] === btn);
     loadAprs();

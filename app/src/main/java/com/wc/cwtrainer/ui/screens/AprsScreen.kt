@@ -167,7 +167,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     val prefs = remember { ctx.getSharedPreferences("wc_aprs", Context.MODE_PRIVATE) }
 
     var tab by remember { mutableIntStateOf(0) } // 0 地图 1 信标 2 车队 3 上报
-    var windowMin by remember { mutableIntStateOf(2) }
+    var windowMin by remember { mutableIntStateOf(10) }
     var snapshot by remember { mutableStateOf<AprsSnapshot?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -264,7 +264,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         loadTrackFor(st.call)
     }
 
-    fun locatePhone() {
+    fun locatePhone(zoomToMe: Boolean = false) {
         if (!PhoneLocation.hasPermission(ctx)) {
             mySource = "未授予定位权限"
             return
@@ -276,12 +276,20 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 myLat = loc.first
                 myLon = loc.second
                 mySource = "手机定位"
+                if (zoomToMe) {
+                    mapView?.centerOn(loc.first, loc.second, 14.0)
+                    centeredOnMe = true
+                }
             } else {
                 val geo = AprsApi.fetchGeo(ctx)
                 if (geo != null) {
                     myLat = geo.first
                     myLon = geo.second
                     mySource = "IP 定位（GPS 不可用）"
+                    if (zoomToMe) {
+                        mapView?.centerOn(geo.first, geo.second, 14.0)
+                        centeredOnMe = true
+                    }
                 } else {
                     mySource = "定位失败，请开启手机定位"
                 }
@@ -520,9 +528,10 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             val la = myLat
                             val lo = myLon
                             if (la != null && lo != null) {
-                                mapView?.centerOn(la, lo, max(mapView?.currentZoom() ?: 9.0, 9.0))
+                                mapView?.centerOn(la, lo, 14.0)
+                                centeredOnMe = true
                             } else {
-                                locatePhone()
+                                locatePhone(true)
                             }
                         }
                         MapCtrlButton("⌖") {
@@ -585,7 +594,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(2 to "实时", 5 to "5分钟", 30 to "30分钟", 60 to "1小时").forEach { (w, label) ->
+                            listOf(10 to "实时", 30 to "30分钟", 60 to "1小时", 1440 to "当日").forEach { (w, label) ->
                                 WindowChip(label, windowMin == w) { windowMin = w }
                             }
                         }

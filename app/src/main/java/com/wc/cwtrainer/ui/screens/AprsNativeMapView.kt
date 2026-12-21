@@ -347,12 +347,6 @@ class AprsNativeMapView(context: Context) : View(context) {
         if (digis.isNotEmpty()) {
             forward.add(GeoPoint(st.lat, st.lon))
             forward.addAll(digis)
-        } else if (myLat != null && myLon != null) {
-            val d = distKm(myLat!!, myLon!!, st.lat, st.lon)
-            if (d < 2500.0) {
-                forward.add(GeoPoint(st.lat, st.lon))
-                forward.add(GeoPoint(myLat!!, myLon!!))
-            }
         }
         val lines = ArrayList<AnimLine>()
         if (receive.size > 1) lines.add(AnimLine(receive, Color.parseColor("#22D3EE"), 4.5f, false))
@@ -391,7 +385,9 @@ class AprsNativeMapView(context: Context) : View(context) {
     }
 
     private fun drawTiles(canvas: Canvas) {
-        val zInt = zoom.roundToInt().coerceIn(2, 18)
+        // 使用 floor 而不是 round：缩放过程中始终等比放大当前层级瓦片，
+        // 跨层级时用上级瓦片局部放大兜底，避免放大闪白屏。
+        val zInt = floor(zoom).toInt().coerceIn(2, 18)
         val scale = 2.0.pow(zoom - zInt).toFloat()
         val tilePx = 256f * scale
         val worldTiles = 1 shl zInt
@@ -407,14 +403,33 @@ class AprsNativeMapView(context: Context) : View(context) {
             if (ty < 0 || ty >= worldTiles) continue
             for (tx in minTX..maxTX) {
                 val wrappedX = ((tx % worldTiles) + worldTiles) % worldTiles
-                val bmp = getTile(zInt, wrappedX, ty)
                 val left = originX + tx * tilePx
                 val top = originY + ty * tilePx
-                if (bmp != null) {
-                    canvas.drawBitmap(bmp, null, RectF(left, top, left + tilePx, top + tilePx), tilePaint)
-                }
+                drawTileOrParent(canvas, zInt, wrappedX, ty, RectF(left, top, left + tilePx, top + tilePx))
             }
         }
+    }
+
+    private fun drawTileOrParent(canvas: Canvas, z: Int, x: Int, y: Int, dst: RectF): Boolean {
+        val bmp = getTile(z, x, y)
+        if (bmp != null) {
+            canvas.drawBitmap(bmp, null, dst, tilePaint)
+            return true
+        }
+        for (dz in 1..2) {
+            val pz = z - dz
+            if (pz < 2) break
+            val factor = 1 shl dz
+            val parent = getTile(pz, x / factor, y / factor) ?: continue
+            val subW = parent.width / factor
+            val subH = parent.height / factor
+            val ox = (x % factor) * subW
+            val oy = (y % factor) * subH
+            val src = Rect(ox, oy, ox + subW, oy + subH)
+            canvas.drawBitmap(parent, src, dst, tilePaint)
+            return true
+        }
+        return false
     }
 
     private fun drawTrack(canvas: Canvas) {
@@ -642,11 +657,11 @@ class AprsNativeMapView(context: Context) : View(context) {
         )
         val tw = coordTextPaint.measureText(text)
         val pad = 6f * density
-        val h = 18f * density
+        val h = 20f * density
         val left = 10f * density
-        val top = height - h - 10f * density
+        val top = 50f * density
         canvas.drawRoundRect(RectF(left, top, left + tw + pad * 2, top + h), 6f * density, 6f * density, coordBgPaint)
-        canvas.drawText(text, left + pad, top + h - 5f * density, coordTextPaint)
+        canvas.drawText(text, left + pad, top + h - 6f * density, coordTextPaint)
     }
 
     private fun aprsGlyph(st: AprsStation): String = when (st.symbol) {
@@ -680,7 +695,7 @@ class AprsNativeMapView(context: Context) : View(context) {
                 failedUntil[key] = System.currentTimeMillis() + 30_000L
             }
             pending.remove(key)
-            postInvalidate()
+            post { postInvalidateOnAnimation() }
         }
         return null
     }
@@ -720,7 +735,7 @@ class AprsNativeMapView(context: Context) : View(context) {
 
     companion object {
         private val tilePool = Executors.newFixedThreadPool(4)
-        private val memCache = LruCache<String, Bitmap>(72)
+        private val memCache = LruCache<String, Bitmap>(160)
         private val pending: MutableSet<String> = ConcurrentHashMap.newKeySet()
         private val failedUntil = ConcurrentHashMap<String, Long>()
 
