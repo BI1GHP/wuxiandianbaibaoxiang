@@ -562,13 +562,26 @@ private fun TrainTile(
 ) {
     Box(
         modifier = modifier
-            .height(96.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Surface1)
-            .border(1.dp, Line, RoundedCornerShape(14.dp))
+            .height(100.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.16f), Surface1)
+                )
+            )
+            .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
             .clickable { onClick() }
+            .padding(12.dp)
     ) {
-        Column(Modifier.padding(11.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .width(18.dp)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(accent)
+            )
+            Spacer(Modifier.width(5.dp))
             Text(
                 text = index,
                 color = accent,
@@ -576,22 +589,22 @@ private fun TrainTile(
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 1.sp
             )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = title,
-                color = TextMain,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Text(
-                text = desc,
-                color = TextDim,
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
-                modifier = Modifier.padding(top = 2.dp)
-            )
         }
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = title,
+            color = TextMain,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = desc,
+            color = TextDim,
+            fontSize = 9.sp,
+            lineHeight = 12.sp,
+            modifier = Modifier.padding(top = 2.dp)
+        )
         if (badge != null) {
             Text(
                 text = badge,
@@ -611,11 +624,13 @@ private fun TrainTile(
 private fun ToolChip(title: String, desc: String, accent: Color, onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .width(150.dp)
-            .height(74.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Surface1)
-            .border(1.dp, Line, RoundedCornerShape(12.dp))
+            .width(152.dp)
+            .height(76.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(listOf(accent.copy(alpha = 0.12f), Surface1))
+            )
+            .border(1.dp, accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {

@@ -61,7 +61,7 @@ fun ToolsScreen(onOpen: (AppScreen) -> Unit) {
                 ToolTile(
                     glyph = "SAT",
                     title = "卫星追踪",
-                    desc = "天宫轨迹 · 3D 地球\n过境预报 · APRS",
+                    desc = "天宫轨迹 · 3D 地球\n过境预报",
                     accent = Amber,
                     modifier = Modifier.weight(1f)
                 ) { onOpen(AppScreen.SATELLITE) }
@@ -84,6 +84,18 @@ fun ToolsScreen(onOpen: (AppScreen) -> Unit) {
                     accent = Color(0xFFB388FF),
                     modifier = Modifier.weight(1f)
                 ) { onOpen(AppScreen.EXAM) }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToolTile(
+                    glyph = "APRS",
+                    title = "APRS 信标",
+                    desc = "实时信标 · 车队 · 轨迹\n蓝牙 / 音频接入",
+                    accent = Color(0xFFFFB86B),
+                    modifier = Modifier.weight(1f)
+                ) { onOpen(AppScreen.APRS) }
             }
 
             Spacer(Modifier.height(18.dp))
@@ -115,18 +127,22 @@ private fun ToolTile(
 ) {
     Column(
         modifier = modifier
-            .height(124.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(Surface1)
-            .border(1.dp, Line, RoundedCornerShape(16.dp))
+            .height(126.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.16f), Surface1)
+                )
+            )
+            .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
             .clickable { onClick() }
-            .padding(13.dp)
+            .padding(14.dp)
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(accent.copy(alpha = 0.14f))
-                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(accent.copy(alpha = 0.18f))
+                .padding(horizontal = 7.dp, vertical = 3.dp)
         ) {
             Text(
                 text = glyph,

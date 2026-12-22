@@ -140,7 +140,7 @@ fun SkinStoreScreen(app: AppState, onBack: () -> Unit) {
             }
 
             Text(
-                text = "蛤蟆电台为默认皮肤，免费使用；其余皮肤均可用训练积分兑换，不设付费墙。",
+                text = "深空科技为默认主题，免费使用；其余皮肤均可用训练积分兑换，不设付费墙。",
                 color = TextDim,
                 fontSize = 10.sp,
                 lineHeight = 15.sp,

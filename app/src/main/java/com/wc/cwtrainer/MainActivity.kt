@@ -78,6 +78,8 @@ import com.wc.cwtrainer.ui.screens.MemberScreen
 import com.wc.cwtrainer.ui.screens.MineScreen
 import com.wc.cwtrainer.ui.screens.ProfileScreen
 import com.wc.cwtrainer.ui.screens.OnboardingScreen
+import com.wc.cwtrainer.ui.screens.AprsScreen
+import com.wc.cwtrainer.ui.screens.RadioAprsScreen
 import com.wc.cwtrainer.ui.screens.SatelliteScreen
 import com.wc.cwtrainer.ui.screens.SettingsScreen
 import com.wc.cwtrainer.ui.screens.SkinStoreScreen
@@ -340,6 +342,11 @@ class MainActivity : ComponentActivity() {
                                     AppScreen.HANDBOOK -> HandbookScreen { screen = AppScreen.TOOLS }
                                     AppScreen.EXAM -> ExamScreen(app) { screen = AppScreen.TOOLS }
                                     AppScreen.SATELLITE -> SatelliteScreen { screen = AppScreen.TOOLS }
+                                    AppScreen.APRS -> AprsScreen(
+                                        onBack = { screen = AppScreen.TOOLS },
+                                        onOpenRadio = { screen = AppScreen.RADIO_APRS }
+                                    )
+                                    AppScreen.RADIO_APRS -> RadioAprsScreen { screen = AppScreen.TOOLS }
                                     AppScreen.SETTINGS -> SettingsScreen(
                                         app = app,
                                         onBack = { screen = AppScreen.MINE },
@@ -447,7 +454,7 @@ class AppState(context: Context) {
 
 enum class AppScreen {
     HOME, COPY, LEARN, CONTEST, ACCENT, COACH, TRANSLATOR, HANDBOOK, EXAM, SETTINGS, THEME_PREVIEW, SKIN_STORE,
-    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, TOOLS, MINE, HELP
+    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, APRS, RADIO_APRS, TOOLS, MINE, HELP
 }
 
 /** 底部导航的三个一级页面 */
@@ -466,7 +473,7 @@ private fun parentOf(screen: AppScreen): AppScreen = when (screen) {
     AppScreen.COPY, AppScreen.LEARN, AppScreen.CONTEST,
     AppScreen.ACCENT, AppScreen.COACH -> AppScreen.HOME
     AppScreen.TRANSLATOR, AppScreen.HANDBOOK,
-    AppScreen.EXAM, AppScreen.SATELLITE -> AppScreen.TOOLS
+    AppScreen.EXAM, AppScreen.SATELLITE, AppScreen.APRS, AppScreen.RADIO_APRS -> AppScreen.TOOLS
     AppScreen.THEME_PREVIEW, AppScreen.SKIN_STORE, AppScreen.HELP -> AppScreen.SETTINGS
     else -> AppScreen.MINE
 }

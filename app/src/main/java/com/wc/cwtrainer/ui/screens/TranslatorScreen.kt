@@ -2,6 +2,7 @@ package com.wc.cwtrainer.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.wc.cwtrainer.AppState
+import com.wc.cwtrainer.core.AudioFileCwDecoder
 import com.wc.cwtrainer.core.AudioIqDecoder
 import com.wc.cwtrainer.core.CwChannelState
 import com.wc.cwtrainer.core.CwSdrSource
@@ -161,10 +163,15 @@ private fun SdrBlock(app: AppState) {
     var channelList by remember { mutableStateOf<List<CwChannelState>>(emptyList()) }
     var autoMode by remember { mutableStateOf(true) }
     var showAdvanced by remember { mutableStateOf(false) }
+    var fileUri by remember { mutableStateOf<Uri?>(null) }
+    var fileLabel by remember { mutableStateOf("未选择文件") }
+    var fileProgress by remember { mutableStateOf(0f) }
+    var stereoIq by remember { mutableStateOf(false) }
 
     val usbDecoder = remember { RtlSdrUsbDecoder() }
     val tcpDecoder = remember { RtlTcpCwDecoder() }
     val audioDecoder = remember { AudioIqDecoder() }
+    val fileDecoder = remember { AudioFileCwDecoder() }
     val rig = remember { RigCtlClient() }
     val scrollState = rememberScrollState()
 
@@ -172,6 +179,7 @@ private fun SdrBlock(app: AppState) {
         SdrInput.USB -> usbDecoder
         SdrInput.TCP -> tcpDecoder
         SdrInput.AUDIO -> audioDecoder
+        SdrInput.FILE -> fileDecoder
     }
 
     fun snapshotNow(): CwSnapshot = active().snapshot()
@@ -180,6 +188,10 @@ private fun SdrBlock(app: AppState) {
         spectrum = active().spectrumFrame()
         channelList = active().channelStates()
         autoMode = active().isAutoMode()
+        fileProgress = if (input == SdrInput.FILE) fileDecoder.progress else 0f
+        if (input == SdrInput.FILE && fileDecoder.fileName.isNotEmpty()) {
+            fileLabel = fileDecoder.fileName
+        }
     }
 
     fun stopRigClient() {
@@ -221,7 +233,8 @@ private fun SdrBlock(app: AppState) {
         pitchText = pitch.toString()
         app.prefs.update {
             it.copy(
-                sdrInput = input,
+                // 音频文件是临时操作，不覆盖上次的流式输入源
+                sdrInput = if (input == SdrInput.FILE) it.sdrInput else input,
                 sdrHost = host.trim(),
                 sdrPort = p ?: it.sdrPort,
                 sdrFreqHz = f,
@@ -248,10 +261,32 @@ private fun SdrBlock(app: AppState) {
                     f, pitch.toDouble(), s.micSensitivity, invert,
                     maxCh, chanBw.toDouble()
                 )
+            SdrInput.FILE -> {
+                val uri = fileUri
+                if (uri == null) {
+                    snap = CwSnapshot(status = "请先选择要解码的音频文件")
+                    return
+                }
+                fileDecoder.decode(
+                    context, uri, f, pitch.toDouble(), s.micSensitivity, invert,
+                    maxCh, chanBw.toDouble(), stereoIq
+                )
+            }
         }
         running = true
         snap = snapshotNow()
         if (app.prefs.data.rigSync && !rigOn) connectRig()
+    }
+
+    // 选择本地音频文件（WAV / MP3 / M4A / OGG 等），选完立即离线解码
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            fileUri = uri
+            fileLabel = uri.lastPathSegment?.substringAfterLast('/') ?: "音频文件"
+            connectInternal()
+        }
     }
 
     val micLauncher = rememberLauncherForActivityResult(
@@ -283,6 +318,7 @@ private fun SdrBlock(app: AppState) {
             usbDecoder.disconnect()
             tcpDecoder.disconnect()
             audioDecoder.disconnect()
+            fileDecoder.disconnect()
             rig.disconnect()
         }
     }
@@ -323,6 +359,7 @@ private fun SdrBlock(app: AppState) {
         usbDecoder.disconnect()
         tcpDecoder.disconnect()
         audioDecoder.disconnect()
+        fileDecoder.disconnect()
         stopRigClient()
         running = false
         spectrum = null
@@ -347,6 +384,7 @@ private fun SdrBlock(app: AppState) {
                     SdrInput.USB -> "RTL-SDR · USB OTG 直连"
                     SdrInput.TCP -> "RTL-SDR · rtl_tcp"
                     SdrInput.AUDIO -> "音频 I/Q · 立体声输入"
+                    SdrInput.FILE -> "音频文件 · 离线解码"
                 },
                 color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
@@ -367,10 +405,19 @@ private fun SdrBlock(app: AppState) {
                         input = SdrInput.TCP
                     }
                 }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ChoiceChip("音频 I/Q", input == SdrInput.AUDIO) {
                     if (input != SdrInput.AUDIO) {
                         stop()
                         input = SdrInput.AUDIO
+                    }
+                }
+                ChoiceChip("音频文件", input == SdrInput.FILE) {
+                    if (input != SdrInput.FILE) {
+                        stop()
+                        input = SdrInput.FILE
                     }
                 }
             }
@@ -390,6 +437,56 @@ private fun SdrBlock(app: AppState) {
                         "固定 48 kHz，需要录音权限；单声道输入无法形成复数频谱。",
                     color = TextDim, fontSize = 10.sp, lineHeight = 14.sp
                 )
+                SdrInput.FILE -> Text(
+                    "音频文件：选择手机里的 CW 录音（WAV / MP3 / M4A / OGG 等），按最快速度离线解码；" +
+                        "单声道自动构造解析信号，立体声勾选 I/Q 时按左 I / 右 Q 处理。",
+                    color = TextDim, fontSize = 10.sp, lineHeight = 14.sp
+                )
+            }
+
+            // 音频文件上传入口常显：任何输入源下都能直接选文件解码
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(Surface2).border(1.dp, Line, RoundedCornerShape(8.dp))
+                        .clickable {
+                            if (input != SdrInput.FILE) {
+                                stop()
+                                input = SdrInput.FILE
+                            }
+                            filePicker.launch(arrayOf("audio/*"))
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (fileUri == null) "选择音频文件" else "更换文件",
+                        color = Amber, fontSize = 12.sp
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                ChoiceChip("立体声 I/Q", stereoIq) { stereoIq = !stereoIq }
+            }
+            if (fileUri != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    fileLabel,
+                    color = TextDim, fontSize = 10.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (running && input == SdrInput.FILE && fileProgress > 0f && fileProgress < 1f) {
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)).background(Surface2)
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(fileProgress.coerceIn(0f, 1f))
+                            .height(6.dp).clip(RoundedCornerShape(3.dp)).background(Amber)
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             FieldBox("中心频率 (kHz)", freqKHz, Modifier.fillMaxWidth(), KeyboardType.Decimal) {
@@ -415,7 +512,7 @@ private fun SdrBlock(app: AppState) {
                     if (it.length <= 4) pitchText = it
                 }
 
-                if (input != SdrInput.AUDIO) {
+                if (input != SdrInput.AUDIO && input != SdrInput.FILE) {
                     Spacer(Modifier.height(10.dp))
                     Text("采样率", color = TextDim, fontSize = 10.sp)
                     Spacer(Modifier.height(4.dp))
@@ -445,10 +542,13 @@ private fun SdrBlock(app: AppState) {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (running) "断开 SDR" else when (input) {
+                        text = if (running) {
+                            if (input == SdrInput.FILE) "停止解码" else "断开 SDR"
+                        } else when (input) {
                             SdrInput.USB -> "连接 USB SDR"
                             SdrInput.TCP -> "连接 rtl_tcp"
                             SdrInput.AUDIO -> "连接音频 I/Q"
+                            SdrInput.FILE -> if (fileUri == null) "选择并解码" else "重新解码"
                         },
                         color = if (running) Color.White else Color(0xFF1A1200),
                         fontSize = 14.sp, fontWeight = FontWeight.Bold
@@ -684,6 +784,10 @@ private fun SdrBlock(app: AppState) {
                     "音频 I/Q：把 SDR 的立体声 I/Q 输出（左 I / 右 Q）接到手机的 USB 声卡或线路输入，" +
                         "中心频率填电台频率（kHz）。固定 48 kHz 采样，频谱与解码窗口均为 ±24 kHz；" +
                         "CAT 同步开启后，频谱中心跟随电台 VFO，点频谱会把信号频率下发给电台（QSY）。"
+                SdrInput.FILE ->
+                    "音频文件：选择手机里的 CW 录音（WAV / MP3 / M4A / OGG 等），离线以最快速度解码，" +
+                        "进度条显示解析进度，结果与频谱同步显示。单声道自动构造解析信号；" +
+                        "立体声勾选 I/Q 时按左 I / 右 Q 处理，否则按双声道取均值。"
             },
             color = TextDim, fontSize = 11.sp, lineHeight = 16.sp
         )

@@ -12,7 +12,7 @@ enum class KeyMode { STRAIGHT, PADDLE }
 enum class InputMode { SCREEN, AUDIO }
 
 /** SDR / IQ 输入源 */
-enum class SdrInput { USB, TCP, AUDIO }
+enum class SdrInput { USB, TCP, AUDIO, FILE }
 
 /** 外观主题 / 皮肤 */
 enum class ThemeMode { FIELD, CREAM, OLIVE, SAND, OCEAN, LED, CYBER, FROG }

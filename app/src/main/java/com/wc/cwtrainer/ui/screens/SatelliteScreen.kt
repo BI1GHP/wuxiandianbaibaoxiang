@@ -232,12 +232,16 @@ fun SatelliteScreen(onBack: () -> Unit) {
                                     override fun onProviderEnabled(provider: String) {}
                                     override fun onProviderDisabled(provider: String) {}
                                 }
-                                for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+                                // 优先请求 GPS 实时定位，避免网络定位精度差导致地图位置偏差
+                                val provider = when {
+                                    lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+                                    lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+                                    else -> null
+                                }
+                                if (provider != null) {
                                     try {
-                                        if (lm.isProviderEnabled(p)) {
-                                            lm.requestSingleUpdate(p, listener, android.os.Looper.getMainLooper())
-                                        }
-                                    } catch (e: Exception) { /* 单个 provider 不可用忽略 */ }
+                                        lm.requestSingleUpdate(provider, listener, android.os.Looper.getMainLooper())
+                                    } catch (e: Exception) { /* provider 不可用忽略 */ }
                                 }
                             }
                         }, "CWTrainerAndroid")

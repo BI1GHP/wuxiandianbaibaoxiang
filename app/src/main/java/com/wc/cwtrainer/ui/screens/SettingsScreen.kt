@@ -182,15 +182,15 @@ fun SettingsScreen(
             SectionCard {
                 SectionTitle("外观主题")
                 Text(
-                    text = "蛤蟆电台为默认皮肤，免费使用；其他皮肤需在皮肤商店用训练积分兑换。",
+                    text = "深空科技为默认主题，免费使用；其他皮肤需在皮肤商店用训练积分兑换。",
                     color = TextDim,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
                 Spacer(Modifier.height(10.dp))
                 ThemePreviewCard(
-                    title = "蛤蟆电台",
-                    subtitle = "琥珀纸感 · 蛙绿电台橙 · 默认",
+                    title = "深空科技",
+                    subtitle = "深空玻璃 · 青蓝辉光 · 默认",
                     palette = FrogPalette,
                     selected = s.theme == ThemeMode.FROG,
                     modifier = Modifier.fillMaxWidth()

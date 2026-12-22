@@ -60,27 +60,38 @@ fun NameplateCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(
+                        Amber.copy(alpha = 0.14f),
+                        Surface1.copy(alpha = 0.96f),
+                        Surface2.copy(alpha = 0.96f)
+                    )
+                )
+            )
+            .border(1.dp, Line, RoundedCornerShape(18.dp))
+    ) {
+        // 顶部高光细线：玻璃面板质感
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        listOf(Color.Transparent, Amber.copy(alpha = 0.55f), Color.Transparent)
+                    )
+                )
+        )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Surface2)
-                .border(1.dp, Line, RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 13.dp),
             content = content
         )
-        // 四角螺钉：只做视觉细节，不拦截触摸
-        Canvas(Modifier.matchParentSize()) {
-            val inset = 7.dp.toPx()
-            val r = 1.2.dp.toPx()
-            listOf(
-                Offset(inset, inset),
-                Offset(size.width - inset, inset),
-                Offset(inset, size.height - inset),
-                Offset(size.width - inset, size.height - inset)
-            ).forEach { drawCircle(color = Line, radius = r, center = it) }
-        }
     }
 }
 
@@ -98,60 +109,64 @@ fun ScreenHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        NameplateCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // 底部导航的一级页面不显示返回键
-                if (onBack != null) {
-                    Text(
-                        text = "‹",
-                        color = TextDim,
-                        fontSize = 22.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onBack() }
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 4.dp)
-                ) {
-                    Text(
-                        text = title,
-                        color = TextMain,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    subtitle?.let {
-                        Text(
-                            text = it.uppercase(),
-                            color = TextDim,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            letterSpacing = 1.6.sp,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                }
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Green)
-                )
+        if (onBack != null) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(Surface1)
+                    .border(1.dp, Line, CircleShape)
+                    .clickable { onBack() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "‹", color = TextMain, fontSize = 22.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = TextMain,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            )
+            subtitle?.let {
                 Text(
-                    text = status,
-                    color = Green,
+                    text = it.uppercase(),
+                    color = TextDim,
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp,
-                    modifier = Modifier.padding(start = 5.dp)
+                    letterSpacing = 1.6.sp,
+                    modifier = Modifier.padding(top = 2.dp)
                 )
             }
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Green.copy(alpha = 0.10f))
+                .border(1.dp, Green.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(Green)
+            )
+            Text(
+                text = status,
+                color = Green,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(start = 5.dp)
+            )
         }
     }
 }
@@ -576,10 +591,18 @@ enum class MainTab(val label: String, val glyph: String) {
  */
 @Composable
 fun BottomNav(current: MainTab, onSelect: (MainTab) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().background(Surface1)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Surface1.copy(alpha = 0.92f))
+                .border(1.dp, Line, RoundedCornerShape(24.dp))
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MainTab.values().forEach { tab ->
@@ -587,26 +610,74 @@ fun BottomNav(current: MainTab, onSelect: (MainTab) -> Unit) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 8.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (active) Amber.copy(alpha = 0.12f) else Color.Transparent)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (active) Amber.copy(alpha = 0.14f) else Color.Transparent)
                         .clickable { onSelect(tab) }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = tab.glyph,
-                        color = if (active) Amber else TextDim,
-                        fontSize = 17.sp
-                    )
+                    val tint = if (active) Amber else TextDim
+                    NavIcon(tab, tint, active)
                     Text(
                         text = tab.label,
-                        color = if (active) Amber else TextDim,
+                        color = tint,
                         fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        modifier = Modifier.padding(top = 2.dp)
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        letterSpacing = 0.5.sp,
+                        modifier = Modifier.padding(top = 3.dp)
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 底部导航线性图标：统一 18dp 画布、圆头描边 */
+@Composable
+private fun NavIcon(tab: MainTab, tint: Color, active: Boolean) {
+    Canvas(Modifier.size(18.dp)) {
+        val w = 1.7.dp.toPx()
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        when (tab) {
+            MainTab.TRAIN -> {
+                // 电波脉冲：折线波形
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(1.dp.toPx(), size.height * 0.55f)
+                    lineTo(size.width * 0.28f, size.height * 0.55f)
+                    lineTo(size.width * 0.42f, size.height * 0.18f)
+                    lineTo(size.width * 0.6f, size.height * 0.84f)
+                    lineTo(size.width * 0.74f, size.height * 0.5f)
+                    lineTo(size.width - 1.dp.toPx(), size.height * 0.5f)
+                }
+                drawPath(path, tint, style = stroke)
+            }
+            MainTab.TOOLS -> {
+                // 四宫格
+                val gap = 2.2.dp.toPx()
+                val cell = (size.width - gap) / 2f
+                val r = androidx.compose.ui.geometry.CornerRadius(2.5.dp.toPx())
+                for (i in 0..1) for (j in 0..1) {
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = androidx.compose.ui.geometry.Offset(i * (cell + gap), j * (cell + gap)),
+                        size = androidx.compose.ui.geometry.Size(cell, cell),
+                        cornerRadius = r,
+                        style = stroke
+                    )
+                }
+            }
+            MainTab.MINE -> {
+                // 人像：头部圆 + 肩部弧线
+                drawCircle(tint, radius = size.width * 0.2f, center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height * 0.3f), style = stroke)
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(size.width * 0.14f, size.height * 0.9f)
+                    cubicTo(
+                        size.width * 0.14f, size.height * 0.62f,
+                        size.width * 0.86f, size.height * 0.62f,
+                        size.width * 0.86f, size.height * 0.9f
+                    )
+                }
+                drawPath(path, tint, style = stroke)
             }
         }
     }
