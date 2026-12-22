@@ -282,6 +282,10 @@ button{cursor:pointer}
 #mapCanvas.hidden{display:none}
 #amapContainer{position:absolute;inset:0;display:none;background:#0a1017}
 #amapContainer.ready{display:block}
+/* 夜间黑底标准地图：仅对高德瓦片画布做反色处理，标记与叠加层保持原色 */
+#amapContainer.night-base{background:#0a1017}
+#amapContainer.night-base .amap-container{background:#0a1017!important}
+#amapContainer.night-base .amap-layers>canvas.amap-layer{filter:invert(1) hue-rotate(180deg) brightness(.84) contrast(1.12) saturate(.78)}
 #globeContainer{position:absolute;inset:0;touch-action:none;cursor:grab}
 #globeContainer:active{cursor:grabbing}
 #globeContainer canvas{display:block}
@@ -1401,6 +1405,7 @@ body.aprs-standalone #followView{display:none!important}</style>
         <div class="basemap-switch" id="basemapSwitch" role="tablist" aria-label="底图">
           <button type="button" data-base="sat" class="active">卫星地图</button>
           <button type="button" data-base="std">标准地图</button>
+          <button type="button" data-base="night">夜间地图</button>
         </div>
         </div>
         <div class="caiyun-panel" id="caiyunPanel"></div>
@@ -3673,40 +3678,6 @@ function initNightOverlay(map) {
   state.nightTimer = setInterval(updateNightOverlay, 60000);
 }
 
-/* 高德栅格瓦片（无需 JS API 矢量瓦片服务，加载快、缩放稳定，支持到 18 级） */
-var RASTER_TILES = {
-  std: [
-    'https://webrd01.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
-    'https://webrd02.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
-    'https://webrd03.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
-    'https://webrd04.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}'
-  ],
-  sat: [
-    'https://webst01.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
-    'https://webst02.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
-    'https://webst03.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
-    'https://webst04.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}'
-  ],
-  road: [
-    'https://webst01.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}',
-    'https://webst02.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}',
-    'https://webst03.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}',
-    'https://webst04.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}'
-  ]
-};
-
-function makeRasterTileLayer(urls, zooms, zIndex) {
-  return new AMap.TileLayer({
-    tileSize: 256,
-    zooms: zooms || [2, 18],
-    zIndex: zIndex || 10,
-    getTileUrl: function (x, y, z) {
-      var i = Math.abs(x + y) % urls.length;
-      return urls[i].replace('{x}', x).replace('{y}', y).replace('{z}', z);
-    }
-  });
-}
-
 function tryInitAMap() {
   var key = getAMapKey();
   if (!key) {
@@ -3716,25 +3687,23 @@ function tryInitAMap() {
   state.amapLoading = true;
   setEngine('地图加载中…');
   loadAMapScript(key).then(function () {
-    var standard = makeRasterTileLayer(RASTER_TILES.std, [2, 18], 10);
-    var satellite = makeRasterTileLayer(RASTER_TILES.sat, [2, 18], 10);
-    var roadNet = makeRasterTileLayer(RASTER_TILES.road, [2, 18], 11);
+    // 使用高德官方图层：默认底图（矢量标准地图）常驻最底层，卫星 / 路网叠加层按需挂载。
+    // 高德 JS API 2.0 的自定义栅格 TileLayer 在 18 级不会请求瓦片，官方图层可正常加载 18 级。
     var map = new AMap.Map('amapContainer', {
       viewMode: '2D',
       zoom: 3,
       zooms: [2, 18],
       center: toMapPos(state.lat, state.lon),
-      layers: [state.baseMap === 'std' ? standard : satellite],
       showLabel: true,
       resizeEnable: true,
       zoomEnable: true,
       dragEnable: true,
       doubleClickZoom: true
     });
-    state.amapBase = { sat: satellite, road: roadNet, std: standard };
-    satellite.setMap(map);
-    roadNet.setMap(map);
-    standard.setMap(map);
+    var satellite = new AMap.TileLayer.Satellite({ zIndex: 10 });
+    var roadNet = null;
+    try { roadNet = new AMap.TileLayer.RoadNet({ zIndex: 11 }); } catch (e) { roadNet = null; }
+    state.amapBase = { sat: satellite, road: roadNet };
     state.amap = map;
     state.amapLoading = false;
     state.amapReady = false;
@@ -4847,7 +4816,7 @@ function startAprsAnimLoop() {
         if (partial.length) {
           sp.outline.setPath(partial);
           sp.line.setPath(partial);
-          sp.head.setPosition(partial[partial.length - 1]);
+          sp.head.setCenter(partial[partial.length - 1]);
         }
       }
     } else if (state.view === 'map') {
@@ -5060,20 +5029,23 @@ function layerVisible(layer, on) {
 }
 
 function setBaseMap(kind) {
-  state.baseMap = kind === 'std' ? 'std' : 'sat';
+  state.baseMap = kind === 'sat' ? 'sat' : (kind === 'night' ? 'night' : 'std');
+  var satOn = state.baseMap === 'sat';
   if (state.amapBase && state.amap) {
     // 用 setMap 显式挂载/卸载底图，避免 hide() 后卫星底图仍残留在标准地图下方
-    state.amapBase.sat.setMap(state.baseMap === 'sat' ? state.amap : null);
-    state.amapBase.road.setMap(state.baseMap === 'sat' ? state.amap : null);
-    state.amapBase.std.setMap(state.baseMap === 'std' ? state.amap : null);
+    state.amapBase.sat.setMap(satOn ? state.amap : null);
+    if (state.amapBase.road) state.amapBase.road.setMap(satOn ? state.amap : null);
   }
+  var container = document.getElementById('amapContainer');
+  if (container) container.classList.toggle('night-base', state.baseMap === 'night');
   if (els.basemapSwitch) {
     var btns = els.basemapSwitch.querySelectorAll('button');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-base') === state.baseMap);
     }
   }
-  if (state.amap) setEngine(state.baseMap === 'std' ? '高德标准地图' : '高德卫星地图');
+  if (state.amap) setEngine(state.baseMap === 'sat' ? '高德卫星地图' : (state.baseMap === 'night' ? '高德夜间地图' : '高德标准地图'));
+  if (state.gridShow) scheduleGridUpdate();
 }
 
 /* ---------- 经纬度 / 梅登海德读数与网格划分 ---------- */
@@ -5119,6 +5091,7 @@ function updateMaidenheadGrid() {
   var south = Math.min(sw.lat, ne.lat), north = Math.max(sw.lat, ne.lat);
   if (!isNum(west) || !isNum(east) || !isNum(south) || !isNum(north)) return;
   if (east - west > 180) return;
+  var lightBase = state.baseMap === 'std';
 
   var dLon, dLat, level, maxLabels;
   if (zoom < 4.5) { dLon = 20; dLat = 10; level = 0; maxLabels = 24; }
@@ -5135,13 +5108,14 @@ function updateMaidenheadGrid() {
   if (nLon < 2 || nLat < 2 || nLon > 80 || nLat > 80) return;
 
   function addGeoLine(latA, lonA, latB, lonB) {
+    // 标准浅色底图用深蓝网格，卫星 / 夜间底图保留琥珀色
     var line = new AMap.Polyline({
       path: [toMapPos(latA, lonA), toMapPos(latB, lonB)],
-      strokeColor: 'rgba(255,200,87,.5)',
-      strokeWeight: 1,
-      strokeOpacity: 0.85,
+      strokeColor: lightBase ? 'rgba(24,64,124,.74)' : 'rgba(255,200,87,.62)',
+      strokeWeight: lightBase ? 1.5 : 1.15,
+      strokeOpacity: 0.95,
       strokeStyle: 'dashed',
-      strokeDasharray: [5, 4],
+      strokeDasharray: lightBase ? [7, 4] : [5, 4],
       zIndex: 22,
       bubble: true
     });
@@ -5169,21 +5143,34 @@ function updateMaidenheadGrid() {
       if (cLat < south || cLat > north || cLat < -85 || cLat > 85) continue;
       var full = latLonToGrid(cLat, cLon).toUpperCase();
       var label = level === 0 ? full.slice(0, 2) : (level === 1 ? full.slice(0, 4) : full);
+      var labelStyle = lightBase ? {
+        'background': 'rgba(255,251,235,.92)',
+        'border': '1px solid rgba(24,64,124,.45)',
+        'border-radius': '4px',
+        'color': '#173a64',
+        'font-size': (level === 0 ? 11 : 10) + 'px',
+        'font-family': 'ui-monospace,Consolas,monospace',
+        'font-weight': '700',
+        'padding': '1px 5px',
+        'text-shadow': 'none',
+        'pointer-events': 'none'
+      } : {
+        'background': 'rgba(4,10,18,.72)',
+        'border': '1px solid rgba(255,200,87,.32)',
+        'border-radius': '4px',
+        'color': 'rgba(255,220,150,.95)',
+        'font-size': (level === 0 ? 11 : 10) + 'px',
+        'font-family': 'ui-monospace,Consolas,monospace',
+        'font-weight': '600',
+        'padding': '1px 5px',
+        'text-shadow': 'none',
+        'pointer-events': 'none'
+      };
       var txt = new AMap.Text({
         text: label,
         position: toMapPos(cLat, cLon),
         anchor: 'center',
-        style: {
-          'background': 'transparent',
-          'border': 'none',
-          'color': 'rgba(255,214,140,.82)',
-          'font-size': (level === 0 ? 11 : 10) + 'px',
-          'font-family': 'ui-monospace,Consolas,monospace',
-          'font-weight': '600',
-          'padding': '0',
-          'text-shadow': '0 1px 3px rgba(0,0,0,.95)',
-          'pointer-events': 'none'
-        },
+        style: labelStyle,
         zIndex: 23,
         bubble: true
       });

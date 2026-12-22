@@ -65,6 +65,39 @@ const DEFAULT_MEMBER = { enabled: false, price: 18, updatedAt: 0 }
 /** 兑换码（卡密）：支付渠道接入前的开通方式 */
 const CODES_FILE = path.join(DATA_DIR, 'codes.json')
 
+/** 网页版左下角「在线 / 累计访客」统计（按浏览器 vid 去重） */
+const WEB_STATS_FILE = path.join(DATA_DIR, 'web-visitors.json')
+/** 90 秒内有心跳视为在线（前端每 25 秒 ping 一次） */
+const WEB_ONLINE_MS = 90_000
+let webStats = { total: 0, visitors: {} }
+try {
+  const savedWeb = JSON.parse(await readFile(WEB_STATS_FILE, 'utf8'))
+  if (savedWeb && typeof savedWeb === 'object') {
+    webStats.total = Math.max(0, Number(savedWeb.total) || 0)
+    if (savedWeb.visitors && typeof savedWeb.visitors === 'object' && !Array.isArray(savedWeb.visitors)) {
+      webStats.visitors = savedWeb.visitors
+    }
+  }
+} catch {
+  // 首次运行无统计文件
+}
+let webStatsTimer = null
+function saveWebStatsSoon() {
+  if (webStatsTimer) return
+  webStatsTimer = setTimeout(() => {
+    webStatsTimer = null
+    writeFile(WEB_STATS_FILE, JSON.stringify(webStats), { encoding: 'utf8', mode: 0o600 }).catch(() => {})
+  }, 800)
+  if (webStatsTimer.unref) webStatsTimer.unref()
+}
+function webStatsSnapshot(now = Date.now()) {
+  let online = 0
+  for (const seen of Object.values(webStats.visitors)) {
+    if (now - Number(seen || 0) <= WEB_ONLINE_MS) online += 1
+  }
+  return { online, total: Math.max(0, Number(webStats.total) || 0) }
+}
+
 /** 彩云天气图层：凭证仅保存在服务端，默认关闭，由管理员用管理密码开启 */
 const WEATHER_FILE = path.join(DATA_DIR, 'weather.json')
 let weatherCfg = { caiyun: { enabled: false, appKey: '', appSecret: '', updatedAt: 0 } }
@@ -112,8 +145,8 @@ async function cleanupExpired() {
   const files = await readdir(DATA_DIR).catch(() => [])
   for (const name of files) {
     if (!name.endsWith('.json')) continue
-    // 会员开关、兑换码、天气图层配置不是同步记录，不参与过期清理
-    if (name === 'member.json' || name === 'codes.json' || name === 'weather.json') continue
+    // 会员开关、兑换码、天气图层配置、网页访客统计不是同步记录，不参与过期清理
+    if (name === 'member.json' || name === 'codes.json' || name === 'weather.json' || name === 'web-visitors.json') continue
     const file = path.join(DATA_DIR, name)
     try {
       const record = JSON.parse(await readFile(file, 'utf8'))
@@ -2055,6 +2088,32 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/track' && req.method === 'GET') {
       const data = await fetchTrack(url.searchParams.get('icao24') || '')
       return send(res, data.ok ? 200 : 404, data)
+    }
+
+    // ---------- 网页版在线人数 / 累计访客 ----------
+    if (pathname === '/api/web/ping' && req.method === 'POST') {
+      let body
+      try {
+        body = JSON.parse(await readBody(req))
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+      let vid = String(body?.vid || '').trim()
+      if (!/^[A-Za-z0-9_-]{6,80}$/.test(vid)) {
+        // 无有效 vid 时退回按 IP 去重，保证统计仍可用
+        vid = 'ip-' + createHash('sha256').update(String(ip)).digest('hex').slice(0, 20)
+      }
+      const now = Date.now()
+      if (!Object.prototype.hasOwnProperty.call(webStats.visitors, vid)) {
+        webStats.total = Math.max(0, Number(webStats.total) || 0) + 1
+      }
+      webStats.visitors[vid] = now
+      saveWebStatsSoon()
+      return send(res, 200, { ok: true, ...webStatsSnapshot(now) })
+    }
+
+    if (pathname === '/api/web/stats' && req.method === 'GET') {
+      return send(res, 200, { ok: true, ...webStatsSnapshot() })
     }
 
     if (pathname === '/api/sync' && req.method === 'POST') {

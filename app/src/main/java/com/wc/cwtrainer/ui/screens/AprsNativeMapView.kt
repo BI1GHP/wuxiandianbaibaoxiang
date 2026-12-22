@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
@@ -26,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.ln
@@ -66,6 +69,8 @@ class AprsNativeMapView(context: Context) : View(context) {
     private var centerLatGcj = 39.9056
     private var centerLonGcj = 116.4106
     private var zoom = 4.0
+    private var nightMode = false
+    private var gridShow = false
 
     private var anim: AnimState? = null
 
@@ -93,6 +98,25 @@ class AprsNativeMapView(context: Context) : View(context) {
     private val symPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     private val tilePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    // 夜间黑底标准地图：对浅色标准瓦片做反色 + 压暗 + 冷色调色
+    private val nightTilePaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply {
+            set(floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f,
+                0f, -1f, 0f, 0f, 255f,
+                0f, 0f, -1f, 0f, 255f,
+                0f, 0f, 0f, 1f, 0f
+            ))
+            postConcat(ColorMatrix().apply { setSaturation(0.55f) })
+            postConcat(ColorMatrix().apply { setScale(0.80f, 0.84f, 0.90f, 1f) })
+            postConcat(ColorMatrix(floatArrayOf(
+                1f, 0f, 0f, 0f, 14f,
+                0f, 1f, 0f, 0f, 18f,
+                0f, 0f, 1f, 0f, 26f,
+                0f, 0f, 0f, 1f, 0f
+            )))
+        })
+    }
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -142,6 +166,14 @@ class AprsNativeMapView(context: Context) : View(context) {
         color = Color.parseColor("#E6EDF7")
         textSize = 10f * scaledDensity
         textAlign = Paint.Align.LEFT
+    }
+    private val gridHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val gridLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val gridLabelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val gridLabelStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val gridTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
     }
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
@@ -270,6 +302,20 @@ class AprsNativeMapView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** 切换夜间黑底标准地图 */
+    fun setNightMode(enabled: Boolean) {
+        if (nightMode == enabled) return
+        nightMode = enabled
+        invalidate()
+    }
+
+    /** 显示 / 隐藏梅登海德网格 */
+    fun setGridVisible(visible: Boolean) {
+        if (gridShow == visible) return
+        gridShow = visible
+        invalidate()
+    }
+
     private fun normalizeLon(lon: Double): Double {
         var v = lon
         while (v > 180.0) v -= 360.0
@@ -388,9 +434,10 @@ class AprsNativeMapView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         if (width <= 0 || height <= 0) return
-        canvas.drawColor(Color.rgb(232, 237, 242))
+        canvas.drawColor(if (nightMode) Color.rgb(10, 16, 27) else Color.rgb(232, 237, 242))
         val now = System.currentTimeMillis()
         drawTiles(canvas)
+        if (gridShow) drawMaidenheadGrid(canvas)
         drawTrack(canvas)
         drawAnim(canvas, now)
         drawMyLocation(canvas)
@@ -425,9 +472,10 @@ class AprsNativeMapView(context: Context) : View(context) {
     }
 
     private fun drawTileOrParent(canvas: Canvas, z: Int, x: Int, y: Int, dst: RectF): Boolean {
+        val tp = if (nightMode) nightTilePaint else tilePaint
         val bmp = getTile(z, x, y)
         if (bmp != null) {
-            canvas.drawBitmap(bmp, null, dst, tilePaint)
+            canvas.drawBitmap(bmp, null, dst, tp)
             return true
         }
         for (dz in 1..2) {
@@ -440,10 +488,109 @@ class AprsNativeMapView(context: Context) : View(context) {
             val ox = (x % factor) * subW
             val oy = (y % factor) * subH
             val src = Rect(ox, oy, ox + subW, oy + subH)
-            canvas.drawBitmap(parent, src, dst, tilePaint)
+            canvas.drawBitmap(parent, src, dst, tp)
             return true
         }
         return false
+    }
+
+    /** 绘制梅登海德网格：标准浅色底图用深蓝描边线，夜间底图用琥珀色，标签带底片保证可读 */
+    private fun drawMaidenheadGrid(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
+        val swG = screenToGeoGcj(0f, height.toFloat())
+        val neG = screenToGeoGcj(width.toFloat(), 0f)
+        val sw = gcj02ToWgs84(swG.first, swG.second)
+        val ne = gcj02ToWgs84(neG.first, neG.second)
+        val west = min(sw.second, ne.second)
+        val east = max(sw.second, ne.second)
+        val south = min(sw.first, ne.first)
+        val north = max(sw.first, ne.first)
+        if (east - west > 180.0) return
+
+        val dLon: Double
+        val dLat: Double
+        val level: Int
+        val maxLabels: Int
+        when {
+            zoom < 4.5 -> { dLon = 20.0; dLat = 10.0; level = 0; maxLabels = 24 }
+            zoom < 9.0 -> { dLon = 2.0; dLat = 1.0; level = 1; maxLabels = 36 }
+            zoom < 13.0 -> { dLon = 2.0 / 24.0; dLat = 1.0 / 24.0; level = 2; maxLabels = 36 }
+            else -> { dLon = 2.0 / 240.0; dLat = 1.0 / 240.0; level = 3; maxLabels = 36 }
+        }
+        val lonStart = floor(west / dLon) * dLon
+        val lonEnd = ceil(east / dLon) * dLon
+        val latStart = floor(south / dLat) * dLat
+        val latEnd = ceil(north / dLat) * dLat
+        val nLon = ((lonEnd - lonStart) / dLon).roundToInt() + 1
+        val nLat = ((latEnd - latStart) / dLat).roundToInt() + 1
+        if (nLon < 2 || nLat < 2 || nLon > 80 || nLat > 80) return
+
+        val light = !nightMode
+        gridLinePaint.strokeWidth = (if (light) 1.4f else 1.15f) * density
+        gridLinePaint.color = if (light) Color.argb(195, 24, 64, 124) else Color.argb(175, 255, 200, 87)
+        val dash = if (light) floatArrayOf(7f * density, 4f * density) else floatArrayOf(5f * density, 4f * density)
+        gridLinePaint.pathEffect = DashPathEffect(dash, 0f)
+        gridHaloPaint.strokeWidth = gridLinePaint.strokeWidth + 2.4f * density
+        gridHaloPaint.color = if (light) Color.argb(125, 255, 255, 255) else Color.argb(120, 3, 8, 16)
+        gridHaloPaint.pathEffect = gridLinePaint.pathEffect
+
+        for (i in 0 until nLon) {
+            val lon = lonStart + i * dLon
+            if (lon < -180.0 || lon > 180.0) continue
+            val a = geoToScreen(south, lon)
+            val b = geoToScreen(north, lon)
+            canvas.drawLine(a.x, a.y, b.x, b.y, gridHaloPaint)
+            canvas.drawLine(a.x, a.y, b.x, b.y, gridLinePaint)
+        }
+        for (j in 0 until nLat) {
+            val lat = latStart + j * dLat
+            if (lat < -85.0 || lat > 85.0) continue
+            val a = geoToScreen(lat, west)
+            val b = geoToScreen(lat, east)
+            canvas.drawLine(a.x, a.y, b.x, b.y, gridHaloPaint)
+            canvas.drawLine(a.x, a.y, b.x, b.y, gridLinePaint)
+        }
+
+        gridTextPaint.textSize = (if (level == 0) 10.5f else 9.5f) * scaledDensity
+        gridLabelStrokePaint.strokeWidth = 1f * density
+        var labels = 0
+        for (a in 0 until nLon - 1) {
+            if (labels >= maxLabels) break
+            val cLon = lonStart + (a + 0.5) * dLon
+            if (cLon < west || cLon > east) continue
+            for (b in 0 until nLat - 1) {
+                if (labels >= maxLabels) break
+                val cLat = latStart + (b + 0.5) * dLat
+                if (cLat < south || cLat > north || cLat < -85.0 || cLat > 85.0) continue
+                val p = geoToScreen(cLat, cLon)
+                if (p.x < -40f || p.x > width + 40f || p.y < -30f || p.y > height + 30f) continue
+                val full = latLonToGrid(cLat, cLon).uppercase()
+                val label = when (level) {
+                    0 -> full.take(2)
+                    1 -> full.take(4)
+                    else -> full
+                }
+                val tw = gridTextPaint.measureText(label)
+                val padX = 5f * density
+                val boxH = gridTextPaint.textSize + 5f * density
+                val rect = RectF(p.x - tw / 2f - padX, p.y - boxH / 2f, p.x + tw / 2f + padX, p.y + boxH / 2f)
+                if (light) {
+                    gridLabelBgPaint.color = Color.argb(234, 255, 251, 235)
+                    gridLabelStrokePaint.color = Color.argb(120, 24, 64, 124)
+                    gridTextPaint.color = Color.parseColor("#173A64")
+                } else {
+                    gridLabelBgPaint.color = Color.argb(196, 5, 11, 20)
+                    gridLabelStrokePaint.color = Color.argb(96, 255, 200, 87)
+                    gridTextPaint.color = Color.parseColor("#FFD68C")
+                }
+                val rr = 4f * density
+                canvas.drawRoundRect(rect, rr, rr, gridLabelBgPaint)
+                canvas.drawRoundRect(rect, rr, rr, gridLabelStrokePaint)
+                val fm = gridTextPaint.fontMetrics
+                canvas.drawText(label, p.x, p.y - (fm.ascent + fm.descent) / 2f, gridTextPaint)
+                labels++
+            }
+        }
     }
 
     private fun drawTrack(canvas: Canvas) {

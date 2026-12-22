@@ -222,6 +222,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     var newBeaconCall by remember { mutableStateOf<String?>(null) }
     var focusCall by remember { mutableStateOf<String?>(null) }
     var centeredOnMe by remember { mutableStateOf(false) }
+    var nightMap by remember { mutableStateOf(prefs.getBoolean("nightMap", false)) }
+    var gridOn by remember { mutableStateOf(prefs.getBoolean("mapGrid", false)) }
 
     var myLat by remember { mutableStateOf<Double?>(null) }
     var myLon by remember { mutableStateOf<Double?>(null) }
@@ -428,6 +430,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             factory = { c ->
                 AprsNativeMapView(c).apply {
+                    setNightMode(nightMap)
+                    setGridVisible(gridOn)
                     onSelect = { st ->
                         if (st != null) {
                             selectedCall = st.call
@@ -459,6 +463,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 }
             },
             update = { view ->
+                view.setNightMode(nightMap)
+                view.setGridVisible(gridOn)
                 view.setStations(visibleStations)
                 view.setMyLocation(myLat, myLon)
                 if (selectedCall != null) {
@@ -528,7 +534,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         maxLines = 1
                     )
                     Text(
-                        text = "梅登海德 ${AprsNativeMapView.latLonToGrid(mapCenterLat, mapCenterLon)} · 高德标准底图",
+                        text = "梅登海德 ${AprsNativeMapView.latLonToGrid(mapCenterLat, mapCenterLon)} · ${if (nightMap) "高德夜间底图" else "高德标准底图"}",
                         color = GlassSub,
                         fontSize = 9.5.sp,
                         maxLines = 1
@@ -548,6 +554,14 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             ) {
                 GlassSquareButton("+") { mapView?.zoomBy(1.0) }
                 GlassSquareButton("−") { mapView?.zoomBy(-1.0) }
+                GlassSquareButton(if (nightMap) "☀" else "☾") {
+                    nightMap = !nightMap
+                    prefs.edit().putBoolean("nightMap", nightMap).apply()
+                }
+                GlassSquareButton("▦") {
+                    gridOn = !gridOn
+                    prefs.edit().putBoolean("mapGrid", gridOn).apply()
+                }
                 GlassSquareButton("◎") {
                     val la = myLat
                     val lo = myLon

@@ -573,38 +573,40 @@ private fun TrainTile(
             .clickable { onClick() }
             .padding(12.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .width(18.dp)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(accent)
-            )
-            Spacer(Modifier.width(5.dp))
+        Column(Modifier.fillMaxSize()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .width(18.dp)
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = index,
+                    color = accent,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp
+                )
+            }
+            Spacer(Modifier.weight(1f))
             Text(
-                text = index,
-                color = accent,
+                text = title,
+                color = TextMain,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                text = desc,
+                color = TextDim,
                 fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
+                lineHeight = 12.sp,
+                modifier = Modifier.padding(top = 2.dp)
             )
         }
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = title,
-            color = TextMain,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
-        Text(
-            text = desc,
-            color = TextDim,
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
-            modifier = Modifier.padding(top = 2.dp)
-        )
         if (badge != null) {
             Text(
                 text = badge,
