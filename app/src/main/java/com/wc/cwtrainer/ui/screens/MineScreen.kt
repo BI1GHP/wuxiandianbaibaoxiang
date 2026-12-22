@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.BuildConfig
 import com.wc.cwtrainer.core.AccountStore
-import com.wc.cwtrainer.core.DayStat
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Green
 import com.wc.cwtrainer.ui.Line
@@ -43,6 +42,7 @@ import com.wc.cwtrainer.ui.SectionTitle
 import com.wc.cwtrainer.ui.Surface1
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
+import com.wc.cwtrainer.ui.WeekBars
 
 /** 我的 Tab：账号、训练统计、同步与设置，取代原先分散在三处的入口 */
 @Composable
@@ -251,44 +251,4 @@ private fun StatsOverviewCard(app: AppState) {
     }
 }
 
-@Composable
-private fun WeekBars(days: List<DayStat>) {
-    val max = days.maxOfOrNull { it.totalCount }?.coerceAtLeast(1) ?: 1
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(66.dp),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        days.forEach { d ->
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    val h = if (d.totalCount > 0) (44f * d.totalCount / max).coerceAtLeast(5f) else 2f
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(h.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(if (d.totalCount > 0) Amber else Line)
-                    )
-                }
-                Text(
-                    text = d.date.substring(5).replace("-", "/"),
-                    color = TextDim,
-                    fontSize = 8.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-        }
-    }
-}
+

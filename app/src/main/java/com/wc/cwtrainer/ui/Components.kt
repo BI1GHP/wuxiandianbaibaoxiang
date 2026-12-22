@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wc.cwtrainer.core.DayStat
 import com.wc.cwtrainer.core.UiSounds
 
 /**
@@ -476,6 +477,52 @@ fun DividerLine() {
             .background(Line.copy(alpha = 0.4f))
             .padding(top = 1.dp)
     )
+}
+
+/**
+ * 最近 7 天训练量柱状图：柱高=当日训练总次数，无训练日画浅色占位。
+ * 首页与「我的」共用同一图表，视觉保持一致。
+ */
+@Composable
+fun WeekBars(days: List<DayStat>, modifier: Modifier = Modifier) {
+    val max = days.maxOfOrNull { it.totalCount }?.coerceAtLeast(1) ?: 1
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(66.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        days.forEach { d ->
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    val h = if (d.totalCount > 0) (44f * d.totalCount / max).coerceAtLeast(5f) else 2f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(h.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(if (d.totalCount > 0) Amber else Line)
+                    )
+                }
+                Text(
+                    text = d.date.substring(5).replace("-", "/"),
+                    color = TextDim,
+                    fontSize = 8.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+        }
+    }
 }
 
 /** 播放期间保持屏幕常亮：避免长报文/赛事听抄听到一半熄屏断音 */

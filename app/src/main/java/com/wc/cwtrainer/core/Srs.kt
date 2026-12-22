@@ -43,6 +43,13 @@ class SrsStore(context: Context) {
 
     fun dueCount(): Int = dueChars().size
 
+    /** 背码池总字符数（字母 + 数字） */
+    val poolSize: Int get() = pool.size
+
+    /** 已掌握字符数：SRS 等级达到 [threshold]（默认 4 → 间隔 7 天以上）视为掌握 */
+    fun masteredCount(threshold: Int = 4): Int =
+        pool.count { itemOf(it).stage >= threshold }
+
     fun record(c: Char, ok: Boolean) {
         val cur = itemOf(c)
         val today = LocalDate.now().toEpochDay()

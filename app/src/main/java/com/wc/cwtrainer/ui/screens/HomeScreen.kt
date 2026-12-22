@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -22,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,17 +50,21 @@ import com.wc.cwtrainer.ui.NameplateCard
 import com.wc.cwtrainer.ui.Pill
 import com.wc.cwtrainer.ui.SectionCard
 import com.wc.cwtrainer.ui.Surface1
+import com.wc.cwtrainer.ui.Surface2
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
+import com.wc.cwtrainer.ui.WeekBars
 
 /**
- * 首页：① 压缩铭牌 ② 主 CTA（继续 + 今日计划合并）③ 三宫格 ④ 工具横滑 ⑤ 折叠弱化区
- * 首屏即可触达全部科目，滚动长度约为旧版一半。
+ * 首页：① 铭牌 ② 状态速览 ③ 继续训练 CTA ④ 训练三宫格（带今日反馈）
+ *      ⑤ 工具横滑 ⑥ 训练趋势 ⑦ UTC 双时区时钟
+ * 首屏可见核心状态与快捷入口，滚动后查看趋势与守听时钟。
  */
 @Composable
 fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
     val s = app.prefs.data
-    var weakOpen by remember { mutableStateOf(false) }
+    val today = app.stats.last7Days().lastOrNull()
+    val classTag = if (s.opClass in listOf("A", "B", "C")) "  ·  ${s.opClass} 级" else ""
 
     Column(
         modifier = Modifier
@@ -69,7 +74,7 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
     ) {
         Spacer(Modifier.height(14.dp))
 
-        // ① 铭牌：高度减半，仅保留名称 + 呼号 + 设置
+        // ① 铭牌：名称 + 呼号 + 操作证等级 + 设置
         NameplateCard(
             modifier = Modifier.clickable { onOpen(AppScreen.CALLSIGN) }
         ) {
@@ -84,7 +89,7 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
                     )
                     Text(
                         text = "${com.wc.cwtrainer.BuildConfig.VERSION_NAME}  ·  " +
-                            s.callsign.ifBlank { "未设置呼号" },
+                            s.callsign.ifBlank { "未设置呼号" } + classTag,
                         color = Amber,
                         fontSize = 10.sp,
                         letterSpacing = 1.sp,
@@ -95,29 +100,37 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             }
         }
 
-        // ② 主 CTA：继续上次训练与今日计划合并为一张
+        // ② 状态速览：连续天数 · 今日次数 · 掌握进度 · 正确率
+        Spacer(Modifier.height(12.dp))
+        StateOverviewRow(app) { onOpen(AppScreen.MINE) }
+
+        // ③ 主 CTA：继续上次训练 + 今日计划
         Spacer(Modifier.height(12.dp))
         PlanCtaCard(app) { onOpen(it) }
 
-        // ③ 训练三宫格
+        // ④ 训练三宫格（带今日练习反馈）
         Spacer(Modifier.height(14.dp))
-        Text(
-            text = "训练科目",
-            color = TextDim,
-            fontSize = 12.sp,
-            letterSpacing = 2.sp
-        )
+        Text(text = "训练科目", color = TextDim, fontSize = 12.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
+        val copyCount = today?.copyCount ?: 0
+        val learnCount = today?.learnCount ?: 0
+        val contestCount = today?.contestCount ?: 0
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TrainTile("01", "听抄", "听音抄收\n自动判分", Amber, Modifier.weight(1f)) {
-                onOpen(AppScreen.COPY)
-            }
-            TrainTile("02", "背码", "码表速查\n听辨复习", Green, Modifier.weight(1f)) {
-                onOpen(AppScreen.LEARN)
-            }
-            TrainTile("03", "赛事", "CW / SSB\n盲听判分", Cyan, Modifier.weight(1f)) {
-                onOpen(AppScreen.CONTEST)
-            }
+            TrainTile(
+                "01", "听抄", "听音抄收\n自动判分", Amber,
+                badge = if (copyCount > 0) "×$copyCount" else null,
+                modifier = Modifier.weight(1f)
+            ) { onOpen(AppScreen.COPY) }
+            TrainTile(
+                "02", "背码", "码表速查\n听辨复习", Green,
+                badge = if (learnCount > 0) "×$learnCount" else null,
+                modifier = Modifier.weight(1f)
+            ) { onOpen(AppScreen.LEARN) }
+            TrainTile(
+                "03", "赛事", "CW / SSB\n盲听判分", Cyan,
+                badge = if (contestCount > 0) "×$contestCount" else null,
+                modifier = Modifier.weight(1f)
+            ) { onOpen(AppScreen.CONTEST) }
         }
         Spacer(Modifier.height(7.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -128,14 +141,9 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             MiniLink("口音适应") { onOpen(AppScreen.ACCENT) }
         }
 
-        // ④ 工具横滑
+        // ⑤ 工具横滑
         Spacer(Modifier.height(14.dp))
-        Text(
-            text = "工具",
-            color = TextDim,
-            fontSize = 12.sp,
-            letterSpacing = 2.sp
-        )
+        Text(text = "工具", color = TextDim, fontSize = 12.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -149,37 +157,17 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             ToolChip("考试", "A/B/C 题库", Cyan) { onOpen(AppScreen.EXAM) }
         }
 
-        // ⑤ 弱化区：UTC 时钟与统计默认折叠
+        // ⑥ 训练趋势：7 日柱状图 + 今日完成 + 最易混字符
         Spacer(Modifier.height(14.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Surface1)
-                .border(1.dp, Line, RoundedCornerShape(12.dp))
-                .clickable { weakOpen = !weakOpen }
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "UTC 时钟 · 训练统计",
-                color = TextDim,
-                fontSize = 11.sp,
-                letterSpacing = 1.sp
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = if (weakOpen) "收起 ⌃" else "展开 ⌄",
-                color = TextDim,
-                fontSize = 11.sp
-            )
-        }
-        if (weakOpen) {
-            Spacer(Modifier.height(8.dp))
-            UtcBjClockCard()
-            Spacer(Modifier.height(8.dp))
-            StatsSummaryRow(app) { onOpen(AppScreen.MINE) }
-        }
+        TrainingTrendCard(
+            app,
+            onOpenLearn = { onOpen(AppScreen.LEARN) },
+            onOpenMine = { onOpen(AppScreen.MINE) }
+        )
+
+        // ⑦ UTC 双时区时钟（独立常显，守听高频刚需）
+        Spacer(Modifier.height(12.dp))
+        UtcBjClockCard()
 
         Spacer(Modifier.height(14.dp))
         Text(
@@ -192,7 +180,63 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
     }
 }
 
-/** 主 CTA 卡片：展示今日计划进度，点击直达下一组未完成任务 */
+/** ② 状态速览条：连续 / 今日 / 掌握 / 正确率，点击进「我的」 */
+@Composable
+private fun StateOverviewRow(app: AppState, onClick: () -> Unit) {
+    val today = app.stats.last7Days().lastOrNull()
+    val streak = app.stats.streakDays()
+    val todayCount = today?.totalCount ?: 0
+    val mastered = app.srs.masteredCount()
+    val pool = app.srs.poolSize
+    val accText = when {
+        app.stats.learnTotal > 0 -> "${app.stats.learnCorrect * 100 / app.stats.learnTotal}%"
+        app.stats.copyBest > 0f -> "${(app.stats.copyBest * 100).toInt()}%"
+        else -> "—"
+    }
+    SectionCard(modifier = Modifier.clickable { onClick() }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatChip("连续", "$streak 天", if (streak > 0) Amber else TextDim, Modifier.weight(1f))
+            StatChip("今日", "$todayCount 次", Amber, Modifier.weight(1f))
+            StatChip("掌握", "$mastered/$pool", Green, Modifier.weight(1f))
+            StatChip("正确率", accText, Cyan, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun StatChip(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+        Text(
+            text = label,
+            color = TextDim,
+            fontSize = 9.sp,
+            letterSpacing = 1.sp,
+            modifier = Modifier.padding(top = 2.dp)
+        )
+    }
+}
+
+/** AppScreen → 中文科目名，用于「上次训练」 */
+private fun screenLabel(s: AppScreen): String = when (s) {
+    AppScreen.COPY -> "听抄"
+    AppScreen.LEARN -> "背码"
+    AppScreen.CONTEST -> "赛事"
+    AppScreen.ACCENT -> "口音适应"
+    AppScreen.COACH -> "AI 教练"
+    AppScreen.TRANSLATOR -> "翻译器"
+    AppScreen.HANDBOOK -> "手册"
+    AppScreen.EXAM -> "考试"
+    else -> s.name
+}
+
+/** ③ 主 CTA 卡片：继续上次训练 + 今日计划进度，点击直达下一组未完成任务 */
 @Composable
 private fun PlanCtaCard(app: AppState, onOpen: (AppScreen) -> Unit) {
     val today = app.stats.last7Days().lastOrNull()
@@ -200,6 +244,7 @@ private fun PlanCtaCard(app: AppState, onOpen: (AppScreen) -> Unit) {
     val copyDone = (today?.copyCount ?: 0) > 0
     val contestDone = (today?.contestCount ?: 0) > 0
     val dueDone = due == 0
+    val last = app.prefs.lastScreen?.let { runCatching { AppScreen.valueOf(it) }.getOrNull() }
 
     val items = listOf(
         Triple(
@@ -252,6 +297,27 @@ private fun PlanCtaCard(app: AppState, onOpen: (AppScreen) -> Unit) {
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace
             )
+        }
+        if (last != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpen(last) }
+                    .padding(vertical = 2.dp)
+            ) {
+                Text("上次训练", color = TextDim, fontSize = 10.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    screenLabel(last),
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.weight(1f))
+                Text("继续 ›", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Spacer(Modifier.height(5.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,7 +374,122 @@ private fun MiniLink(label: String, onClick: () -> Unit) {
     )
 }
 
-/** 首页醒目时钟：UTC 与北京时间每秒刷新 */
+/** ⑥ 训练趋势：7 日柱状图 + 今日完成 + 最易混字符 Top3 */
+@Composable
+private fun TrainingTrendCard(app: AppState, onOpenLearn: () -> Unit, onOpenMine: () -> Unit) {
+    val days = app.stats.last7Days()
+    val today = days.lastOrNull()
+    val confused = app.stats.topConfused(3)
+    val streak = app.stats.streakDays()
+
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "训练趋势",
+                color = TextDim,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (streak > 0) "连续 $streak 天" else "今天还没练",
+                color = if (streak > 0) Amber else TextDim,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        WeekBars(days)
+        Spacer(Modifier.height(10.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { onOpenMine() }
+                .padding(vertical = 2.dp)
+        ) {
+            Text("今日完成", color = TextDim, fontSize = 10.sp, letterSpacing = 1.sp)
+            Spacer(Modifier.width(10.dp))
+            TodayDot("听抄", (today?.copyCount ?: 0) > 0)
+            Spacer(Modifier.width(12.dp))
+            TodayDot("背码", (today?.learnCount ?: 0) > 0)
+            Spacer(Modifier.width(12.dp))
+            TodayDot("赛事", (today?.contestCount ?: 0) > 0)
+            Spacer(Modifier.weight(1f))
+            Text("统计 ›", color = Amber, fontSize = 11.sp)
+        }
+        if (confused.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Line.copy(alpha = 0.4f))
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onOpenLearn() }
+                    .padding(vertical = 2.dp)
+            ) {
+                Text("易混字符", color = TextDim, fontSize = 10.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.width(8.dp))
+                confused.forEach { (c, miss) ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Surface2)
+                            .border(1.dp, Line, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = c.toString(),
+                            color = Amber,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = "×$miss",
+                            color = TextDim,
+                            fontSize = 8.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(start = 2.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                Text("复习 ›", color = Cyan, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayDot(label: String, done: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(if (done) Green else Line.copy(alpha = 0.6f))
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            color = if (done) TextMain else TextDim,
+            fontSize = 10.sp
+        )
+    }
+}
+
+/** ⑦ 首页醒目时钟：UTC 与北京时间每秒刷新 */
 @Composable
 private fun UtcBjClockCard() {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -368,47 +549,60 @@ private fun UtcBjClockCard() {
     }
 }
 
-/** 训练科目小卡片：三列排布，首屏即可点 */
+/** 训练科目小卡片：三列排布，首屏即可点；badge 显示今日练习次数 */
 @Composable
 private fun TrainTile(
     index: String,
     title: String,
     desc: String,
     accent: Color,
+    badge: String? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Column(
+    Box(
         modifier = modifier
             .height(96.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Surface1)
             .border(1.dp, Line, RoundedCornerShape(14.dp))
             .clickable { onClick() }
-            .padding(11.dp)
     ) {
-        Text(
-            text = index,
-            color = accent,
-            fontSize = 9.sp,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = title,
-            color = TextMain,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
-        Text(
-            text = desc,
-            color = TextDim,
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
-            modifier = Modifier.padding(top = 2.dp)
-        )
+        Column(Modifier.padding(11.dp)) {
+            Text(
+                text = index,
+                color = accent,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = title,
+                color = TextMain,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                text = desc,
+                color = TextDim,
+                fontSize = 9.sp,
+                lineHeight = 12.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+        if (badge != null) {
+            Text(
+                text = badge,
+                color = accent,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 9.dp, end = 10.dp)
+            )
+        }
     }
 }
 
@@ -428,26 +622,5 @@ private fun ToolChip(title: String, desc: String, accent: Color, onClick: () -> 
         Text(text = title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         Text(text = desc, color = TextDim, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 2)
-    }
-}
-
-/** 首页只留一行统计摘要，明细统一到「我的」 */
-@Composable
-private fun StatsSummaryRow(app: AppState, onClick: () -> Unit) {
-    val today = app.stats.last7Days().lastOrNull()
-    SectionCard(modifier = Modifier.clickable { onClick() }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(text = "训练统计", color = TextDim, fontSize = 11.sp)
-                Text(
-                    text = "连续 ${app.stats.streakDays()} 天 · 今日 ${today?.totalCount ?: 0} 次",
-                    color = TextMain,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(top = 3.dp)
-                )
-            }
-            Text(text = "查看 ›", color = Amber, fontSize = 12.sp)
-        }
     }
 }
