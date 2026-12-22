@@ -191,6 +191,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
 
     var panel by remember { mutableIntStateOf(0) } // 0 地图 1 车队 2 上报
     var sheetExpanded by remember { mutableStateOf(false) }
+    var detailExpanded by remember { mutableStateOf(false) }
     var windowKey by remember { mutableStateOf("10") }
     var mapCenterLat by remember { mutableStateOf(39.9042) }
     var mapCenterLon by remember { mutableStateOf(116.4074) }
@@ -277,6 +278,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     fun clearSelection() {
         selectedCall = null
         selectedStation = null
+        detailExpanded = false
         track = emptyList()
         mapView?.selectStation(null, false)
         mapView?.setTrack(emptyList())
@@ -288,6 +290,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         focusCall = st.call
         panel = 0
         sheetExpanded = false
+        detailExpanded = false
         loadTrackFor(st.call)
     }
 
@@ -419,7 +422,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Bg)) {
-        val sheetMaxHeight = maxHeight * 0.62f
+        val sheetMaxHeight = maxHeight * 0.5f
 
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -430,10 +433,12 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             selectedCall = st.call
                             selectedStation = st
                             sheetExpanded = false
+                            detailExpanded = false
                             loadTrackFor(st.call)
                         } else {
                             selectedCall = null
                             selectedStation = null
+                            detailExpanded = false
                             track = emptyList()
                             trackLoading = false
                         }
@@ -599,6 +604,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         myLon = myLon,
                         trackCount = track.size,
                         trackLoading = trackLoading,
+                        expanded = detailExpanded,
+                        onToggleExpand = { detailExpanded = !detailExpanded },
                         onReplay = { mapView?.selectStation(st.call, true) },
                         onRefreshTrack = { loadTrackFor(st.call) },
                         onNavigate = { openAmapNavigation(ctx, myLat, myLon, st) },
@@ -606,79 +613,118 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                     )
                 }
             } else {
-                val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .then(if (sheetExpanded) Modifier.height(sheetMaxHeight) else Modifier)
-                        .clip(sheetShape)
-                        .background(GlassBg)
-                        .border(1.dp, GlassBorder, sheetShape)
-                        .padding(horizontal = 14.dp)
-                ) {
-                    // 拖动手柄（点击展开 / 收起）
-                    Box(
+                val upd = snapshot?.updatedAt?.takeIf { it > 0 }?.let { " · ${fmtAgo(it)}更新" } ?: ""
+                if (!sheetExpanded) {
+                    // 收起态：仅一条悬浮胶囊，尽量把地图留给用户
+                    Row(
                         modifier = Modifier
+                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .clickable { sheetExpanded = !sheetExpanded }
-                            .padding(top = 9.dp, bottom = 5.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(horizontal = 10.dp, vertical = 10.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(GlassBg)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
+                            .clickable { sheetExpanded = true }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             Modifier
-                                .width(38.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color(0x330F172A))
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0EA5E9))
                         )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = if (fleetOn) "车队信标" else "信标列表",
+                                text = "${if (fleetOn) "车队" else "信标"} ${visibleStations.size} 台",
                                 color = GlassText,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
-                            val upd = snapshot?.updatedAt?.takeIf { it > 0 }?.let { " · 更新 ${fmtAgo(it)}" } ?: ""
                             Text(
-                                text = "${windowLabel(windowKey)} · ${visibleStations.size} 台$upd",
+                                text = "${windowLabel(windowKey)}$upd",
                                 color = GlassSub,
-                                fontSize = 10.sp,
+                                fontSize = 9.5.sp,
                                 maxLines = 1
                             )
                         }
+                        GlassMiniButton("列表") { sheetExpanded = true }
+                        Spacer(Modifier.width(5.dp))
                         GlassMiniButton("车队") { panel = 1; sheetExpanded = false }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(5.dp))
                         GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
-                        Spacer(Modifier.width(6.dp))
-                        GlassCircleButton(if (sheetExpanded) "⌄" else "⌃", 34.dp, 16.sp) {
-                            sheetExpanded = !sheetExpanded
-                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                } else {
+                    val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(sheetMaxHeight)
+                            .clip(sheetShape)
+                            .background(GlassBg)
+                            .border(1.dp, GlassBorder, sheetShape)
+                            .padding(horizontal = 14.dp)
                     ) {
-                        listOf(
-                            "10" to "实时",
-                            "30" to "30分",
-                            "60" to "1时",
-                            "today" to "当日",
-                            "4320" to "72时"
-                        ).forEach { (w, label) ->
-                            GlassChip(label, windowKey == w) { windowKey = w }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { sheetExpanded = false }
+                                .padding(top = 9.dp, bottom = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                Modifier
+                                    .width(38.dp)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x330F172A))
+                            )
                         }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    GlassSearchField(
-                        value = search,
-                        placeholder = "搜索呼号 / 报文内容",
-                        modifier = Modifier.fillMaxWidth()
-                    ) { search = it }
-                    if (sheetExpanded) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = if (fleetOn) "车队信标" else "信标列表",
+                                    color = GlassText,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${windowLabel(windowKey)} · ${visibleStations.size} 台$upd",
+                                    color = GlassSub,
+                                    fontSize = 10.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            GlassMiniButton("车队") { panel = 1; sheetExpanded = false }
+                            Spacer(Modifier.width(6.dp))
+                            GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
+                            Spacer(Modifier.width(6.dp))
+                            GlassCircleButton("⌄", 34.dp, 16.sp) { sheetExpanded = false }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "10" to "实时",
+                                "30" to "30分",
+                                "60" to "1时",
+                                "today" to "当日",
+                                "4320" to "72时"
+                            ).forEach { (w, label) ->
+                                GlassChip(label, windowKey == w) { windowKey = w }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        GlassSearchField(
+                            value = search,
+                            placeholder = "搜索呼号 / 报文内容",
+                            modifier = Modifier.fillMaxWidth()
+                        ) { search = it }
                         Spacer(Modifier.height(8.dp))
                         Box(Modifier.fillMaxWidth().height(1.dp).background(GlassBorder))
                         if (visibleStations.isEmpty()) {
@@ -717,17 +763,6 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                 }
                             }
                         }
-                    } else {
-                        Spacer(Modifier.height(7.dp))
-                        Text(
-                            "点击地图信标查看详情 · 上滑展开列表 · 拖动平移 · 双指缩放",
-                            color = GlassSub,
-                            fontSize = 10.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                        )
                     }
                 }
             }
@@ -1043,6 +1078,8 @@ private fun SelectedBeaconCard(
     myLon: Double?,
     trackCount: Int,
     trackLoading: Boolean,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
     onReplay: () -> Unit,
     onRefreshTrack: () -> Unit,
     onNavigate: () -> Unit,
@@ -1055,15 +1092,17 @@ private fun SelectedBeaconCard(
             .clip(RoundedCornerShape(20.dp))
             .background(GlassBg)
             .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 13.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AprsSymbolBadge(st.table, st.symbol, 26)
-            Spacer(Modifier.width(8.dp))
-            Text(st.call, color = GlassText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(8.dp))
-            Text(fmtAgo(st.time), color = GlassSub, fontSize = 11.sp)
+            AprsSymbolBadge(st.table, st.symbol, 22)
+            Spacer(Modifier.width(7.dp))
+            Text(st.call, color = GlassText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(6.dp))
+            Text(fmtAgo(st.time), color = GlassSub, fontSize = 10.sp)
             Spacer(Modifier.weight(1f))
+            GlassMiniButton(if (expanded) "收起" else "详情") { onToggleExpand() }
+            Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
                     .size(28.dp)
@@ -1073,45 +1112,55 @@ private fun SelectedBeaconCard(
                 contentAlignment = Alignment.Center
             ) { Text("✕", color = GlassSub, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         val distText = if (myLat != null && myLon != null) {
             val d = distKm(myLat, myLon, st.lat, st.lon)
             val b = bearingDeg(myLat, myLon, st.lat, st.lon)
-            "距离 ${if (d < 10) "%.2f".format(d) else "%.1f".format(d)} km · 方位 ${b.roundToInt()}°"
+            "距离 ${if (d < 10) "%.2f".format(d) else "%.1f".format(d)} km · 方位 ${b.roundToInt()}° · $grid"
         } else {
-            "未定位，无法计算距离与方位"
+            "网格 $grid · 未定位"
         }
-        Text(distText, color = GlassAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            distText,
+            color = GlassAccent,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+
+        if (expanded) {
+            Spacer(Modifier.height(7.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 240.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                val speed = st.speed?.let { "${it.roundToInt()} km/h" } ?: "--"
+                val course = st.course?.let { "${it.roundToInt()}°" } ?: "--"
+                val alt = st.alt?.let { "${it.roundToInt()} m" } ?: "--"
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    GlassInfoCell("纬度 LAT", "%.5f°%s".format(abs(st.lat), if (st.lat >= 0) "N" else "S"), Modifier.weight(1f))
+                    GlassInfoCell("经度 LON", "%.5f°%s".format(abs(st.lon), if (st.lon >= 0) "E" else "W"), Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    GlassInfoCell("速度 / 方向", "$speed · $course", Modifier.weight(1f))
+                    GlassInfoCell("高度 ALT", alt, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(7.dp))
+                GlassPathLine("接收路径", pathText(st))
+                Spacer(Modifier.height(3.dp))
+                GlassPathLine("转发路径", forwardText(st))
+                if (st.comment.isNotBlank()) {
+                    Spacer(Modifier.height(5.dp))
+                    Text(st.comment, color = GlassText, fontSize = 11.sp, lineHeight = 15.sp)
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+        }
 
         Spacer(Modifier.height(8.dp))
-        val speed = st.speed?.let { "${it.roundToInt()} km/h" } ?: "--"
-        val course = st.course?.let { "${it.roundToInt()}°" } ?: "--"
-        val alt = st.alt?.let { "${it.roundToInt()} m" } ?: "--"
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassInfoCell("纬度 LAT", "%.5f°%s".format(abs(st.lat), if (st.lat >= 0) "N" else "S"), Modifier.weight(1f))
-            GlassInfoCell("经度 LON", "%.5f°%s".format(abs(st.lon), if (st.lon >= 0) "E" else "W"), Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassInfoCell("梅登海德", grid, Modifier.weight(1f))
-            GlassInfoCell("速度 / 方向", "$speed · $course", Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassInfoCell("高度 ALT", alt, Modifier.weight(1f))
-            GlassInfoCell("报文时间", if (st.time > 0) fmtAgo(st.time) else "--", Modifier.weight(1f))
-        }
-
-        Spacer(Modifier.height(8.dp))
-        GlassPathLine("接收路径", pathText(st))
-        Spacer(Modifier.height(3.dp))
-        GlassPathLine("转发路径", forwardText(st))
-        if (st.comment.isNotBlank()) {
-            Spacer(Modifier.height(5.dp))
-            Text(st.comment, color = GlassText, fontSize = 11.sp, lineHeight = 15.sp)
-        }
-
-        Spacer(Modifier.height(10.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
