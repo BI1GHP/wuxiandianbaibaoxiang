@@ -334,3 +334,15 @@ textarea:focus { border-color: rgba(255,200,87,.55); }
 .group b { color: var(--text); font-size: 13px; font-family: var(--mono); }
 .group span { color: var(--dim); font-size: 9.5px; font-family: var(--mono); letter-spacing: 1px; }
 .group--space { opacity: .45; }
+
+.foot {
+  margin-top: 8px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: 1px;
+  line-height: 1.8;
+}
+.foot a { color: var(--amber); text-decoration: none; }
+.foot a:hover { text-decoration: underline; }

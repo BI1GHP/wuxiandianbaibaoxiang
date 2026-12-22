@@ -196,6 +196,18 @@ canvas#spectrum {
 
 #rigFreq { color: var(--amber); font-size: 11px; }
 
+.foot {
+  margin-top: 8px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--dim);
+  letter-spacing: 1px;
+  line-height: 1.8;
+}
+.foot a { color: var(--amber); text-decoration: none; }
+.foot a:hover { text-decoration: underline; }
+
 @media (max-width: 560px) {
   .grid2 { grid-template-columns: 1fr; }
   .ch { grid-template-columns: 46px 84px 1fr 48px; }
