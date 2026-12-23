@@ -346,3 +346,20 @@ textarea:focus { border-color: rgba(255,200,87,.55); }
 }
 .foot a { color: var(--amber); text-decoration: none; }
 .foot a:hover { text-decoration: underline; }
+.beian-bar { margin-top: 12px; display: flex; justify-content: center; }
+.beian-bar__inner { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.beian-badge {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 12px 6px 7px; border-radius: 999px;
+  border: 1px solid var(--line); background: rgba(13, 20, 34, .78);
+  color: #cbd5e1; font-family: var(--mono); font-size: 10.5px;
+  letter-spacing: .4px; text-decoration: none;
+  transition: border-color .18s, color .18s, background .18s, transform .18s;
+}
+.beian-badge:hover { color: var(--amber); border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); transform: translateY(-1px); }
+.beian-tag {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; height: 20px; padding: 0 5px; border-radius: 999px;
+  background: rgba(56, 189, 248, .14); color: #7dd3fc; font-size: 9px; letter-spacing: .6px;
+}
+.beian-tag--police { background: rgba(248, 113, 113, .14); color: #fca5a5; }

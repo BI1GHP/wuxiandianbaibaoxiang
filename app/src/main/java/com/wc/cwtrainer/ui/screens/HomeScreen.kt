@@ -7,11 +7,14 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -115,30 +118,39 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
         val copyCount = today?.copyCount ?: 0
         val learnCount = today?.learnCount ?: 0
         val contestCount = today?.contestCount ?: 0
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             TrainTile(
-                "01", "听抄", "听音抄收\n自动判分", Amber,
+                "01", "听抄练习", "随机字母 / 数字 / 呼号，听音抄收自动判分", Amber,
                 badge = if (copyCount > 0) "×$copyCount" else null,
                 modifier = Modifier.weight(1f)
             ) { onOpen(AppScreen.COPY) }
             TrainTile(
-                "02", "背码", "码表速查\n听辨复习", Green,
+                "02", "背码训练", "码表速查与听音辨码，间隔重复记牢", Green,
                 badge = if (learnCount > 0) "×$learnCount" else null,
                 modifier = Modifier.weight(1f)
             ) { onOpen(AppScreen.LEARN) }
             TrainTile(
-                "03", "赛事", "CW / SSB\n盲听判分", Cyan,
+                "03", "赛事听抄", "CW / SSB 盲听竞赛，判呼号与序号", Cyan,
                 badge = if (contestCount > 0) "×$contestCount" else null,
                 modifier = Modifier.weight(1f)
             ) { onOpen(AppScreen.CONTEST) }
         }
-        Spacer(Modifier.height(7.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = "进阶", color = TextDim, fontSize = 10.sp, letterSpacing = 1.sp)
-            Spacer(Modifier.width(4.dp))
-            MiniLink("AI 教练") { onOpen(AppScreen.COACH) }
-            Spacer(Modifier.width(6.dp))
-            MiniLink("口音适应") { onOpen(AppScreen.ACCENT) }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AdvTile(
+                "04", "AI 教练", "按成绩定位短板，生成今日 3 条训练建议", Cyan,
+                modifier = Modifier.weight(1f)
+            ) { onOpen(AppScreen.COACH) }
+            AdvTile(
+                "05", "口音适应", "15 国母语音色，呼号听辨与逐国命中率", Green,
+                modifier = Modifier.weight(1f)
+            ) { onOpen(AppScreen.ACCENT) }
         }
 
         // ⑤ 工具横滑
@@ -560,9 +572,10 @@ private fun TrainTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Box(
+    Column(
         modifier = modifier
-            .height(100.dp)
+            .fillMaxHeight()
+            .heightIn(min = 126.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.verticalGradient(
@@ -573,51 +586,113 @@ private fun TrainTile(
             .clickable { onClick() }
             .padding(12.dp)
     ) {
-        Column(Modifier.fillMaxSize()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .width(18.dp)
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(accent)
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = index,
-                    color = accent,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = title,
-                color = TextMain,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .width(16.dp)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(accent)
             )
+            Spacer(Modifier.width(5.dp))
             Text(
-                text = desc,
-                color = TextDim,
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
-                modifier = Modifier.padding(top = 2.dp)
-            )
-        }
-        if (badge != null) {
-            Text(
-                text = badge,
+                text = index,
                 color = accent,
                 fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 9.dp, end = 10.dp)
+                letterSpacing = 1.sp
             )
+            Spacer(Modifier.weight(1f))
+            if (badge != null) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        color = accent,
+                        fontSize = 9.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
+                    )
+                }
+            }
         }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = title,
+            color = TextMain,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = desc,
+            color = TextDim,
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+            maxLines = 3
+        )
+    }
+}
+
+/** 进阶训练科目卡：标题 + 简介，自适应高度避免大字号遮挡 */
+@Composable
+private fun AdvTile(
+    index: String,
+    title: String,
+    desc: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .heightIn(min = 92.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(accent.copy(alpha = 0.12f), Surface1)
+                )
+            )
+            .border(1.dp, accent.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = index,
+                color = accent,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = title,
+                color = TextMain,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Spacer(Modifier.weight(1f))
+            Text("›", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = desc,
+            color = TextDim,
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            maxLines = 3
+        )
     }
 }
 
