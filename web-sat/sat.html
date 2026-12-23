@@ -1805,6 +1805,8 @@ var state = {
   amapMoveTimer: 0,
   gridShow: false,
   gridOverlays: [],
+  gridCanvas: null,
+  gridCtx: null,
   gridTimer: 0
 };
 
@@ -5086,12 +5088,56 @@ function clearMaidenheadGrid() {
     try { state.gridOverlays[i].setMap(null); } catch (e) { /* ignore */ }
   }
   state.gridOverlays = [];
+  if (state.gridCanvas && state.gridCanvas.parentNode) {
+    state.gridCanvas.style.display = 'none';
+    if (state.gridCtx) state.gridCtx.clearRect(0, 0, state.gridCanvas.width, state.gridCanvas.height);
+  }
 }
 
 function scheduleGridUpdate() {
   if (!state.gridShow) return;
   clearTimeout(state.gridTimer);
-  state.gridTimer = setTimeout(updateMaidenheadGrid, 150);
+  state.gridTimer = setTimeout(updateMaidenheadGrid, 120);
+}
+
+/**
+ * 梅登海德网格使用独立 Canvas 叠加在地图容器内（位于瓦片之上、标记之下），
+ * 不经过夜间底图的 CSS 反色滤镜，保证夜间 / 卫星底图下网格与标签高对比清晰。
+ */
+function ensureMaidenheadGridCanvas() {
+  var map = state.amap;
+  if (!map) return null;
+  var container = map.getContainer ? map.getContainer() : document.getElementById('amapContainer');
+  if (!container) return null;
+  var layers = container.querySelector('.amap-layers');
+  if (!layers) return null;
+  var canvas = state.gridCanvas;
+  if (!canvas || !canvas.parentNode) {
+    canvas = document.createElement('canvas');
+    canvas.className = 'aprs-grid-canvas';
+    canvas.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:1;';
+    var markers = layers.querySelector('.amap-markers');
+    if (markers) layers.insertBefore(canvas, markers); else layers.appendChild(canvas);
+    state.gridCanvas = canvas;
+    state.gridCtx = canvas.getContext('2d');
+  }
+  var size = map.getSize ? map.getSize() : null;
+  var w = Math.max(1, (size && size.width) || container.clientWidth || 1);
+  var h = Math.max(1, (size && size.height) || container.clientHeight || 1);
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+  if (canvas.width !== cw || canvas.height !== ch) {
+    canvas.width = cw;
+    canvas.height = ch;
+  }
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  canvas.style.display = 'block';
+  var ctx = state.gridCtx || canvas.getContext('2d');
+  state.gridCtx = ctx;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  return { ctx: ctx, w: w, h: h };
 }
 
 function updateMaidenheadGrid() {
@@ -5109,6 +5155,7 @@ function updateMaidenheadGrid() {
   if (!isNum(west) || !isNum(east) || !isNum(south) || !isNum(north)) return;
   if (east - west > 180) return;
   var lightBase = state.baseMap === 'std';
+  var night = state.baseMap === 'night';
 
   var dLon, dLat, level, maxLabels;
   if (zoom < 4.5) { dLon = 20; dLat = 10; level = 0; maxLabels = 24; }
@@ -5124,75 +5171,89 @@ function updateMaidenheadGrid() {
   var nLat = Math.round((latEnd - latStart) / dLat) + 1;
   if (nLon < 2 || nLat < 2 || nLon > 80 || nLat > 80) return;
 
-  function addGeoLine(latA, lonA, latB, lonB) {
-    // 标准浅色底图用深蓝网格，卫星 / 夜间底图保留琥珀色
-    var line = new AMap.Polyline({
-      path: [toMapPos(latA, lonA), toMapPos(latB, lonB)],
-      strokeColor: lightBase ? 'rgba(24,64,124,.74)' : 'rgba(255,200,87,.62)',
-      strokeWeight: lightBase ? 1.5 : 1.15,
-      strokeOpacity: 0.95,
-      strokeStyle: 'dashed',
-      strokeDasharray: lightBase ? [7, 4] : [5, 4],
-      zIndex: 22,
-      bubble: true
-    });
-    line.setMap(state.amap);
-    state.gridOverlays.push(line);
+  var g = ensureMaidenheadGridCanvas();
+  if (!g) return;
+  var ctx = g.ctx, cw = g.w, ch = g.h;
+
+  function toPx(lat, lon) {
+    var mp = toMapPos(lat, lon);
+    var px = state.amap.lngLatToContainer(new AMap.LngLat(mp[0], mp[1]));
+    var x = (px && typeof px.getX === 'function') ? px.getX() : (px ? px.x : 0);
+    var y = (px && typeof px.getY === 'function') ? px.getY() : (px ? px.y : 0);
+    return { x: x, y: y };
+  }
+
+  var lineColor = lightBase ? 'rgba(24,64,124,.82)' : (night ? 'rgba(255,214,102,.96)' : 'rgba(255,214,102,.90)');
+  var haloColor = lightBase ? 'rgba(255,255,255,.82)' : 'rgba(2,8,18,.88)';
+  var lineW = lightBase ? 1.5 : 1.8;
+  var haloW = lightBase ? 4.2 : 4.8;
+
+  function drawSeg(latA, lonA, latB, lonB) {
+    var a = toPx(latA, lonA), b = toPx(latB, lonB);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.setLineDash([7, 4]);
+    ctx.lineWidth = haloW;
+    ctx.strokeStyle = haloColor;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.lineWidth = lineW;
+    ctx.strokeStyle = lineColor;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    ctx.restore();
   }
 
   for (var i = 0; i < nLon; i++) {
     var lon = lonStart + i * dLon;
     if (lon < -180 || lon > 180) continue;
-    addGeoLine(south, lon, north, lon);
+    drawSeg(south, lon, north, lon);
   }
   for (var j = 0; j < nLat; j++) {
     var lat = latStart + j * dLat;
     if (lat < -85 || lat > 85) continue;
-    addGeoLine(lat, west, lat, east);
+    drawSeg(lat, west, lat, east);
   }
 
   var labels = 0;
+  var fontSize = level === 0 ? 12 : 11;
   for (var a = 0; a < nLon - 1 && labels < maxLabels; a++) {
     var cLon = lonStart + (a + 0.5) * dLon;
     if (cLon < west || cLon > east) continue;
     for (var b = 0; b < nLat - 1 && labels < maxLabels; b++) {
       var cLat = latStart + (b + 0.5) * dLat;
       if (cLat < south || cLat > north || cLat < -85 || cLat > 85) continue;
+      var p = toPx(cLat, cLon);
+      if (p.x < -40 || p.x > cw + 40 || p.y < -24 || p.y > ch + 24) continue;
       var full = latLonToGrid(cLat, cLon).toUpperCase();
       var label = level === 0 ? full.slice(0, 2) : (level === 1 ? full.slice(0, 4) : full);
-      var labelStyle = lightBase ? {
-        'background': 'rgba(255,251,235,.92)',
-        'border': '1px solid rgba(24,64,124,.45)',
-        'border-radius': '4px',
-        'color': '#173a64',
-        'font-size': (level === 0 ? 11 : 10) + 'px',
-        'font-family': 'ui-monospace,Consolas,monospace',
-        'font-weight': '700',
-        'padding': '1px 5px',
-        'text-shadow': 'none',
-        'pointer-events': 'none'
-      } : {
-        'background': 'rgba(4,10,18,.72)',
-        'border': '1px solid rgba(255,200,87,.32)',
-        'border-radius': '4px',
-        'color': 'rgba(255,220,150,.95)',
-        'font-size': (level === 0 ? 11 : 10) + 'px',
-        'font-family': 'ui-monospace,Consolas,monospace',
-        'font-weight': '600',
-        'padding': '1px 5px',
-        'text-shadow': 'none',
-        'pointer-events': 'none'
-      };
-      var txt = new AMap.Text({
-        text: label,
-        position: toMapPos(cLat, cLon),
-        anchor: 'center',
-        style: labelStyle,
-        zIndex: 23,
-        bubble: true
-      });
-      txt.setMap(state.amap);
-      state.gridOverlays.push(txt);
+      ctx.save();
+      ctx.font = '700 ' + fontSize + 'px ui-monospace, Consolas, monospace';
+      var tw = ctx.measureText(label).width;
+      var padX = 6, boxH = fontSize + 9;
+      var bx = p.x - tw / 2 - padX, by = p.y - boxH / 2;
+      var bw = tw + padX * 2, r = 5;
+      ctx.beginPath();
+      ctx.moveTo(bx + r, by);
+      ctx.arcTo(bx + bw, by, bx + bw, by + boxH, r);
+      ctx.arcTo(bx + bw, by + boxH, bx, by + boxH, r);
+      ctx.arcTo(bx, by + boxH, bx, by, r);
+      ctx.arcTo(bx, by, bx + bw, by, r);
+      ctx.closePath();
+      ctx.fillStyle = lightBase ? 'rgba(255,251,235,.95)' : 'rgba(8,15,28,.94)';
+      ctx.fill();
+      ctx.lineWidth = lightBase ? 1 : 1.2;
+      ctx.strokeStyle = lightBase ? 'rgba(24,64,124,.55)' : (night ? 'rgba(255,214,102,.90)' : 'rgba(255,214,102,.78)');
+      ctx.stroke();
+      ctx.fillStyle = lightBase ? '#173a64' : (night ? '#fff1c2' : '#ffe7a8');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, p.x, p.y + 0.5);
+      ctx.restore();
       labels++;
     }
   }

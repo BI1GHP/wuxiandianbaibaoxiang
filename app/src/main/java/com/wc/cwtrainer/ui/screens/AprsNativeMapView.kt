@@ -526,12 +526,12 @@ class AprsNativeMapView(context: Context) : View(context) {
         if (nLon < 2 || nLat < 2 || nLon > 80 || nLat > 80) return
 
         val light = !nightMode
-        gridLinePaint.strokeWidth = (if (light) 1.4f else 1.15f) * density
-        gridLinePaint.color = if (light) Color.argb(195, 24, 64, 124) else Color.argb(175, 255, 200, 87)
-        val dash = if (light) floatArrayOf(7f * density, 4f * density) else floatArrayOf(5f * density, 4f * density)
+        gridLinePaint.strokeWidth = (if (light) 1.5f else 1.55f) * density
+        gridLinePaint.color = if (light) Color.argb(210, 24, 64, 124) else Color.argb(240, 255, 214, 102)
+        val dash = floatArrayOf(7f * density, 4f * density)
         gridLinePaint.pathEffect = DashPathEffect(dash, 0f)
-        gridHaloPaint.strokeWidth = gridLinePaint.strokeWidth + 2.4f * density
-        gridHaloPaint.color = if (light) Color.argb(125, 255, 255, 255) else Color.argb(120, 3, 8, 16)
+        gridHaloPaint.strokeWidth = gridLinePaint.strokeWidth + 2.6f * density
+        gridHaloPaint.color = if (light) Color.argb(150, 255, 255, 255) else Color.argb(215, 2, 8, 18)
         gridHaloPaint.pathEffect = gridLinePaint.pathEffect
 
         for (i in 0 until nLon) {
@@ -551,8 +551,8 @@ class AprsNativeMapView(context: Context) : View(context) {
             canvas.drawLine(a.x, a.y, b.x, b.y, gridLinePaint)
         }
 
-        gridTextPaint.textSize = (if (level == 0) 10.5f else 9.5f) * scaledDensity
-        gridLabelStrokePaint.strokeWidth = 1f * density
+        gridTextPaint.textSize = (if (level == 0) 11.5f else 10.5f) * scaledDensity
+        gridLabelStrokePaint.strokeWidth = 1.2f * density
         var labels = 0
         for (a in 0 until nLon - 1) {
             if (labels >= maxLabels) break
@@ -571,19 +571,19 @@ class AprsNativeMapView(context: Context) : View(context) {
                     else -> full
                 }
                 val tw = gridTextPaint.measureText(label)
-                val padX = 5f * density
-                val boxH = gridTextPaint.textSize + 5f * density
+                val padX = 6f * density
+                val boxH = gridTextPaint.textSize + 7f * density
                 val rect = RectF(p.x - tw / 2f - padX, p.y - boxH / 2f, p.x + tw / 2f + padX, p.y + boxH / 2f)
                 if (light) {
-                    gridLabelBgPaint.color = Color.argb(234, 255, 251, 235)
-                    gridLabelStrokePaint.color = Color.argb(120, 24, 64, 124)
-                    gridTextPaint.color = Color.parseColor("#173A64")
+                    gridLabelBgPaint.color = Color.argb(246, 255, 251, 235)
+                    gridLabelStrokePaint.color = Color.argb(150, 24, 64, 124)
+                    gridTextPaint.color = Color.parseColor("#12325A")
                 } else {
-                    gridLabelBgPaint.color = Color.argb(196, 5, 11, 20)
-                    gridLabelStrokePaint.color = Color.argb(96, 255, 200, 87)
-                    gridTextPaint.color = Color.parseColor("#FFD68C")
+                    gridLabelBgPaint.color = Color.argb(246, 8, 15, 28)
+                    gridLabelStrokePaint.color = Color.argb(220, 255, 214, 102)
+                    gridTextPaint.color = Color.parseColor("#FFF1C2")
                 }
-                val rr = 4f * density
+                val rr = 5f * density
                 canvas.drawRoundRect(rect, rr, rr, gridLabelBgPaint)
                 canvas.drawRoundRect(rect, rr, rr, gridLabelStrokePaint)
                 val fm = gridTextPaint.fontMetrics
