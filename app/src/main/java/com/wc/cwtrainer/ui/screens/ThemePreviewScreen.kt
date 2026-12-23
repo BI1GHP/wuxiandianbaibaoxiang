@@ -1,7 +1,6 @@
 package com.wc.cwtrainer.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,14 +31,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppState
-import com.wc.cwtrainer.R
 import com.wc.cwtrainer.core.Skins
 import com.wc.cwtrainer.core.ThemeMode
 import com.wc.cwtrainer.ui.WcColors
@@ -106,7 +102,7 @@ fun ThemePreviewScreen(app: AppState, onClose: () -> Unit) {
         }
 
         Spacer(Modifier.height(14.dp))
-        MockPreviewScreen(p, showFrog = mode == ThemeMode.FROG, modifier = Modifier.weight(1f))
+        MockPreviewScreen(p, Modifier.weight(1f))
         Spacer(Modifier.height(14.dp))
 
         Box(
@@ -141,7 +137,7 @@ fun ThemePreviewScreen(app: AppState, onClose: () -> Unit) {
 
 /** 预览里的示例界面：首页卡片 + 底部操作条，覆盖主要组件形态 */
 @Composable
-private fun MockPreviewScreen(p: WcColors, showFrog: Boolean = false, modifier: Modifier = Modifier) {
+private fun MockPreviewScreen(p: WcColors, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -150,29 +146,17 @@ private fun MockPreviewScreen(p: WcColors, showFrog: Boolean = false, modifier: 
             .border(1.dp, p.line, RoundedCornerShape(18.dp))
             .padding(12.dp)
     ) {
-        // 顶栏：铭牌 + 码速（蛤蟆电台主题显示品牌插画）
+        // 顶栏：铭牌 + 码速
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (showFrog) {
-                Image(
-                    painter = painterResource(R.drawable.frog_mascot),
-                    contentDescription = "蛤蟆电台",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                )
-                Spacer(Modifier.width(7.dp))
-            } else {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(p.accent)
-                )
-                Spacer(Modifier.width(6.dp))
-            }
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(p.accent)
+            )
+            Spacer(Modifier.width(6.dp))
             Text(
-                text = if (showFrog) "蛤蟆电台" else "CW TRAINER",
+                text = "CW TRAINER",
                 color = p.accent,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
