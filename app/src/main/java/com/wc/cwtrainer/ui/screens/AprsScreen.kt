@@ -270,6 +270,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     val btBleDevices = remember { mutableStateListOf<RadioDevice>() }
     var btScanning by remember { mutableStateOf(false) }
     var btConnectedName by remember { mutableStateOf("") }
+    var btTxMsg by remember { mutableStateOf("") }
     var btRxCount by remember { mutableIntStateOf(0) }
     val btStations = remember { mutableStateListOf<AprsStation>() }
     val btPackets = remember { mutableStateListOf<BtAprsPacket>() }
@@ -1302,7 +1303,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3），读取电台内接收到的 APRS 信息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；也兼容经典蓝牙 SPP 透传设备。连接后可点击「手动读取」立即拉取当前 APRS / 定位数据。首次使用请先在系统蓝牙配对，K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接。",
+                                "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3），读取电台内接收到的 APRS 信息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；连接后可点击「手动读取」立即拉取当前 APRS / 定位数据。也兼容经典蓝牙 SPP 与通用 BLE KISS TNC 模块，连接后自动发送 KISS 初始化参数并支持「KISS 发射」本机位置。首次使用请先在系统蓝牙配对，K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接。",
                                 color = TextDim, fontSize = 10.sp, lineHeight = 15.sp
                             )
                         }
@@ -1371,6 +1372,56 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                     }
                                 }
                             }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SectionCard {
+                            SectionTitle(
+                                "通过蓝牙发射本机位置",
+                                trailing = if (mySsid > 0) "$myCall-$mySsid" else myCall
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                if (myLat != null && myLon != null) "当前位置：${fmtLatLon(myLat!!, myLon!!)}"
+                                else "尚未定位，请先点击「获取定位」",
+                                color = if (myLat != null) TextMain else TextDim,
+                                fontSize = 10.5.sp
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SmallButton(if (locating) "定位中" else "获取定位") { locatePhone() }
+                                SmallButton("KISS 发射") {
+                                    val la = myLat
+                                    val lo = myLon
+                                    if (la == null || lo == null) {
+                                        btTxMsg = "请先获取本机位置"
+                                    } else if (!bridge.isConnected()) {
+                                        btTxMsg = "请先连接蓝牙 TNC"
+                                    } else {
+                                        val call = if (mySsid > 0) "$myCall-$mySsid" else myCall
+                                        val pos = AprsPosition(
+                                            call = call, lat = la, lon = lo,
+                                            comment = "APRS BT KISS",
+                                            table = myTable, symbol = mySymbol
+                                        )
+                                        val ok = bridge.sendKissPosition(pos)
+                                        btTxMsg = if (ok) "已通过蓝牙发送 KISS 位置帧（$call）"
+                                        else "发送失败，请检查蓝牙连接与 KISS 模式"
+                                    }
+                                }
+                            }
+                            if (btTxMsg.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    btTxMsg,
+                                    color = if (btTxMsg.startsWith("已通过")) Green else Color(0xFFF87171),
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "发射帧使用呼号/SSID/符号与当前定位，目的地址 APRS、路径 WIDE1-1；实际转发取决于手台/车台与中继设置。通用 KISS TNC / BLE 透传设备连接后会自动发送 KISS 初始化参数。",
+                                color = TextDim, fontSize = 9.5.sp, lineHeight = 14.sp
+                            )
                         }
                         Spacer(Modifier.height(10.dp))
                         SectionCard {

@@ -168,7 +168,9 @@ class RadioBridge(private val ctx: Context) {
                 decoder = AprsBtDecoder(defaultCall)
                 val devName = try { dev.name } catch (e: Exception) { address } ?: address
                 connectedName = devName
-                listener?.onStatus("已连接经典蓝牙：$devName，等待电台 APRS / 定位数据…")
+                listener?.onStatus("已连接 SPP：$devName，已发送 KISS 初始化")
+                // 进入 KISS 模式并设置 TXDELAY / PERSIST / SLOTTIME / PACLEN（非 KISS 设备会忽略）
+                sendKissInit()
                 readJob = launch {
                     val buf = ByteArray(1024)
                     try {
@@ -338,8 +340,9 @@ class RadioBridge(private val ctx: Context) {
                 }
             } catch (e: Exception) { /* ignore */ }
             bleWriteChar = writeCandidate
+            if (writeCandidate != null) sendKissInit()
             listener?.onStatus(
-                if (enabled > 0) "BLE 已就绪（$svcCount 个服务 / $enabled 个通知通道），等待 K10 读取 APRS / 定位数据…"
+                if (enabled > 0) "BLE 已就绪（$svcCount 个服务 / $enabled 个通知通道${if (writeCandidate != null) " / 可发送" else ""}），等待手台数据…"
                 else "BLE 已连接（$svcCount 个服务），未找到通知通道；服务/特征：${diag.toString().trim().take(120)}"
             )
         }

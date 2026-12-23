@@ -273,7 +273,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                     CheckRow("IGATE 转发", igate) { igate = it }
                 }
                 Text(
-                    text = "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3，私有 AB CD 帧），读取电台内接收到的 APRS 位置、消息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；同时兼容经典蓝牙 SPP 与通用 BLE 透传设备（APRS 文本 / NMEA）。K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接；IGATE 转发需服务端配置 APRS_PASSCODE。",
+                    text = "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3，私有 AB CD 帧），读取电台内接收到的 APRS 位置、消息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；同时兼容经典蓝牙 SPP 与通用 BLE 透传设备（APRS 文本 / KISS 帧 / NMEA），连接后自动发送 KISS 初始化参数。K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接；IGATE 转发需服务端配置 APRS_PASSCODE。",
                     color = TextDim, fontSize = 10.sp, lineHeight = 15.sp,
                     modifier = Modifier.padding(top = 6.dp)
                 )
