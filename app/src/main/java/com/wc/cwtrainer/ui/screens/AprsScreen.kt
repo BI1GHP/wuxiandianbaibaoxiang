@@ -1752,6 +1752,20 @@ private fun StationRow(
     }
 }
 
+/** APRS-IS 呼号验证码生成算法（与 aprs.do3sww.de 一致） */
+private fun aprsPasscode(callRaw: String): String? {
+    val call = callRaw.trim().uppercase().substringBefore('-').filter { it.isLetterOrDigit() }
+    if (call.isEmpty()) return null
+    var hash = 0x73e2
+    var i = 0
+    while (i < call.length) {
+        hash = hash xor (call[i].code shl 8)
+        if (i + 1 < call.length) hash = hash xor call[i + 1].code
+        i += 2
+    }
+    return (hash and 0x7fff).toString()
+}
+
 @Composable
 private fun AprsUploadSettings(
     call: String,
@@ -1766,6 +1780,8 @@ private fun AprsUploadSettings(
     igate: Boolean,
     onIgate: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    var passGenTip by remember { mutableStateOf("") }
     val symbols = listOf(
         Triple("小车", "/", ">"),
         Triple("人员", "/", "["),
@@ -1832,8 +1848,34 @@ private fun AprsUploadSettings(
             Text("IGATE", color = if (igate) Amber else TextDim, fontSize = 11.sp)
         }
     }
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        SmallButton("生成验证码") {
+            val code = aprsPasscode(call)
+            if (code == null) {
+                passGenTip = "请先填写呼号，再生成 APRS-IS 验证码"
+            } else {
+                onPasscode(code)
+                passGenTip = "已按呼号 ${call.trim().uppercase()} 生成验证码：$code"
+            }
+        }
+        SmallButton("在线生成器") {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aprs.do3sww.de/")))
+            }
+        }
+    }
+    if (passGenTip.isNotBlank()) {
+        Text(
+            passGenTip,
+            color = Green,
+            fontSize = 9.5.sp,
+            lineHeight = 13.sp,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
     Text(
-        "验证码为 APRS-IS 呼号验证码（数字），勾选 IGATE 后上报位置时同步转发 APRS-IS；不勾选仅上传到本服务地图。",
+        "验证码为 APRS-IS 呼号验证码（数字），可点「生成验证码」按当前呼号本地计算（算法与 aprs.do3sww.de 一致），也可打开在线生成器；勾选 IGATE 后上报位置时同步转发 APRS-IS，不勾选仅上传到本服务地图。",
         color = TextDim, fontSize = 9.sp, lineHeight = 13.sp,
         modifier = Modifier.padding(top = 4.dp)
     )
