@@ -44,6 +44,10 @@ class RadioBridge(private val ctx: Context) {
     interface Listener {
         fun onStatus(text: String)
         fun onPacket(pos: AprsPosition)
+        /** 完整 APRS 信息（含位置、消息、原始报文行与路径）；默认回退到 onPacket */
+        fun onPacketInfo(pkt: BtAprsPacket) {
+            pkt.position?.let { onPacket(it) }
+        }
     }
 
     var listener: Listener? = null
@@ -52,10 +56,14 @@ class RadioBridge(private val ctx: Context) {
     var defaultCall: String = "BI1GHP"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var streamParser = AprsStreamParser(defaultCall)
+    private var decoder = AprsBtDecoder(defaultCall)
     private val k10Parser = K10FrameParser()
     private var sppSocket: BluetoothSocket? = null
+    private var sppOut: java.io.OutputStream? = null
     private var gatt: BluetoothGatt? = null
+    private var bleWriteChar: BluetoothGattCharacteristic? = null
+    @Volatile
+    private var connectedName: String = ""
     private var readJob: Job? = null
     private var scanning = false
     private var scannerCallback: ScanCallback? = null
@@ -153,10 +161,14 @@ class RadioBridge(private val ctx: Context) {
                     return@launch
                 }
                 sppSocket = sock
+                sppOut = try { sock.outputStream } catch (e: Exception) { null }
                 connected = true
-                streamParser = AprsStreamParser(defaultCall)
+                decoder = AprsBtDecoder(defaultCall)
                 val devName = try { dev.name } catch (e: Exception) { address } ?: address
-                listener?.onStatus("已连接 SPP：$devName")
+                connectedName = devName
+                listener?.onStatus("已连接 SPP：$devName，已发送 KISS 初始化")
+                // 进入 KISS 模式并设置 TXDELAY / PERSIST / SLOTTIME / PACLEN（非 KISS 设备会忽略）
+                sendKissInit()
                 readJob = launch {
                     val buf = ByteArray(1024)
                     try {
@@ -164,13 +176,14 @@ class RadioBridge(private val ctx: Context) {
                         while (isActive && connected) {
                             val n = input.read(buf)
                             if (n <= 0) continue
-                            val packets = streamParser.feed(buf, n)
-                            for (p in packets) deliver(p)
+                            val packets = decoder.feed(buf, n)
+                            for (p in packets) deliverPacket(p)
                         }
                     } catch (e: Exception) {
                         if (connected) listener?.onStatus("连接断开：${e.message ?: ""}")
                     } finally {
                         connected = false
+                        connectedName = ""
                     }
                 }
             } catch (e: Exception) {
@@ -207,11 +220,13 @@ class RadioBridge(private val ctx: Context) {
         disconnect()
         val a = adapter ?: run { listener?.onStatus("蓝牙不可用"); return }
         val dev = try { a.getRemoteDevice(address) } catch (e: Exception) { null } ?: return
-        streamParser = AprsStreamParser(defaultCall)
+        decoder = AprsBtDecoder(defaultCall)
         k10Parser.reset()
         isK10 = false
         k10Subscribed = false
         k10NotifyChar = null
+        bleWriteChar = null
+        connectedName = try { dev.name } catch (e: Exception) { address } ?: address
         listener?.onStatus("正在连接（BLE）…")
         try {
             gatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -258,6 +273,7 @@ class RadioBridge(private val ctx: Context) {
                     isK10 = true
                     k10Subscribed = false
                     k10NotifyChar = notifyChar
+                    bleWriteChar = try { k10Svc.getCharacteristic(K10_WRITE_UUID) } catch (e: Exception) { null }
                     k10Parser.reset()
                     listener?.onStatus("检测到泉盛 K10 Pro（FF12），正在启用通知通道…")
                     // 先协商 MTU 再开启通知（部分机型必须先协商）；requestMtu 不可用时立即开启
@@ -277,12 +293,28 @@ class RadioBridge(private val ctx: Context) {
             // 2) 通用 BLE 透传设备（FFE0/FFE1、NUS 等）
             var enabled = 0
             val diag = StringBuilder()
+            var writeCandidate: BluetoothGattCharacteristic? = null
+            var writeScore = -1
             try {
                 for (svc in g.services) {
                     diag.append(svc.uuid.toString().substring(4, 8)).append(':')
                     for (ch in svc.characteristics) {
                         diag.append(ch.uuid.toString().substring(4, 8)).append(' ')
                         val props = ch.properties
+                        val canWrite = (props and BluetoothGattCharacteristic.PROPERTY_WRITE) != 0 ||
+                            (props and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                        if (canWrite) {
+                            val u = ch.uuid.toString().lowercase()
+                            val score = when {
+                                u.contains("6e400002") -> 3 // NUS RX
+                                u.contains("ffe1") -> 2
+                                else -> 1
+                            }
+                            if (score > writeScore) {
+                                writeScore = score
+                                writeCandidate = ch
+                            }
+                        }
                         val notify = (props and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0
                         val indicate = (props and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
                         if (!notify && !indicate) continue
@@ -304,8 +336,10 @@ class RadioBridge(private val ctx: Context) {
                     }
                 }
             } catch (e: Exception) { /* ignore */ }
+            bleWriteChar = writeCandidate
+            if (writeCandidate != null) sendKissInit()
             listener?.onStatus(
-                if (enabled > 0) "BLE 已就绪（$svcCount 个服务 / $enabled 个通知通道），等待手台数据…"
+                if (enabled > 0) "BLE 已就绪（$svcCount 个服务 / $enabled 个通知通道${if (writeCandidate != null) " / 可发送" else ""}），等待手台数据…"
                 else "BLE 已连接（$svcCount 个服务），未找到通知通道；服务/特征：${diag.toString().trim().take(120)}"
             )
         }
@@ -366,8 +400,8 @@ class RadioBridge(private val ctx: Context) {
             for (p in packets) deliver(p)
             return
         }
-        val packets = streamParser.feed(value, value.size)
-        for (p in packets) deliver(p)
+        val packets = decoder.feed(value, value.size)
+        for (p in packets) deliverPacket(p)
     }
 
     private fun deliver(p: AprsPosition) {
@@ -379,16 +413,101 @@ class RadioBridge(private val ctx: Context) {
         }
     }
 
+    private fun deliverPacket(pkt: BtAprsPacket) {
+        val pos = pkt.position
+        val withRaw = if (pos != null && pkt.rawLine.isNotBlank()) pos.copy(raw = pkt.rawLine) else pos
+        val out = if (withRaw != null && withRaw !== pos) pkt.copy(position = withRaw) else pkt
+        listener?.onPacketInfo(out)
+        if (autoUpload && withRaw != null) {
+            scope.launch {
+                AprsUploader.upload(
+                    ctx, withRaw,
+                    rawPacket = pkt.rawLine.takeIf { it.isNotBlank() },
+                    source = "app-bt", igate = igate
+                )
+            }
+        }
+    }
+
+    /** 发送 KISS 初始化参数（进入 KISS 模式） */
+    fun sendKissInit(): Boolean = writeRaw(KissCodec.initSequence())
+
+    /** 通过蓝牙 KISS TNC 发射本机 APRS 位置，返回是否已写入蓝牙串口 */
+    fun sendKissPosition(
+        pos: AprsPosition,
+        dest: String = "APRS",
+        path: List<String> = listOf("WIDE1-1")
+    ): Boolean {
+        if (!connected) return false
+        val frame = AprsAx25.buildKissPositionFrame(pos, dest, path)
+        return writeRaw(frame)
+    }
+
+    /** 写入原始字节：SPP 直接写串口，BLE 分片写入可写特征 */
+    @SuppressLint("MissingPermission")
+    private fun writeRaw(bytes: ByteArray): Boolean {
+        val out = sppOut
+        if (out != null && connected) {
+            return try {
+                synchronized(out) {
+                    out.write(bytes)
+                    out.flush()
+                }
+                true
+            } catch (e: Exception) {
+                listener?.onStatus("发送失败：${e.message}")
+                false
+            }
+        }
+        val g = gatt
+        val ch = bleWriteChar
+        if (g != null && ch != null && connected) {
+            return try {
+                val chunkSize = 20
+                var i = 0
+                while (i < bytes.size) {
+                    val n = minOf(chunkSize, bytes.size - i)
+                    val chunk = bytes.copyOfRange(i, i + n)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        g.writeCharacteristic(
+                            ch, chunk, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        ch.value = chunk
+                        @Suppress("DEPRECATION")
+                        g.writeCharacteristic(ch)
+                    }
+                    i += n
+                    try { Thread.sleep(18) } catch (_: InterruptedException) { }
+                }
+                true
+            } catch (e: Exception) {
+                listener?.onStatus("BLE 发送失败：${e.message}")
+                false
+            }
+        }
+        listener?.onStatus("尚未连接蓝牙设备")
+        return false
+    }
+
+    fun isConnected(): Boolean = connected
+    fun connectedDeviceName(): String = connectedName
+
     @SuppressLint("MissingPermission")
     fun disconnect() {
         stopBleScan()
         connected = false
+        connectedName = ""
         isK10 = false
         k10Subscribed = false
         k10NotifyChar = null
+        bleWriteChar = null
         k10Parser.reset()
         try { readJob?.cancel() } catch (e: Exception) { /* ignore */ }
         readJob = null
+        try { sppOut?.close() } catch (e: Exception) { /* ignore */ }
+        sppOut = null
         try { sppSocket?.close() } catch (e: Exception) { /* ignore */ }
         sppSocket = null
         try { gatt?.disconnect() } catch (e: Exception) { /* ignore */ }

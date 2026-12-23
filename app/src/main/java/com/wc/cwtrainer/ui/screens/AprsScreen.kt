@@ -3,8 +3,10 @@ package com.wc.cwtrainer.ui.screens
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -36,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,13 +65,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import com.wc.cwtrainer.core.AprsApi
 import com.wc.cwtrainer.core.AprsPosition
 import com.wc.cwtrainer.core.AprsSnapshot
 import com.wc.cwtrainer.core.AprsStation
 import com.wc.cwtrainer.core.AprsTrackPoint
 import com.wc.cwtrainer.core.AprsUploader
+import com.wc.cwtrainer.core.BtAprsPacket
 import com.wc.cwtrainer.core.PhoneLocation
+import com.wc.cwtrainer.core.RadioBridge
+import com.wc.cwtrainer.core.RadioDevice
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.Green
@@ -244,6 +251,105 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     var uploadMsg by remember { mutableStateOf("") }
     var locating by remember { mutableStateOf(false) }
 
+    // 蓝牙 KISS TNC 状态
+    val bridge = remember { RadioBridge(ctx.applicationContext).apply { autoUpload = false } }
+    var btStatus by remember { mutableStateOf("未连接 · 选择已配对设备或 BLE 扫描") }
+    var btDevices by remember { mutableStateOf(listOf<RadioDevice>()) }
+    val btBleDevices = remember { mutableStateListOf<RadioDevice>() }
+    var btScanning by remember { mutableStateOf(false) }
+    var btConnectedName by remember { mutableStateOf("") }
+    var btTxMsg by remember { mutableStateOf("") }
+    var btRxCount by remember { mutableIntStateOf(0) }
+    val btStations = remember { mutableStateListOf<AprsStation>() }
+    val btPackets = remember { mutableStateListOf<BtAprsPacket>() }
+
+    fun handleBtPacket(pkt: BtAprsPacket) {
+        btRxCount += 1
+        btPackets.add(0, pkt)
+        while (btPackets.size > 60) btPackets.removeAt(btPackets.size - 1)
+        val pos = pkt.position ?: return
+        val st = AprsStation(
+            call = pos.call.uppercase(),
+            lat = pos.lat,
+            lon = pos.lon,
+            time = pkt.time,
+            speed = pos.speedKmh,
+            course = pos.course,
+            alt = pos.altM,
+            comment = pos.comment,
+            table = pos.table,
+            symbol = pos.symbol,
+            path = pkt.path,
+            dest = pkt.dest,
+            via = "蓝牙 TNC"
+        )
+        val idx = btStations.indexOfFirst { it.call.equals(st.call, true) }
+        if (idx >= 0) btStations[idx] = st else btStations.add(0, st)
+        while (btStations.size > 100) btStations.removeAt(btStations.size - 1)
+        // 上传服务端，网页与其他 APP 地图同步展示
+        scope.launch {
+            val raw = pkt.rawLine
+            AprsUploader.upload(
+                ctx, pos.copy(raw = raw),
+                rawPacket = raw.takeIf { it.isNotBlank() },
+                source = "app-bt-tnc",
+                igate = false
+            )
+        }
+    }
+
+    fun refreshBtDevices() {
+        btDevices = bridge.pairedDevices()
+        if (btDevices.isEmpty()) btStatus = "没有已配对设备，可点击 BLE 扫描"
+    }
+
+    val btPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        if (result.values.all { it }) refreshBtDevices() else btStatus = "蓝牙权限未授予，无法读取设备"
+    }
+
+    fun ensureBtPermission(onReady: () -> Unit) {
+        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        } else {
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        val missing = perms.filter {
+            ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) onReady() else btPermLauncher.launch(missing.toTypedArray())
+    }
+
+    DisposableEffect(Unit) {
+        bridge.listener = object : RadioBridge.Listener {
+            override fun onStatus(text: String) {
+                scope.launch {
+                    btStatus = text
+                    btConnectedName = bridge.connectedDeviceName()
+                }
+            }
+
+            override fun onPacket(pos: AprsPosition) {
+                scope.launch {
+                    handleBtPacket(
+                        BtAprsPacket(
+                            call = pos.call,
+                            info = pos.raw,
+                            rawLine = pos.raw,
+                            position = pos
+                        )
+                    )
+                }
+            }
+
+            override fun onPacketInfo(pkt: BtAprsPacket) {
+                scope.launch { handleBtPacket(pkt) }
+            }
+        }
+        onDispose { bridge.release() }
+    }
+
     fun saveFleet() {
         prefs.edit()
             .putBoolean("fleetOn", fleetOn)
@@ -386,7 +492,10 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         }
     }
 
-    val stations = snapshot?.stations ?: emptyList()
+    val serverStations = snapshot?.stations ?: emptyList()
+    val stations = (serverStations + btStations.filter { b ->
+        serverStations.none { it.call.equals(b.call, true) }
+    }).sortedByDescending { it.time }
     val fleetTerms = fleetList.toList()
     val afterFleet = if (fleetOn) {
         if (fleetTerms.isEmpty()) emptyList() else stations.filter { matchesFleet(it, fleetTerms) }
@@ -669,6 +778,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         GlassMiniButton("车队") { panel = 1; sheetExpanded = false }
                         Spacer(Modifier.width(5.dp))
                         GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
+                        Spacer(Modifier.width(5.dp))
+                        GlassMiniButton("蓝牙") { panel = 3; sheetExpanded = false }
                     }
                 } else {
                     val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -715,6 +826,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             GlassMiniButton("车队") { panel = 1; sheetExpanded = false }
                             Spacer(Modifier.width(6.dp))
                             GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
+                            Spacer(Modifier.width(5.dp))
+                            GlassMiniButton("蓝牙") { panel = 3; sheetExpanded = false }
                             Spacer(Modifier.width(6.dp))
                             GlassCircleButton("⌄", 34.dp, 16.sp) { sheetExpanded = false }
                         }
@@ -805,13 +918,21 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = if (panel == 1) "车队" else "上报位置",
+                            text = when (panel) {
+                                1 -> "车队"
+                                2 -> "上报位置"
+                                else -> "蓝牙 TNC"
+                            },
                             color = TextMain,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (panel == 1) "FLEET · LOCK MODE" else "UPLOAD · POSITION",
+                            text = when (panel) {
+                                1 -> "FLEET · LOCK MODE"
+                                2 -> "UPLOAD · POSITION"
+                                else -> "KISS TNC · BLUETOOTH APRS"
+                            },
                             color = TextDim,
                             fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
@@ -902,7 +1023,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         }
                         Spacer(Modifier.height(20.dp))
                     }
-                } else {
+                } else if (panel == 2) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -966,12 +1087,243 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         }
                         Spacer(Modifier.height(10.dp))
                         SectionCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("蓝牙手台 / 音频信标", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                    Text("连接手台车台或监听 APRS 音频，自动上传信标", color = TextDim, fontSize = 10.sp)
+                            Column(Modifier.fillMaxWidth()) {
+                                Text("蓝牙手台 / 音频信标", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("蓝牙 KISS TNC 连接与发射、手台音频 APRS 信标解码", color = TextDim, fontSize = 10.sp)
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    SmallButton("蓝牙 KISS TNC") { panel = 3 }
+                                    SmallButton("音频接入") { onOpenRadio() }
                                 }
-                                SmallButton("进入接入") { onOpenRadio() }
+                            }
+                        }
+                        Spacer(Modifier.height(20.dp))
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        SectionCard {
+                            SectionTitle(
+                                "蓝牙 KISS TNC",
+                                trailing = if (bridge.isConnected()) "已连接" else "未连接"
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (bridge.isConnected()) Green else TextDim)
+                                )
+                                Spacer(Modifier.width(7.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (btConnectedName.isNotBlank()) "当前设备：$btConnectedName" else "当前设备：未连接",
+                                        color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = btStatus,
+                                        color = TextDim, fontSize = 10.5.sp, lineHeight = 15.sp
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SmallButton("刷新已配对") { ensureBtPermission { refreshBtDevices() } }
+                                SmallButton(if (btScanning) "扫描中…" else "BLE 扫描") {
+                                    ensureBtPermission {
+                                        btBleDevices.clear()
+                                        btScanning = true
+                                        bridge.startBleScan { d ->
+                                            scope.launch {
+                                                if (btBleDevices.none { it.address == d.address }) btBleDevices.add(d)
+                                            }
+                                        }
+                                        scope.launch {
+                                            delay(8500)
+                                            btScanning = false
+                                        }
+                                    }
+                                }
+                                if (bridge.isConnected()) {
+                                    SmallButton("断开") {
+                                        bridge.disconnect()
+                                        btConnectedName = ""
+                                        btStatus = "已断开"
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "请先在车台/手台菜单开启 KISS TNC / APRS 蓝牙模式（适配威诺 N76 / N7600 及通用 KISS TNC 模块），首次使用需先在系统蓝牙中配对。连接后自动发送 KISS 初始化参数。",
+                                color = TextDim, fontSize = 10.sp, lineHeight = 15.sp
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SectionCard {
+                            SectionTitle("设备列表", trailing = "SPP 经典蓝牙 + BLE")
+                            Spacer(Modifier.height(6.dp))
+                            if (btDevices.isEmpty()) {
+                                Text("暂无已配对设备，请点击「刷新已配对」或「BLE 扫描」", color = TextDim, fontSize = 10.sp)
+                            } else {
+                                btDevices.forEach { d ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 3.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Surface2)
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(d.name, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "SPP · ${d.address}",
+                                                color = TextDim, fontSize = 9.5.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                        SmallButton("连接") {
+                                            ensureBtPermission {
+                                                btStatus = "正在连接 ${d.name}…"
+                                                bridge.connectSpp(d.address)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (btBleDevices.isNotEmpty()) {
+                                Spacer(Modifier.height(8.dp))
+                                Text("BLE 扫描结果", color = TextDim, fontSize = 10.sp)
+                                Spacer(Modifier.height(3.dp))
+                                btBleDevices.take(12).forEach { d ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 3.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Surface2)
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(d.name, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "BLE · ${d.address}",
+                                                color = TextDim, fontSize = 9.5.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                        SmallButton("连接") {
+                                            ensureBtPermission {
+                                                btStatus = "正在连接 ${d.name}…"
+                                                bridge.connectBle(d.address)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SectionCard {
+                            SectionTitle(
+                                "通过蓝牙发射本机位置",
+                                trailing = if (mySsid > 0) "$myCall-$mySsid" else myCall
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                if (myLat != null && myLon != null) "当前位置：${fmtLatLon(myLat!!, myLon!!)}"
+                                else "尚未定位，请先点击「获取定位」",
+                                color = if (myLat != null) TextMain else TextDim,
+                                fontSize = 10.5.sp
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SmallButton(if (locating) "定位中" else "获取定位") { locatePhone() }
+                                SmallButton("KISS 发射") {
+                                    val la = myLat
+                                    val lo = myLon
+                                    if (la == null || lo == null) {
+                                        btTxMsg = "请先获取本机位置"
+                                    } else if (!bridge.isConnected()) {
+                                        btTxMsg = "请先连接蓝牙 TNC"
+                                    } else {
+                                        val call = if (mySsid > 0) "$myCall-$mySsid" else myCall
+                                        val pos = AprsPosition(
+                                            call = call, lat = la, lon = lo,
+                                            comment = "APRS BT KISS",
+                                            table = myTable, symbol = mySymbol
+                                        )
+                                        val ok = bridge.sendKissPosition(pos)
+                                        btTxMsg = if (ok) "已通过蓝牙发送 KISS 位置帧（$call）"
+                                        else "发送失败，请检查蓝牙连接与 KISS 模式"
+                                    }
+                                }
+                            }
+                            if (btTxMsg.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    btTxMsg,
+                                    color = if (btTxMsg.startsWith("已通过")) Green else Color(0xFFF87171),
+                                    fontSize = 10.sp
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "发射帧使用呼号/SSID/符号与当前定位，目的地址 APRS、路径 WIDE1-1；实际转发取决于手台/车台与中继设置。",
+                                color = TextDim, fontSize = 9.5.sp, lineHeight = 14.sp
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SectionCard {
+                            SectionTitle(
+                                "接收到的 APRS 信息",
+                                trailing = "收包 $btRxCount · 台站 ${btStations.size}"
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            if (btPackets.isEmpty()) {
+                                Text(
+                                    "等待手台/车台数据… 收到的信标会自动叠加到地图并上传服务端，网页与其他 APP 地图可同步查看。",
+                                    color = TextDim, fontSize = 10.5.sp, lineHeight = 15.sp
+                                )
+                            } else {
+                                btPackets.take(20).forEach { p ->
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 3.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Surface2)
+                                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(p.call, color = Amber, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                if (p.position != null) "位置" else if (p.message != null) "消息" else "信息",
+                                                color = Green, fontSize = 9.5.sp
+                                            )
+                                            Spacer(Modifier.weight(1f))
+                                            Text(fmtAgo(p.time), color = TextDim, fontSize = 9.5.sp)
+                                        }
+                                        if (p.message != null) {
+                                            Text(
+                                                (if (p.messageTo != null) "→ ${p.messageTo}: " else "") + p.message,
+                                                color = TextMain, fontSize = 10.5.sp, maxLines = 2
+                                            )
+                                        } else {
+                                            Text(
+                                                p.rawLine.ifBlank { p.info },
+                                                color = TextDim, fontSize = 9.5.sp, maxLines = 2
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                         Spacer(Modifier.height(20.dp))
@@ -1021,10 +1373,10 @@ private fun GlassMiniButton(text: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(999.dp))
             .background(Color(0xFF0F172A))
             .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
