@@ -15,6 +15,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.LruCache
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -64,6 +65,9 @@ class AprsNativeMapView(context: Context) : View(context) {
     private var selectedCall: String? = null
     private var myLat: Double? = null
     private var myLon: Double? = null
+    private var pinLat: Double? = null
+    private var pinLon: Double? = null
+    private val pinCancelRect = RectF()
 
     // 地图中心与缩放（中心使用 GCJ-02 坐标，与高德瓦片一致）
     private var centerLatGcj = 39.9056
@@ -197,6 +201,68 @@ class AprsNativeMapView(context: Context) : View(context) {
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
+    private val aimHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(230, 255, 255, 255)
+    }
+    private val aimLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        color = Color.argb(235, 2, 132, 199)
+    }
+    private val aimDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(245, 2, 132, 199)
+    }
+    private val pinFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#0EA5E9")
+    }
+    private val pinStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        color = Color.WHITE
+    }
+    private val pinInnerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+    private val pinShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(70, 0, 0, 0)
+    }
+    private val bubbleBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(246, 255, 255, 255)
+    }
+    private val bubbleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.parseColor("#38BDF8")
+    }
+    private val bubbleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        color = Color.parseColor("#0F172A")
+        textAlign = Paint.Align.LEFT
+    }
+    private val bubbleSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+        color = Color.parseColor("#0369A1")
+        textAlign = Paint.Align.LEFT
+    }
+    private val bubbleCancelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+    private val bubbleCancelStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.parseColor("#38BDF8")
+    }
+    private val bubbleCancelTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        color = Color.parseColor("#0369A1")
+        textAlign = Paint.Align.CENTER
+    }
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean = true
@@ -208,9 +274,22 @@ class AprsNativeMapView(context: Context) : View(context) {
         }
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
+            if (pinLat != null && pinCancelRect.contains(e.x, e.y)) {
+                clearPin()
+                return true
+            }
             performClick()
             handleTap(e.x, e.y)
             return true
+        }
+
+        override fun onLongPress(e: MotionEvent) {
+            val g = screenToGeoGcj(e.x, e.y)
+            val w = gcj02ToWgs84(g.first, g.second)
+            pinLat = w.first
+            pinLon = w.second
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            invalidate()
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
@@ -281,6 +360,15 @@ class AprsNativeMapView(context: Context) : View(context) {
     fun setMyLocation(lat: Double?, lon: Double?) {
         myLat = lat
         myLon = lon
+        invalidate()
+    }
+
+    /** 清除长按图钉 */
+    fun clearPin() {
+        if (pinLat == null && pinLon == null) return
+        pinLat = null
+        pinLon = null
+        pinCancelRect.setEmpty()
         invalidate()
     }
 
@@ -479,7 +567,135 @@ class AprsNativeMapView(context: Context) : View(context) {
         drawAnim(canvas, now)
         drawMyLocation(canvas)
         drawStations(canvas, now)
+        drawCenterAim(canvas)
+        drawPin(canvas)
         if (anim != null) postInvalidateOnAnimation()
+    }
+
+    /** 屏幕中心准星：明确当前地图指向位置 */
+    private fun drawCenterAim(canvas: Canvas) {
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = 8f * density
+        val inner = 2f * density
+        val outer = 13f * density
+        aimHaloPaint.strokeWidth = 4.2f * density
+        aimLinePaint.strokeWidth = 1.7f * density
+
+        // 外圈光晕与主环
+        canvas.drawCircle(cx, cy, r, aimHaloPaint)
+        canvas.drawCircle(cx, cy, r, aimLinePaint)
+        // 四向刻度
+        val dirs = arrayOf(
+            floatArrayOf(cx + r + inner, cy, cx + outer, cy),
+            floatArrayOf(cx - r - inner, cy, cx - outer, cy),
+            floatArrayOf(cx, cy + r + inner, cx, cy + outer),
+            floatArrayOf(cx, cy - r - inner, cx, cy - outer)
+        )
+        for (d in dirs) {
+            canvas.drawLine(d[0], d[1], d[2], d[3], aimHaloPaint)
+            canvas.drawLine(d[0], d[1], d[2], d[3], aimLinePaint)
+        }
+        // 中心点
+        canvas.drawCircle(cx, cy, 3.6f * density, aimHaloPaint.apply { style = Paint.Style.FILL })
+        canvas.drawCircle(cx, cy, 2.2f * density, aimDotPaint)
+        aimHaloPaint.style = Paint.Style.STROKE
+    }
+
+    /** 长按图钉：显示坐标 / 网格 / 分区标签，右上角 × 可取消 */
+    private fun drawPin(canvas: Canvas) {
+        val lat = pinLat ?: return
+        val lon = pinLon ?: return
+        val p = geoToScreen(lat, lon)
+        val headR = 7f * density
+        val headCy = p.y - 21f * density
+
+        // 底部阴影
+        canvas.drawOval(
+            RectF(p.x - 5f * density, p.y - 2f * density, p.x + 5f * density, p.y + 2f * density),
+            pinShadowPaint
+        )
+        // 针尖 + 圆头
+        val tri = Path().apply {
+            moveTo(p.x - headR * 0.72f, headCy + headR * 0.5f)
+            lineTo(p.x + headR * 0.72f, headCy + headR * 0.5f)
+            lineTo(p.x, p.y)
+            close()
+        }
+        pinStrokePaint.strokeWidth = 2.2f * density
+        canvas.drawPath(tri, pinFillPaint)
+        canvas.drawPath(tri, pinStrokePaint)
+        canvas.drawCircle(p.x, headCy, headR, pinFillPaint)
+        canvas.drawCircle(p.x, headCy, headR, pinStrokePaint)
+        canvas.drawCircle(p.x, headCy, 2.8f * density, pinInnerPaint)
+
+        // 标签文字
+        val coordTxt = "图钉 %.5f°%s %.5f°%s".format(
+            abs(lat), if (lat >= 0) "N" else "S",
+            abs(lon), if (lon >= 0) "E" else "W"
+        )
+        val zones = runCatching { zoneData?.zonesAt(lat, lon) }.getOrNull()
+        val subTxt = "${latLonToGrid(lat, lon).uppercase()} · CQ ${zones?.first ?: "--"} · ITU ${zones?.second ?: "--"}"
+        bubbleTextPaint.textSize = 10.5f * scaledDensity
+        bubbleSubPaint.textSize = 9.5f * scaledDensity
+        val tw1 = bubbleTextPaint.measureText(coordTxt)
+        val tw2 = bubbleSubPaint.measureText(subTxt)
+        val padX = 9f * density
+        val padY = 7f * density
+        val gap = 3f * density
+        val line1H = bubbleTextPaint.textSize
+        val line2H = bubbleSubPaint.textSize
+        val bubbleW = max(tw1, tw2) + padX * 2 + 8f * density
+        val bubbleH = padY * 2 + line1H + gap + line2H
+
+        var bx = p.x - bubbleW / 2f
+        bx = bx.coerceIn(6f * density, (width - 6f * density - bubbleW).coerceAtLeast(6f * density))
+        var by = headCy - headR - 12f * density - bubbleH
+        val below = by < 6f * density
+        if (below) by = p.y + 14f * density
+
+        val rect = RectF(bx, by, bx + bubbleW, by + bubbleH)
+        val rr = 10f * density
+        canvas.drawRoundRect(RectF(rect.left, rect.top + 1.5f * density, rect.right, rect.bottom + 1.5f * density), rr, rr, pinShadowPaint)
+        canvas.drawRoundRect(rect, rr, rr, bubbleBgPaint)
+        bubbleBorderPaint.strokeWidth = 1.3f * density
+        canvas.drawRoundRect(rect, rr, rr, bubbleBorderPaint)
+
+        // 指向图钉的小三角
+        val tip = Path()
+        if (below) {
+            tip.moveTo(p.x - 6f * density, rect.top + 1f * density)
+            tip.lineTo(p.x + 6f * density, rect.top + 1f * density)
+            tip.lineTo(p.x, rect.top - 7f * density)
+        } else {
+            tip.moveTo(p.x - 6f * density, rect.bottom - 1f * density)
+            tip.lineTo(p.x + 6f * density, rect.bottom - 1f * density)
+            tip.lineTo(p.x, rect.bottom + 7f * density)
+        }
+        tip.close()
+        canvas.drawPath(tip, bubbleBgPaint)
+
+        val tx = rect.left + padX
+        canvas.drawText(coordTxt, tx, rect.top + padY - bubbleTextPaint.fontMetrics.ascent, bubbleTextPaint)
+        canvas.drawText(
+            subTxt,
+            tx,
+            rect.top + padY + line1H + gap - bubbleSubPaint.fontMetrics.ascent,
+            bubbleSubPaint
+        )
+
+        // 取消按钮 ×
+        val cr = 10f * density
+        val ccx = rect.right
+        val ccy = rect.top
+        pinCancelRect.set(ccx - cr - 4f * density, ccy - cr - 4f * density, ccx + cr + 4f * density, ccy + cr + 4f * density)
+        canvas.drawCircle(ccx, ccy, cr + 1.5f * density, pinShadowPaint)
+        canvas.drawCircle(ccx, ccy, cr, bubbleCancelBgPaint)
+        bubbleCancelStrokePaint.strokeWidth = 1.4f * density
+        canvas.drawCircle(ccx, ccy, cr, bubbleCancelStrokePaint)
+        bubbleCancelTextPaint.textSize = 14f * scaledDensity
+        val fm = bubbleCancelTextPaint.fontMetrics
+        canvas.drawText("×", ccx, ccy - (fm.ascent + fm.descent) / 2f, bubbleCancelTextPaint)
     }
 
     private fun drawTiles(canvas: Canvas) {
