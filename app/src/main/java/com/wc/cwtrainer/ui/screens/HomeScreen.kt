@@ -1,5 +1,6 @@
 package com.wc.cwtrainer.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,7 +8,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -34,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,7 +50,13 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.delay
 import com.wc.cwtrainer.AppScreen
 import com.wc.cwtrainer.AppState
+import com.wc.cwtrainer.R
 import com.wc.cwtrainer.ui.Amber
+import com.wc.cwtrainer.ui.FrogCream
+import com.wc.cwtrainer.ui.FrogInk
+import com.wc.cwtrainer.ui.FrogOrange
+import com.wc.cwtrainer.ui.FrogPaper
+import com.wc.cwtrainer.ui.IsFrogTheme
 import com.wc.cwtrainer.ui.Cyan
 import com.wc.cwtrainer.ui.Green
 import com.wc.cwtrainer.ui.Line
@@ -82,10 +93,28 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             modifier = Modifier.clickable { onOpen(AppScreen.CALLSIGN) }
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (IsFrogTheme) {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(FrogOrange)
+                            .border(2.dp, FrogInk, RoundedCornerShape(50)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "蛤",
+                            color = FrogInk,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "蛤蟆HAM宝典",
-                        color = TextMain,
+                        color = if (IsFrogTheme) FrogCream else TextMain,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 1.sp
@@ -93,11 +122,23 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
                     Text(
                         text = "${com.wc.cwtrainer.BuildConfig.VERSION_NAME}  ·  " +
                             s.callsign.ifBlank { "未设置呼号" } + classTag,
-                        color = Amber,
+                        color = if (IsFrogTheme) FrogOrange else Amber,
                         fontSize = 10.sp,
                         letterSpacing = 1.sp,
                         modifier = Modifier.padding(top = 1.dp)
                     )
+                }
+                if (IsFrogTheme) {
+                    Image(
+                        painter = painterResource(R.drawable.frog_logo),
+                        contentDescription = "蛤蟆电台",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(2.dp, FrogOrange, RoundedCornerShape(10.dp))
+                    )
+                    Spacer(Modifier.width(8.dp))
                 }
                 Pill("设置", false) { onOpen(AppScreen.SETTINGS) }
             }
@@ -279,11 +320,18 @@ private fun PlanCtaCard(app: AppState, onOpen: (AppScreen) -> Unit) {
     val doneCount = items.count { it.second }
     val allDone = doneCount == total
     val next = items.firstOrNull { !it.second }?.first
-    val accent = if (allDone) Green else Amber
+    val accent = if (IsFrogTheme) FrogOrange else if (allDone) Green else Amber
     val cur = if (allDone) total else doneCount + 1
-
-    Column(
-        modifier = Modifier
+    val cardModifier = if (IsFrogTheme) {
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(FrogPaper)
+            .border(2.dp, FrogInk, RoundedCornerShape(18.dp))
+            .clickable { onOpen(next?.first ?: AppScreen.MINE) }
+            .padding(horizontal = 16.dp, vertical = 13.dp)
+    } else {
+        Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(
@@ -294,7 +342,9 @@ private fun PlanCtaCard(app: AppState, onOpen: (AppScreen) -> Unit) {
             .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
             .clickable { onOpen(next?.first ?: AppScreen.MINE) }
             .padding(horizontal = 16.dp, vertical = 13.dp)
-    ) {
+    }
+
+    Column(modifier = cardModifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "继续 · 今日计划",
@@ -521,9 +571,16 @@ private fun UtcBjClockCard() {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Brush.horizontalGradient(listOf(Amber.copy(alpha = 0.16f), Surface1)))
-            .border(1.dp, Amber.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(if (IsFrogTheme) 18.dp else 16.dp))
+            .then(
+                if (IsFrogTheme) Modifier.background(FrogPaper)
+                else Modifier.background(Brush.horizontalGradient(listOf(Amber.copy(alpha = 0.16f), Surface1)))
+            )
+            .border(
+                if (IsFrogTheme) 2.dp else 1.dp,
+                if (IsFrogTheme) FrogInk else Amber.copy(alpha = 0.35f),
+                RoundedCornerShape(if (IsFrogTheme) 18.dp else 16.dp)
+            )
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -561,6 +618,38 @@ private fun UtcBjClockCard() {
     }
 }
 
+/** 蛤蟆电台主题：深棕描边 + 电台橙偏移投影卡片 */
+@Composable
+private fun FrogTileBox(
+    dark: Boolean,
+    shape: RoundedCornerShape,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues,
+    onClick: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Box(modifier) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(start = 3.dp, top = 3.dp)
+                .clip(shape)
+                .background(FrogOrange)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(end = 3.dp, bottom = 3.dp)
+                .clip(shape)
+                .background(if (dark) FrogInk else FrogPaper)
+                .border(2.dp, FrogInk, shape)
+                .clickable { onClick() }
+                .padding(contentPadding),
+            content = content
+        )
+    }
+}
+
 /** 训练科目小卡片：三列排布，首屏即可点；badge 显示今日练习次数 */
 @Composable
 private fun TrainTile(
@@ -572,20 +661,11 @@ private fun TrainTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .heightIn(min = 126.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(accent.copy(alpha = 0.16f), Surface1)
-                )
-            )
-            .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
-            .clickable { onClick() }
-            .padding(12.dp)
-    ) {
+    val dark = IsFrogTheme && index == "02"
+    val labelColor = if (IsFrogTheme) FrogOrange else accent
+    val titleColor = if (dark) FrogCream else TextMain
+    val descColor = if (dark) Color(0xFFD8C3A5) else TextDim
+    val body: @Composable ColumnScope.() -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -595,12 +675,12 @@ private fun TrainTile(
                     .width(16.dp)
                     .height(2.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(accent)
+                    .background(labelColor)
             )
             Spacer(Modifier.width(5.dp))
             Text(
                 text = index,
-                color = accent,
+                color = labelColor,
                 fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 1.sp
@@ -610,12 +690,12 @@ private fun TrainTile(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(accent.copy(alpha = 0.16f))
+                        .background(if (dark) Color(0xFF3D2A18) else labelColor.copy(alpha = 0.16f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = badge,
-                        color = accent,
+                        color = labelColor,
                         fontSize = 9.sp,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1
@@ -626,7 +706,7 @@ private fun TrainTile(
         Spacer(Modifier.height(10.dp))
         Text(
             text = title,
-            color = TextMain,
+            color = titleColor,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1
@@ -634,10 +714,36 @@ private fun TrainTile(
         Spacer(Modifier.height(4.dp))
         Text(
             text = desc,
-            color = TextDim,
+            color = descColor,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,
             maxLines = 3
+        )
+    }
+    if (IsFrogTheme) {
+        FrogTileBox(
+            dark = dark,
+            shape = RoundedCornerShape(18.dp),
+            modifier = modifier.fillMaxHeight().heightIn(min = 126.dp),
+            contentPadding = PaddingValues(12.dp),
+            onClick = onClick,
+            content = body
+        )
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxHeight()
+                .heightIn(min = 126.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(accent.copy(alpha = 0.16f), Surface1)
+                    )
+                )
+                .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                .clickable { onClick() }
+                .padding(12.dp),
+            content = body
         )
     }
 }
@@ -652,24 +758,15 @@ private fun AdvTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .heightIn(min = 92.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(accent.copy(alpha = 0.12f), Surface1)
-                )
-            )
-            .border(1.dp, accent.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
+    val dark = IsFrogTheme && (index == "04" || index == "06")
+    val labelColor = if (IsFrogTheme) FrogOrange else accent
+    val titleColor = if (dark) FrogCream else TextMain
+    val descColor = if (dark) Color(0xFFD8C3A5) else TextDim
+    val body: @Composable ColumnScope.() -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = index,
-                color = accent,
+                color = labelColor,
                 fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
                 letterSpacing = 1.sp
@@ -677,21 +774,47 @@ private fun AdvTile(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = title,
-                color = TextMain,
+                color = titleColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
             Spacer(Modifier.weight(1f))
-            Text("›", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("›", color = labelColor, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(5.dp))
         Text(
             text = desc,
-            color = TextDim,
+            color = descColor,
             fontSize = 10.sp,
             lineHeight = 14.sp,
             maxLines = 3
+        )
+    }
+    if (IsFrogTheme) {
+        FrogTileBox(
+            dark = dark,
+            shape = RoundedCornerShape(16.dp),
+            modifier = modifier.fillMaxHeight().heightIn(min = 92.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            onClick = onClick,
+            content = body
+        )
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxHeight()
+                .heightIn(min = 92.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(accent.copy(alpha = 0.12f), Surface1)
+                    )
+                )
+                .border(1.dp, accent.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                .clickable { onClick() }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            content = body
         )
     }
 }
@@ -699,20 +822,34 @@ private fun AdvTile(
 /** 工具横滑卡：翻译器 / 卫星 / 手册 / 考试 */
 @Composable
 private fun ToolChip(title: String, desc: String, accent: Color, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .width(152.dp)
-            .height(76.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.linearGradient(listOf(accent.copy(alpha = 0.12f), Surface1))
-            )
-            .border(1.dp, accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
-        Text(text = title, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    val titleColor = if (IsFrogTheme) FrogOrange else accent
+    val body: @Composable ColumnScope.() -> Unit = {
+        Text(text = title, color = titleColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.weight(1f))
         Text(text = desc, color = TextDim, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 2)
+    }
+    if (IsFrogTheme) {
+        FrogTileBox(
+            dark = false,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.width(152.dp).height(76.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            onClick = onClick,
+            content = body
+        )
+    } else {
+        Column(
+            modifier = Modifier
+                .width(152.dp)
+                .height(76.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    Brush.linearGradient(listOf(accent.copy(alpha = 0.12f), Surface1))
+                )
+                .border(1.dp, accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
+                .clickable { onClick() }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            content = body
+        )
     }
 }

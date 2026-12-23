@@ -42,7 +42,8 @@ data class WcColors(
     val ledDim: Color,
     val metalLight: Color,
     val metalDark: Color,
-    val onAccent: Color
+    val onAccent: Color,
+    val isFrog: Boolean = false
 )
 
 /** 主题 A：野战电台（军规金属面板，默认） */
@@ -178,23 +179,24 @@ val CyberPalette = WcColors(
     onAccent = Color(0xFF14000A)
 )
 
-/** 默认主题：蛤蟆电台（品牌同源配色：琥珀纸底 + 咖啡描边 + 蛙绿/电台橙） */
+/** 默认主题：蛤蟆电台（复古电台海报：奶油纸底 + 深棕描边 + 电台橙 / 蛙绿） */
 val FrogPalette = WcColors(
     isDark = false,
-    bg = Color(0xFFF2D9A8),
-    surface1 = Color(0xFFFBEFD2),
-    surface2 = Color(0xFFE6C98F),
-    line = Color(0xFFB8935A),
-    accent = Color(0xFF834817),
-    accentAlt = Color(0xFF435F2A),
-    info = Color(0xFF305F52),
-    textMain = Color(0xFF3A2A1A),
-    textDim = Color(0xFF655440),
-    danger = Color(0xFF933B28),
-    ledDim = Color(0xFFD8BE92),
-    metalLight = Color(0xFFFFF6E0),
-    metalDark = Color(0xFFE3CD9F),
-    onAccent = Color(0xFFFFF8EC)
+    bg = Color(0xFFF5E7C9),
+    surface1 = Color(0xFFFBF2DE),
+    surface2 = Color(0xFFEFDDB8),
+    line = Color(0xFF2B1B0F),
+    accent = Color(0xFFD97A22),
+    accentAlt = Color(0xFF4C7A34),
+    info = Color(0xFF3E6B5A),
+    textMain = Color(0xFF2B1B0F),
+    textDim = Color(0xFF7A6548),
+    danger = Color(0xFFA63A24),
+    ledDim = Color(0xFFD8C39A),
+    metalLight = Color(0xFFFFF7E6),
+    metalDark = Color(0xFF2B1B0F),
+    onAccent = Color(0xFFFFF7E6),
+    isFrog = true
 )
 
 /** 皮肤 I：深空科技（深空底色 + 青色辉光 + 玻璃面板） */
@@ -248,6 +250,13 @@ val Red: Color get() = cur.danger
 val LedDim: Color get() = cur.ledDim
 val MetalLight: Color get() = cur.metalLight
 val MetalDark: Color get() = cur.metalDark
+val IsFrogTheme: Boolean get() = cur.isFrog
+
+// 蛤蟆电台主题专用：深棕墨色 / 电台橙 / 奶油纸 / 浅奶油文字
+val FrogInk = Color(0xFF2B1B0F)
+val FrogOrange = Color(0xFFE08A2C)
+val FrogPaper = Color(0xFFFBF2DE)
+val FrogCream = Color(0xFFFFF6E2)
 
 private fun schemeOf(p: WcColors) =
     if (p.isDark) {

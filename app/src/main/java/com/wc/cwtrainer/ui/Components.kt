@@ -60,6 +60,28 @@ fun NameplateCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    if (IsFrogTheme) {
+        Box(modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .padding(start = 4.dp, top = 4.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(FrogOrange)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 4.dp, bottom = 4.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(FrogInk)
+                    .border(2.dp, FrogInk, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                content = content
+            )
+        }
+        return
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -176,6 +198,28 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    if (IsFrogTheme) {
+        Box(modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .padding(start = 4.dp, top = 4.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(FrogOrange)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 4.dp, bottom = 4.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(FrogPaper)
+                    .border(2.dp, FrogInk, RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+                content = content
+            )
+        }
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -221,8 +265,18 @@ fun Pill(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) Amber.copy(alpha = 0.16f) else Surface1)
-            .border(1.dp, if (selected) Amber else Line, RoundedCornerShape(50))
+            .background(
+                if (IsFrogTheme) {
+                    if (selected) FrogInk else FrogPaper
+                } else {
+                    if (selected) Amber.copy(alpha = 0.16f) else Surface1
+                }
+            )
+            .border(
+                if (IsFrogTheme) 2.dp else 1.dp,
+                if (selected && IsFrogTheme) FrogInk else if (selected) Amber else Line,
+                RoundedCornerShape(50)
+            )
             .clickable {
                 UiSounds.tick()
                 onClick()
@@ -231,7 +285,7 @@ fun Pill(
     ) {
         Text(
             text = text,
-            color = if (selected) Amber else TextDim,
+            color = if (selected) (if (IsFrogTheme) FrogCream else Amber) else TextDim,
             fontSize = 14.sp,
             maxLines = 1,
             softWrap = false
@@ -600,8 +654,8 @@ fun BottomNav(current: MainTab, onSelect: (MainTab) -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(Surface1.copy(alpha = 0.92f))
-                .border(1.dp, Line, RoundedCornerShape(24.dp))
+                .background(if (IsFrogTheme) FrogPaper else Surface1.copy(alpha = 0.92f))
+                .border(if (IsFrogTheme) 2.dp else 1.dp, if (IsFrogTheme) FrogInk else Line, RoundedCornerShape(24.dp))
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -611,12 +665,22 @@ fun BottomNav(current: MainTab, onSelect: (MainTab) -> Unit) {
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (active) Amber.copy(alpha = 0.14f) else Color.Transparent)
+                        .background(
+                            if (IsFrogTheme) {
+                                if (active) FrogInk else Color.Transparent
+                            } else {
+                                if (active) Amber.copy(alpha = 0.14f) else Color.Transparent
+                            }
+                        )
                         .clickable { onSelect(tab) }
                         .padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val tint = if (active) Amber else TextDim
+                    val tint = when {
+                        IsFrogTheme && active -> FrogCream
+                        active -> Amber
+                        else -> TextDim
+                    }
                     NavIcon(tab, tint, active)
                     Text(
                         text = tab.label,
