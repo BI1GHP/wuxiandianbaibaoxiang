@@ -15,7 +15,7 @@ enum class InputMode { SCREEN, AUDIO }
 enum class SdrInput { USB, TCP, AUDIO, FILE }
 
 /** 外观主题 / 皮肤 */
-enum class ThemeMode { FIELD, CREAM, OLIVE, SAND, OCEAN, LED, CYBER, FROG }
+enum class ThemeMode { FIELD, CREAM, OLIVE, SAND, OCEAN, LED, CYBER, FROG, SPACE }
 
 data class SettingsData(
     val wpm: Int = 20,

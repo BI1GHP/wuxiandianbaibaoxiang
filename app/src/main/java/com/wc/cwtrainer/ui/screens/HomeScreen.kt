@@ -1,5 +1,6 @@
 package com.wc.cwtrainer.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +48,8 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.delay
 import com.wc.cwtrainer.AppScreen
 import com.wc.cwtrainer.AppState
+import com.wc.cwtrainer.R
+import com.wc.cwtrainer.core.ThemeMode
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Cyan
 import com.wc.cwtrainer.ui.Green
@@ -82,6 +87,18 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             modifier = Modifier.clickable { onOpen(AppScreen.CALLSIGN) }
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (s.theme == ThemeMode.FROG) {
+                    Image(
+                        painter = painterResource(R.drawable.frog_logo),
+                        contentDescription = "蛤蟆电台",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, Amber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "蛤蟆HAM宝典",

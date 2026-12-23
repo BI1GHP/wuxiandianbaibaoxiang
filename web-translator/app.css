@@ -15,16 +15,16 @@
 
 /* 深空玻璃（与默认一致，兼容旧版 frog 主题键） */
 [data-theme="frog"] {
-  --bg: #060A12;
-  --surface: #0D1422;
-  --surface2: #0A111E;
-  --line: #1E293B;
-  --amber: #38BDF8;
-  --green: #34D399;
-  --red: #F87171;
-  --text: #F8FAFC;
-  --dim: #94A3B8;
-  --glow: #0f1c2e;
+  --bg: #F2D9A8;
+  --surface: #FBEFD2;
+  --surface2: #E6C98F;
+  --line: #B8935A;
+  --amber: #834817;
+  --green: #435F2A;
+  --red: #933B28;
+  --text: #3A2A1A;
+  --dim: #655440;
+  --glow: #d8be92;
 }
 
 /* 绿色 LED */

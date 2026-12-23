@@ -178,8 +178,27 @@ val CyberPalette = WcColors(
     onAccent = Color(0xFF14000A)
 )
 
-/** 默认主题：深空玻璃（深空底色 + 青色辉光 + 玻璃面板） */
+/** 默认主题：蛤蟆电台（品牌同源配色：琥珀纸底 + 咖啡描边 + 蛙绿/电台橙） */
 val FrogPalette = WcColors(
+    isDark = false,
+    bg = Color(0xFFF2D9A8),
+    surface1 = Color(0xFFFBEFD2),
+    surface2 = Color(0xFFE6C98F),
+    line = Color(0xFFB8935A),
+    accent = Color(0xFF834817),
+    accentAlt = Color(0xFF435F2A),
+    info = Color(0xFF305F52),
+    textMain = Color(0xFF3A2A1A),
+    textDim = Color(0xFF655440),
+    danger = Color(0xFF933B28),
+    ledDim = Color(0xFFD8BE92),
+    metalLight = Color(0xFFFFF6E0),
+    metalDark = Color(0xFFE3CD9F),
+    onAccent = Color(0xFFFFF8EC)
+)
+
+/** 皮肤 I：深空科技（深空底色 + 青色辉光 + 玻璃面板） */
+val SpacePalette = WcColors(
     isDark = true,
     bg = Color(0xFF060A12),
     surface1 = Color(0xFF0D1422),
@@ -206,6 +225,7 @@ fun paletteOf(mode: ThemeMode): WcColors = when (mode) {
     ThemeMode.LED -> LedPalette
     ThemeMode.CYBER -> CyberPalette
     ThemeMode.FROG -> FrogPalette
+    ThemeMode.SPACE -> SpacePalette
 }
 
 /**

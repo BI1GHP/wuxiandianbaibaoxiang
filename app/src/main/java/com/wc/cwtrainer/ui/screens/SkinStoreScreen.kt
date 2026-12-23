@@ -1,5 +1,6 @@
 package com.wc.cwtrainer.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,16 +24,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppState
+import com.wc.cwtrainer.R
 import com.wc.cwtrainer.core.SkinInfo
 import com.wc.cwtrainer.core.Skins
+import com.wc.cwtrainer.core.ThemeMode
 import com.wc.cwtrainer.core.trainingPoints
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Bg
+import com.wc.cwtrainer.ui.FrogPalette
 import com.wc.cwtrainer.ui.Green
 import com.wc.cwtrainer.ui.Line
 import com.wc.cwtrainer.ui.ScreenHeader
@@ -67,6 +73,52 @@ fun SkinStoreScreen(app: AppState, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
+            // 蛤蟆电台品牌主题横幅（含附件青蛙插画与方形徽标）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(FrogPalette.bg)
+                    .border(1.dp, FrogPalette.line, RoundedCornerShape(16.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.frog_mascot),
+                    contentDescription = "蛤蟆电台",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, FrogPalette.line, RoundedCornerShape(14.dp))
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "蛤蟆电台",
+                        color = FrogPalette.textMain,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black
+                    )
+                    Text(
+                        text = "琥珀纸感 · 蛙绿电台橙 · 品牌默认主题",
+                        color = FrogPalette.textDim,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Image(
+                    painter = painterResource(R.drawable.frog_logo),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, FrogPalette.line, RoundedCornerShape(10.dp))
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+
             // 积分余额
             Row(
                 modifier = Modifier
@@ -140,7 +192,7 @@ fun SkinStoreScreen(app: AppState, onBack: () -> Unit) {
             }
 
             Text(
-                text = "深空科技为默认主题，免费使用；其余皮肤均可用训练积分兑换，不设付费墙。",
+                text = "蛤蟆电台为默认主题，深空科技等皮肤可免费切换；其余皮肤均可用训练积分兑换，不设付费墙。",
                 color = TextDim,
                 fontSize = 10.sp,
                 lineHeight = 15.sp,
@@ -175,39 +227,51 @@ private fun SkinRow(
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 色卡：背景 / 面板 / 强调 / 文字
-        Column(
-            modifier = Modifier
-                .size(width = 44.dp, height = 44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(p.bg)
-                .border(1.dp, p.line, RoundedCornerShape(10.dp)),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                Modifier
-                    .width(24.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(p.accent)
+        // 色卡：蛤蟆电台显示品牌徽标，其余显示背景 / 面板 / 强调 / 文字
+        if (skin.mode == ThemeMode.FROG) {
+            Image(
+                painter = painterResource(R.drawable.frog_logo),
+                contentDescription = "蛤蟆电台",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(1.dp, p.line, RoundedCornerShape(10.dp))
             )
-            Spacer(Modifier.height(3.dp))
-            Box(
-                Modifier
-                    .width(24.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(p.surface1)
-            )
-            Spacer(Modifier.height(3.dp))
-            Box(
-                Modifier
-                    .width(24.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(p.textMain)
-            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .size(width = 44.dp, height = 44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.bg)
+                    .border(1.dp, p.line, RoundedCornerShape(10.dp)),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    Modifier
+                        .width(24.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(p.accent)
+                )
+                Spacer(Modifier.height(3.dp))
+                Box(
+                    Modifier
+                        .width(24.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(p.surface1)
+                )
+                Spacer(Modifier.height(3.dp))
+                Box(
+                    Modifier
+                        .width(24.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(p.textMain)
+                )
+            }
         }
 
         Spacer(Modifier.width(12.dp))

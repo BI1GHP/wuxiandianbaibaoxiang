@@ -2,6 +2,7 @@ package com.wc.cwtrainer.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,13 +36,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.BuildConfig
+import com.wc.cwtrainer.R
 import com.wc.cwtrainer.core.Backup
 import com.wc.cwtrainer.core.ThemeMode
 import com.wc.cwtrainer.core.UpdateManager
@@ -182,17 +186,18 @@ fun SettingsScreen(
             SectionCard {
                 SectionTitle("外观主题")
                 Text(
-                    text = "深空科技为默认主题，免费使用；其他皮肤需在皮肤商店用训练积分兑换。",
+                    text = "蛤蟆电台为默认主题，免费使用；其他皮肤需在皮肤商店用训练积分兑换。",
                     color = TextDim,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
                 )
                 Spacer(Modifier.height(10.dp))
                 ThemePreviewCard(
-                    title = "深空科技",
-                    subtitle = "深空玻璃 · 青蓝辉光 · 默认",
+                    title = "蛤蟆电台",
+                    subtitle = "琥珀纸感 · 蛙绿电台橙 · 默认",
                     palette = FrogPalette,
                     selected = s.theme == ThemeMode.FROG,
+                    badgeRes = R.drawable.frog_logo,
                     modifier = Modifier.fillMaxWidth()
                 ) { app.prefs.update { it.copy(theme = ThemeMode.FROG) } }
                 Spacer(Modifier.height(8.dp))
@@ -562,6 +567,7 @@ private fun ThemePreviewCard(
     palette: WcColors,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    badgeRes: Int? = null,
     onClick: () -> Unit
 ) {
     Column(
@@ -585,13 +591,25 @@ private fun ThemePreviewCard(
                 .padding(horizontal = 8.dp, vertical = 7.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(palette.accent)
-                )
-                Spacer(Modifier.width(5.dp))
+                if (badgeRes != null) {
+                    Image(
+                        painter = painterResource(badgeRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                    )
+                    Spacer(Modifier.width(5.dp))
+                } else {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(palette.accent)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
                 Text(
                     text = "CW",
                     color = palette.accent,

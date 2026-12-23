@@ -9,7 +9,8 @@ data class SkinInfo(
 )
 
 val Skins = listOf(
-    SkinInfo(ThemeMode.FROG, "深空科技", "默认主题 · 深空玻璃 · 青蓝辉光", 0),
+    SkinInfo(ThemeMode.FROG, "蛤蟆电台", "默认主题 · 琥珀纸感 · 蛙绿电台橙", 0),
+    SkinInfo(ThemeMode.SPACE, "深空科技", "深空玻璃 · 青蓝辉光", 0),
     SkinInfo(ThemeMode.FIELD, "野战电台", "军规金属面板 · 琥珀 LED", 200),
     SkinInfo(ThemeMode.CREAM, "奶油手帐", "纸感珊瑚 · 柔美主题", 200),
     SkinInfo(ThemeMode.OLIVE, "丛林军绿", "哑光军绿 · 野战电台", 300),
