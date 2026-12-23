@@ -62,6 +62,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -231,6 +232,12 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     var centeredOnMe by remember { mutableStateOf(false) }
     var nightMap by remember { mutableStateOf(prefs.getBoolean("nightMap", false)) }
     var gridOn by remember { mutableStateOf(prefs.getBoolean("mapGrid", false)) }
+    var cqOn by remember { mutableStateOf(prefs.getBoolean("mapCq", false)) }
+    var ituOn by remember { mutableStateOf(prefs.getBoolean("mapItu", false)) }
+    val centerZones = remember(mapCenterLat, mapCenterLon) {
+        runCatching { AprsZones.get(ctx).zonesAt(mapCenterLat, mapCenterLon) }
+            .getOrDefault(Pair(null, null))
+    }
 
     var myLat by remember { mutableStateOf<Double?>(null) }
     var myLon by remember { mutableStateOf<Double?>(null) }
@@ -541,6 +548,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 AprsNativeMapView(c).apply {
                     setNightMode(nightMap)
                     setGridVisible(gridOn)
+                    setCqZonesVisible(cqOn)
+                    setItuZonesVisible(ituOn)
                     onSelect = { st ->
                         if (st != null) {
                             selectedCall = st.call
@@ -574,6 +583,8 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             update = { view ->
                 view.setNightMode(nightMap)
                 view.setGridVisible(gridOn)
+                view.setCqZonesVisible(cqOn)
+                view.setItuZonesVisible(ituOn)
                 view.setStations(visibleStations)
                 view.setMyLocation(myLat, myLon)
                 if (selectedCall != null) {
@@ -648,6 +659,14 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         fontSize = 9.5.sp,
                         maxLines = 1
                     )
+                    Text(
+                        text = "CQ ${centerZones.first ?: "--"} 分区 · ITU ${centerZones.second ?: "--"} 分区",
+                        color = GlassAccent,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
+                    )
                     if (error.isNotBlank()) {
                         Text(error, color = GlassRed, fontSize = 9.5.sp, maxLines = 1)
                     }
@@ -659,17 +678,25 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 104.dp, end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 GlassSquareButton("+") { mapView?.zoomBy(1.0) }
                 GlassSquareButton("−") { mapView?.zoomBy(-1.0) }
-                GlassSquareButton(if (nightMap) "☀" else "☾") {
+                GlassSquareButton(if (nightMap) "☀" else "☾", active = nightMap) {
                     nightMap = !nightMap
                     prefs.edit().putBoolean("nightMap", nightMap).apply()
                 }
-                GlassSquareButton("▦") {
+                GlassSquareButton("▦", active = gridOn) {
                     gridOn = !gridOn
                     prefs.edit().putBoolean("mapGrid", gridOn).apply()
+                }
+                GlassSquareButton("CQ", fontSize = 11.sp, active = cqOn) {
+                    cqOn = !cqOn
+                    prefs.edit().putBoolean("mapCq", cqOn).apply()
+                }
+                GlassSquareButton("ITU", fontSize = 11.sp, active = ituOn) {
+                    ituOn = !ituOn
+                    prefs.edit().putBoolean("mapItu", ituOn).apply()
                 }
                 GlassSquareButton("◎") {
                     val la = myLat
@@ -1352,17 +1379,27 @@ private fun GlassCircleButton(text: String, size: androidx.compose.ui.unit.Dp, f
 }
 
 @Composable
-private fun GlassSquareButton(text: String, onClick: () -> Unit) {
+private fun GlassSquareButton(
+    text: String,
+    fontSize: TextUnit = 20.sp,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
     Box(
         modifier = Modifier
             .size(42.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(GlassBg)
-            .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
+            .background(if (active) Color(0xFFE0F2FE) else GlassBg)
+            .border(1.dp, if (active) Color(0xFF38BDF8) else GlassBorder, RoundedCornerShape(14.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = GlassText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text,
+            color = if (active) Color(0xFF0369A1) else GlassText,
+            fontSize = fontSize,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 

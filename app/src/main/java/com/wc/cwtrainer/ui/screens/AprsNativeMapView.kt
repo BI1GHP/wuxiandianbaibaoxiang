@@ -71,6 +71,11 @@ class AprsNativeMapView(context: Context) : View(context) {
     private var zoom = 4.0
     private var nightMode = false
     private var gridShow = false
+    private var cqShow = false
+    private var ituShow = false
+    private val zoneData: AprsZones.Data? by lazy {
+        runCatching { AprsZones.get(context) }.getOrNull()
+    }
 
     private var anim: AnimState? = null
 
@@ -172,6 +177,23 @@ class AprsNativeMapView(context: Context) : View(context) {
     private val gridLabelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val gridLabelStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val gridTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    private val zoneFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val zoneHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val zoneLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val zoneLabelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val zoneLabelBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val zoneTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
@@ -316,6 +338,20 @@ class AprsNativeMapView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** 显示 / 隐藏 CQ 分区 */
+    fun setCqZonesVisible(visible: Boolean) {
+        if (cqShow == visible) return
+        cqShow = visible
+        invalidate()
+    }
+
+    /** 显示 / 隐藏 ITU 分区 */
+    fun setItuZonesVisible(visible: Boolean) {
+        if (ituShow == visible) return
+        ituShow = visible
+        invalidate()
+    }
+
     private fun normalizeLon(lon: Double): Double {
         var v = lon
         while (v > 180.0) v -= 360.0
@@ -438,6 +474,7 @@ class AprsNativeMapView(context: Context) : View(context) {
         val now = System.currentTimeMillis()
         drawTiles(canvas)
         if (gridShow) drawMaidenheadGrid(canvas)
+        if (cqShow || ituShow) drawRadioZones(canvas)
         drawTrack(canvas)
         drawAnim(canvas, now)
         drawMyLocation(canvas)
@@ -591,6 +628,125 @@ class AprsNativeMapView(context: Context) : View(context) {
                 labels++
             }
         }
+    }
+
+    private fun drawRadioZones(canvas: Canvas) {
+        val data = zoneData ?: return
+        val light = !nightMode
+        val placed = ArrayList<RectF>()
+        val textSize = 10.5f * scaledDensity
+        zoneTextPaint.textSize = textSize
+        zoneLabelBorderPaint.strokeWidth = 1f * density
+
+        val tlG = screenToGeoGcj(0f, 0f)
+        val brG = screenToGeoGcj(width.toFloat(), height.toFloat())
+        val tl = gcj02ToWgs84(tlG.first, tlG.second)
+        val br = gcj02ToWgs84(brG.first, brG.second)
+        val vMinLat = min(tl.first, br.first) - 4.0
+        val vMaxLat = max(tl.first, br.first) + 4.0
+        val vMinLon = min(tl.second, br.second) - 4.0
+        val vMaxLon = max(tl.second, br.second) + 4.0
+        val wideLon = (vMaxLon - vMinLon) > 180.0
+
+        fun layer(list: List<AprsZones.Zone>, isCq: Boolean) {
+            val fill = if (isCq) {
+                if (light) Color.argb(18, 14, 165, 233) else Color.argb(16, 56, 189, 248)
+            } else {
+                if (light) Color.argb(16, 147, 51, 234) else Color.argb(14, 192, 132, 252)
+            }
+            val line = if (isCq) {
+                if (light) Color.argb(218, 2, 132, 199) else Color.argb(242, 56, 189, 248)
+            } else {
+                if (light) Color.argb(210, 126, 34, 206) else Color.argb(242, 216, 180, 254)
+            }
+            val halo = if (light) Color.argb(200, 255, 255, 255) else Color.argb(210, 2, 8, 18)
+            val labelBg = if (light) Color.argb(240, 255, 255, 255) else Color.argb(240, 8, 15, 28)
+            val labelBorder = if (isCq) {
+                if (light) Color.argb(166, 2, 132, 199) else Color.argb(218, 56, 189, 248)
+            } else {
+                if (light) Color.argb(154, 126, 34, 206) else Color.argb(218, 216, 180, 254)
+            }
+            val labelText = if (isCq) {
+                if (light) Color.parseColor("#075985") else Color.parseColor("#BAE6FD")
+            } else {
+                if (light) Color.parseColor("#6B21A8") else Color.parseColor("#E9D5FF")
+            }
+
+            zoneFillPaint.color = fill
+            zoneHaloPaint.color = halo
+            zoneLinePaint.color = line
+            zoneHaloPaint.strokeWidth = 3.6f * density
+            zoneLinePaint.strokeWidth = 1.5f * density
+            zoneLinePaint.pathEffect = if (isCq) null else DashPathEffect(floatArrayOf(6f * density, 4f * density), 0f)
+
+            for (z in list) {
+                if (z.maxLat < vMinLat || z.minLat > vMaxLat) continue
+                if (!wideLon) {
+                    val lonOverlap = (z.maxLng >= vMinLon && z.minLng <= vMaxLon) ||
+                        (z.maxLng + 360.0 >= vMinLon && z.minLng + 360.0 <= vMaxLon) ||
+                        (z.maxLng - 360.0 >= vMinLon && z.minLng - 360.0 <= vMaxLon)
+                    if (!lonOverlap) continue
+                }
+                val n = z.pts.size / 2
+                if (n < 3) continue
+                val path = Path()
+                var minX = Float.MAX_VALUE
+                var maxX = -Float.MAX_VALUE
+                var minY = Float.MAX_VALUE
+                var maxY = -Float.MAX_VALUE
+                for (i in 0 until n) {
+                    val p = geoToScreen(z.pts[i * 2], z.pts[i * 2 + 1])
+                    if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                    if (p.x < minX) minX = p.x
+                    if (p.x > maxX) maxX = p.x
+                    if (p.y < minY) minY = p.y
+                    if (p.y > maxY) maxY = p.y
+                }
+                if (maxX < -80f || minX > width + 80f || maxY < -80f || minY > height + 80f) continue
+                path.close()
+                canvas.drawPath(path, zoneFillPaint)
+                canvas.drawPath(path, zoneHaloPaint)
+                canvas.drawPath(path, zoneLinePaint)
+            }
+
+            zoneTextPaint.color = labelText
+            zoneLabelBgPaint.color = labelBg
+            zoneLabelBorderPaint.color = labelBorder
+            for (z in list) {
+                if (z.maxLat < vMinLat || z.minLat > vMaxLat) continue
+                val p = geoToScreen(z.labelLat, z.labelLng)
+                if (p.x < 14f * density || p.x > width - 14f * density ||
+                    p.y < 14f * density || p.y > height - 14f * density
+                ) continue
+                val label = (if (isCq) "CQ " else "ITU ") + z.num
+                val tw = zoneTextPaint.measureText(label)
+                val padX = 5f * density
+                val boxH = textSize + 7f * density
+                val rect = RectF(
+                    p.x - tw / 2f - padX,
+                    p.y - boxH / 2f,
+                    p.x + tw / 2f + padX,
+                    p.y + boxH / 2f
+                )
+                var hit = false
+                for (r in placed) {
+                    if (!(rect.right < r.left || rect.left > r.right || rect.bottom < r.top || rect.top > r.bottom)) {
+                        hit = true
+                        break
+                    }
+                }
+                if (hit) continue
+                placed.add(rect)
+                val rr = 4f * density
+                canvas.drawRoundRect(rect, rr, rr, zoneLabelBgPaint)
+                canvas.drawRoundRect(rect, rr, rr, zoneLabelBorderPaint)
+                val fm = zoneTextPaint.fontMetrics
+                canvas.drawText(label, p.x, p.y - (fm.ascent + fm.descent) / 2f, zoneTextPaint)
+            }
+        }
+
+        if (cqShow) layer(data.cq, true)
+        if (ituShow) layer(data.itu, false)
     }
 
     private fun drawTrack(canvas: Canvas) {
