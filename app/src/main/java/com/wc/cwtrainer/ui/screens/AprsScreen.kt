@@ -258,17 +258,26 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     var uploadMsg by remember { mutableStateOf("") }
     var locating by remember { mutableStateOf(false) }
 
-    // 蓝牙 KISS TNC 状态
-    val bridge = remember { RadioBridge(ctx.applicationContext).apply { autoUpload = false } }
+    // K10 APRS 读取状态
+    val bridge = remember {
+        RadioBridge(ctx.applicationContext).apply {
+            autoUpload = false
+            defaultCall = myCall
+        }
+    }
     var btStatus by remember { mutableStateOf("未连接 · 选择已配对设备或 BLE 扫描") }
     var btDevices by remember { mutableStateOf(listOf<RadioDevice>()) }
     val btBleDevices = remember { mutableStateListOf<RadioDevice>() }
     var btScanning by remember { mutableStateOf(false) }
     var btConnectedName by remember { mutableStateOf("") }
-    var btTxMsg by remember { mutableStateOf("") }
     var btRxCount by remember { mutableIntStateOf(0) }
     val btStations = remember { mutableStateListOf<AprsStation>() }
     val btPackets = remember { mutableStateListOf<BtAprsPacket>() }
+    // 单台锁定查看：只显示该信标并拉近地图
+    var lockedCall by remember { mutableStateOf<String?>(null) }
+    var lockedStation by remember { mutableStateOf<AprsStation?>(null) }
+
+    fun isGprsDest(dest: String): Boolean = dest == "NMEA" || dest == "K10-GPS"
 
     fun handleBtPacket(pkt: BtAprsPacket) {
         btRxCount += 1
@@ -288,7 +297,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             symbol = pos.symbol,
             path = pkt.path,
             dest = pkt.dest,
-            via = "蓝牙 TNC"
+            via = if (isGprsDest(pkt.dest)) "K10 GPRS" else "K10 APRS"
         )
         val idx = btStations.indexOfFirst { it.call.equals(st.call, true) }
         if (idx >= 0) btStations[idx] = st else btStations.add(0, st)
@@ -381,7 +390,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         scope.launch {
             AprsApi.fetchTrack(ctx, call).onSuccess { r ->
                 if (selectedCall.equals(call, true)) {
-                    if (r.station != null) selectedStation = r.station
+                    if (r.station != null && lockedCall == null) selectedStation = r.station
                     track = r.track
                     mapView?.setTrack(r.track)
                 }
@@ -399,7 +408,55 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         mapView?.setTrack(emptyList())
     }
 
+    fun clearLock() {
+        lockedCall = null
+        lockedStation = null
+        selectedCall = null
+        selectedStation = null
+        detailExpanded = false
+        track = emptyList()
+        trackLoading = false
+        mapView?.clearLockView()
+    }
+
+    fun focusBtPacket(p: BtAprsPacket) {
+        val pos = p.position ?: return
+        val call = pos.call.uppercase()
+        val gprs = isGprsDest(p.dest)
+        val st = btStations.firstOrNull { it.call.equals(call, true) }
+            ?: AprsStation(
+                call = call,
+                lat = pos.lat,
+                lon = pos.lon,
+                time = p.time,
+                speed = pos.speedKmh,
+                course = pos.course,
+                alt = pos.altM,
+                comment = pos.comment,
+                table = pos.table,
+                symbol = pos.symbol,
+                path = p.path,
+                dest = p.dest,
+                via = if (gprs) "K10 GPRS" else "K10 APRS"
+            )
+        lockedCall = call
+        lockedStation = st
+        selectedCall = call
+        selectedStation = null
+        detailExpanded = false
+        sheetExpanded = false
+        panel = 0
+        track = emptyList()
+        mapView?.focusStation(st)
+        loadTrackFor(call)
+    }
+
     fun selectFromList(st: AprsStation) {
+        if (lockedCall != null) {
+            lockedCall = null
+            lockedStation = null
+            mapView?.clearLockView()
+        }
         selectedCall = st.call
         selectedStation = st
         focusCall = st.call
@@ -491,6 +548,10 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         )
     }
 
+    LaunchedEffect(myCall) {
+        bridge.defaultCall = myCall
+    }
+
     LaunchedEffect(windowKey) {
         loadStations()
         while (true) {
@@ -551,7 +612,10 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                     setCqZonesVisible(cqOn)
                     setItuZonesVisible(ituOn)
                     onSelect = { st ->
-                        if (st != null) {
+                        if (lockedCall != null) {
+                            // 锁定查看中：点空白取消锁定，点目标保持锁定
+                            if (st == null) clearLock()
+                        } else if (st != null) {
                             selectedCall = st.call
                             selectedStation = st
                             sheetExpanded = false
@@ -709,8 +773,11 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                     }
                 }
                 GlassSquareButton("⌖") {
+                    val lockSt = lockedStation
                     val st = selectedStation
-                    if (st != null) {
+                    if (lockedCall != null && lockSt != null) {
+                        mapView?.focusStation(lockSt)
+                    } else if (st != null) {
                         mapView?.centerOn(st.lat, st.lon, max(mapView?.currentZoom() ?: 10.0, 10.0))
                     }
                 }
@@ -718,7 +785,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
 
             // ---------- 新信标提示 ----------
             val nc = newBeaconCall
-            if (nc != null) {
+            if (nc != null && lockedCall == null) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -739,9 +806,57 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 }
             }
 
-            // ---------- 底部：选中详情卡 / 可展开信标抽屉 ----------
+            // ---------- 底部：锁定胶囊 / 选中详情卡 / 可展开信标抽屉 ----------
+            val lock = lockedCall
             val st = selectedStation
-            if (st != null) {
+            if (lock != null) {
+                val lockSt = lockedStation?.let { s ->
+                    btStations.firstOrNull { it.call.equals(s.call, true) } ?: s
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(GlassBg)
+                            .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(20.dp))
+                            .clickable { clearLock() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF22D3EE))
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "已锁定 $lock",
+                                color = GlassText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = lockSt?.let {
+                                    "${fmtLatLon(it.lat, it.lon)} · ${AprsNativeMapView.latLonToGrid(it.lat, it.lon)}"
+                                } ?: "地图已拉近锁定 · 单独显示该位置",
+                                color = GlassSub,
+                                fontSize = 9.5.sp,
+                                maxLines = 1
+                            )
+                        }
+                        GlassMiniButton("取消锁定") { clearLock() }
+                    }
+                }
+            } else if (st != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -806,7 +921,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Spacer(Modifier.width(5.dp))
                         GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
                         Spacer(Modifier.width(5.dp))
-                        GlassMiniButton("蓝牙") { panel = 3; sheetExpanded = false }
+                        GlassMiniButton("K10") { panel = 3; sheetExpanded = false }
                     }
                 } else {
                     val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -854,7 +969,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             Spacer(Modifier.width(6.dp))
                             GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
                             Spacer(Modifier.width(5.dp))
-                            GlassMiniButton("蓝牙") { panel = 3; sheetExpanded = false }
+                            GlassMiniButton("K10") { panel = 3; sheetExpanded = false }
                             Spacer(Modifier.width(6.dp))
                             GlassCircleButton("⌄", 34.dp, 16.sp) { sheetExpanded = false }
                         }
@@ -948,7 +1063,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             text = when (panel) {
                                 1 -> "车队"
                                 2 -> "上报位置"
-                                else -> "蓝牙 TNC"
+                                else -> "K10 APRS读取"
                             },
                             color = TextMain,
                             fontSize = 20.sp,
@@ -958,7 +1073,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             text = when (panel) {
                                 1 -> "FLEET · LOCK MODE"
                                 2 -> "UPLOAD · POSITION"
-                                else -> "KISS TNC · BLUETOOTH APRS"
+                                else -> "K10 APRS · BLUETOOTH READ"
                             },
                             color = TextDim,
                             fontSize = 10.sp,
@@ -1115,11 +1230,11 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         SectionCard {
                             Column(Modifier.fillMaxWidth()) {
-                                Text("蓝牙手台 / 音频信标", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                Text("蓝牙 KISS TNC 连接与发射、手台音频 APRS 信标解码", color = TextDim, fontSize = 10.sp)
+                                Text("K10 APRS读取 / 音频信标", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("蓝牙读取 K10 接收的 APRS 信息与手台 GPRS/GPS 定位；手台音频 APRS 信标解码", color = TextDim, fontSize = 10.sp)
                                 Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SmallButton("蓝牙 KISS TNC") { panel = 3 }
+                                    SmallButton("K10 APRS读取") { panel = 3 }
                                     SmallButton("音频接入") { onOpenRadio() }
                                 }
                             }
@@ -1135,7 +1250,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                     ) {
                         SectionCard {
                             SectionTitle(
-                                "蓝牙 KISS TNC",
+                                "K10 APRS读取",
                                 trailing = if (bridge.isConnected()) "已连接" else "未连接"
                             )
                             Spacer(Modifier.height(6.dp))
@@ -1186,13 +1301,13 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "请先在车台/手台菜单开启 KISS TNC / APRS 蓝牙模式（适配威诺 N76 / N7600 及通用 KISS TNC 模块），首次使用需先在系统蓝牙中配对。连接后自动发送 KISS 初始化参数。",
+                                "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3），读取电台内接收到的 APRS 信息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；也兼容经典蓝牙 SPP 透传设备。首次使用请先在系统蓝牙配对，K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接。",
                                 color = TextDim, fontSize = 10.sp, lineHeight = 15.sp
                             )
                         }
                         Spacer(Modifier.height(10.dp))
                         SectionCard {
-                            SectionTitle("设备列表", trailing = "SPP 经典蓝牙 + BLE")
+                            SectionTitle("设备列表", trailing = "经典蓝牙 + BLE")
                             Spacer(Modifier.height(6.dp))
                             if (btDevices.isEmpty()) {
                                 Text("暂无已配对设备，请点击「刷新已配对」或「BLE 扫描」", color = TextDim, fontSize = 10.sp)
@@ -1210,7 +1325,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                         Column(Modifier.weight(1f)) {
                                             Text(d.name, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                             Text(
-                                                "SPP · ${d.address}",
+                                                "经典蓝牙 · ${d.address}",
                                                 color = TextDim, fontSize = 9.5.sp,
                                                 fontFamily = FontFamily.Monospace
                                             )
@@ -1259,83 +1374,55 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         SectionCard {
                             SectionTitle(
-                                "通过蓝牙发射本机位置",
-                                trailing = if (mySsid > 0) "$myCall-$mySsid" else myCall
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                if (myLat != null && myLon != null) "当前位置：${fmtLatLon(myLat!!, myLon!!)}"
-                                else "尚未定位，请先点击「获取定位」",
-                                color = if (myLat != null) TextMain else TextDim,
-                                fontSize = 10.5.sp
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SmallButton(if (locating) "定位中" else "获取定位") { locatePhone() }
-                                SmallButton("KISS 发射") {
-                                    val la = myLat
-                                    val lo = myLon
-                                    if (la == null || lo == null) {
-                                        btTxMsg = "请先获取本机位置"
-                                    } else if (!bridge.isConnected()) {
-                                        btTxMsg = "请先连接蓝牙 TNC"
-                                    } else {
-                                        val call = if (mySsid > 0) "$myCall-$mySsid" else myCall
-                                        val pos = AprsPosition(
-                                            call = call, lat = la, lon = lo,
-                                            comment = "APRS BT KISS",
-                                            table = myTable, symbol = mySymbol
-                                        )
-                                        val ok = bridge.sendKissPosition(pos)
-                                        btTxMsg = if (ok) "已通过蓝牙发送 KISS 位置帧（$call）"
-                                        else "发送失败，请检查蓝牙连接与 KISS 模式"
-                                    }
-                                }
-                            }
-                            if (btTxMsg.isNotBlank()) {
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    btTxMsg,
-                                    color = if (btTxMsg.startsWith("已通过")) Green else Color(0xFFF87171),
-                                    fontSize = 10.sp
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                "发射帧使用呼号/SSID/符号与当前定位，目的地址 APRS、路径 WIDE1-1；实际转发取决于手台/车台与中继设置。",
-                                color = TextDim, fontSize = 9.5.sp, lineHeight = 14.sp
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        SectionCard {
-                            SectionTitle(
-                                "接收到的 APRS 信息",
+                                "K10 接收信息",
                                 trailing = "收包 $btRxCount · 台站 ${btStations.size}"
                             )
                             Spacer(Modifier.height(6.dp))
                             if (btPackets.isEmpty()) {
                                 Text(
-                                    "等待手台/车台数据… 收到的信标会自动叠加到地图并上传服务端，网页与其他 APP 地图可同步查看。",
+                                    "等待 K10 数据… 连接后读取到的 APRS 位置、消息与手台 GPRS/GPS 定位会显示在这里；位置信标会自动叠加到地图并上传服务端，点击列表项可单独定位并锁定查看。",
                                     color = TextDim, fontSize = 10.5.sp, lineHeight = 15.sp
                                 )
                             } else {
-                                btPackets.take(20).forEach { p ->
+                                btPackets.take(30).forEach { p ->
+                                    val pos = p.position
+                                    val gprs = isGprsDest(p.dest)
+                                    val isLockedItem = lockedCall != null && pos?.call.equals(lockedCall, true)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(vertical = 3.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(Surface2)
+                                            .background(if (isLockedItem) Color(0xFFE0F2FE) else Surface2)
+                                            .then(
+                                                if (pos != null) Modifier.clickable { focusBtPacket(p) }
+                                                else Modifier
+                                            )
                                             .padding(horizontal = 9.dp, vertical = 6.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(p.call, color = Amber, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                             Spacer(Modifier.width(6.dp))
                                             Text(
-                                                if (p.position != null) "位置" else if (p.message != null) "消息" else "信息",
-                                                color = Green, fontSize = 9.5.sp
+                                                when {
+                                                    gprs -> "GPRS定位"
+                                                    pos != null -> "位置"
+                                                    p.message != null -> "消息"
+                                                    else -> "信息"
+                                                },
+                                                color = if (gprs) Color(0xFF38BDF8) else Green,
+                                                fontSize = 9.5.sp
                                             )
                                             Spacer(Modifier.weight(1f))
+                                            if (pos != null) {
+                                                Text(
+                                                    if (isLockedItem) "已锁定" else "定位 ›",
+                                                    color = Color(0xFF0369A1),
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                            }
                                             Text(fmtAgo(p.time), color = TextDim, fontSize = 9.5.sp)
                                         }
                                         if (p.message != null) {
@@ -1343,6 +1430,16 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                                 (if (p.messageTo != null) "→ ${p.messageTo}: " else "") + p.message,
                                                 color = TextMain, fontSize = 10.5.sp, maxLines = 2
                                             )
+                                        } else if (pos != null) {
+                                            Text(
+                                                "${fmtLatLon(pos.lat, pos.lon)} · ${AprsNativeMapView.latLonToGrid(pos.lat, pos.lon)}",
+                                                color = TextMain, fontSize = 10.sp,
+                                                fontFamily = FontFamily.Monospace, maxLines = 1
+                                            )
+                                            val sub = pos.comment.ifBlank { p.rawLine.ifBlank { p.info } }
+                                            if (sub.isNotBlank()) {
+                                                Text(sub, color = TextDim, fontSize = 9.5.sp, maxLines = 1)
+                                            }
                                         } else {
                                             Text(
                                                 p.rawLine.ifBlank { p.info },

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -45,8 +50,10 @@ import androidx.core.content.ContextCompat
 import com.wc.cwtrainer.core.AprsAudioDecoder
 import com.wc.cwtrainer.core.AprsPosition
 import com.wc.cwtrainer.core.AprsUploader
+import com.wc.cwtrainer.core.BtAprsPacket
 import com.wc.cwtrainer.core.RadioBridge
 import com.wc.cwtrainer.core.RadioDevice
+import kotlin.math.roundToInt
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Cyan
 import com.wc.cwtrainer.ui.Green
@@ -62,13 +69,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class UiAprsPacket(
-    val pos: AprsPosition,
+    val call: String,
+    val pos: AprsPosition? = null,
+    val message: String? = null,
+    val messageTo: String? = null,
+    val rawLine: String = "",
     val source: String,
     val upload: String = "待上传"
 )
 
 /**
- * 蓝牙手台 / 车台 APRS 桥接 + 手台音频 APRS 信标解码上传。
+ * K10 APRS 读取（蓝牙读取电台接收的 APRS 信息与手台 GPRS/GPS 定位）
+ * + 手台音频 APRS 信标解码上传 + 接收监视声音频谱。
  */
 @Composable
 fun RadioAprsScreen(onBack: () -> Unit) {
@@ -83,6 +95,8 @@ fun RadioAprsScreen(onBack: () -> Unit) {
     var connectedName by remember { mutableStateOf("") }
     var audioRunning by remember { mutableStateOf(false) }
     var decoder by remember { mutableStateOf<AprsAudioDecoder?>(null) }
+    var spectrum by remember { mutableStateOf(FloatArray(0)) }
+    var signalLevel by remember { mutableStateOf(0f) }
     val packets = remember { mutableStateListOf<UiAprsPacket>() }
 
     val autoUploadState = rememberUpdatedState(autoUpload)
@@ -94,15 +108,24 @@ fun RadioAprsScreen(onBack: () -> Unit) {
         }
     }
 
-    fun addPacket(pos: AprsPosition, source: String) {
-        val item = UiAprsPacket(pos, source)
+    fun addPacket(pkt: BtAprsPacket, source: String) {
+        val pos = pkt.position
+        val item = UiAprsPacket(
+            call = pkt.call,
+            pos = pos,
+            message = pkt.message,
+            messageTo = pkt.messageTo,
+            rawLine = pkt.rawLine,
+            source = source
+        )
         packets.add(0, item)
         while (packets.size > 40) packets.removeAt(packets.size - 1)
-        if (autoUploadState.value) {
+        if (pos != null && autoUploadState.value) {
             scope.launch {
+                val raw = pkt.rawLine
                 val res = AprsUploader.upload(
-                    ctx, pos,
-                    rawPacket = pos.raw.takeIf { it.isNotBlank() },
+                    ctx, pos.copy(raw = raw.ifBlank { pos.raw }),
+                    rawPacket = raw.takeIf { it.isNotBlank() },
                     source = if (source == "音频") "app-audio" else "app-bt",
                     igate = igateState.value
                 )
@@ -114,6 +137,32 @@ fun RadioAprsScreen(onBack: () -> Unit) {
         }
     }
 
+    fun makeDecoder(): AprsAudioDecoder = AprsAudioDecoder(
+        onPosition = { pos ->
+            scope.launch {
+                addPacket(
+                    BtAprsPacket(
+                        call = pos.call,
+                        info = pos.raw,
+                        rawLine = pos.raw,
+                        position = pos,
+                        fromKiss = false
+                    ),
+                    "音频"
+                )
+            }
+        },
+        onStatus = { text ->
+            scope.launch { status = text }
+        },
+        onSpectrum = { bands, level ->
+            scope.launch {
+                spectrum = bands
+                signalLevel = level
+            }
+        }
+    )
+
     DisposableEffect(Unit) {
         bridge.listener = object : RadioBridge.Listener {
             override fun onStatus(text: String) {
@@ -121,7 +170,25 @@ fun RadioAprsScreen(onBack: () -> Unit) {
             }
 
             override fun onPacket(pos: AprsPosition) {
-                scope.launch { addPacket(pos, "蓝牙") }
+                scope.launch {
+                    addPacket(
+                        BtAprsPacket(
+                            call = pos.call,
+                            info = pos.raw,
+                            rawLine = pos.raw,
+                            position = pos,
+                            fromKiss = false
+                        ),
+                        "蓝牙"
+                    )
+                }
+            }
+
+            override fun onPacketInfo(pkt: BtAprsPacket) {
+                scope.launch {
+                    val src = if (pkt.dest == "NMEA" || pkt.dest == "K10-GPS") "K10 GPRS" else "K10 APRS"
+                    addPacket(pkt, src)
+                }
             }
         }
         onDispose {
@@ -162,14 +229,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            val dec = AprsAudioDecoder(
-                onPosition = { pos ->
-                    scope.launch { addPacket(pos, "音频") }
-                },
-                onStatus = { text ->
-                    scope.launch { status = text }
-                }
-            )
+            val dec = makeDecoder()
             decoder = dec
             dec.start()
             audioRunning = true
@@ -179,7 +239,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title = "蓝牙 / 音频 APRS", subtitle = "RADIO BRIDGE · APRS", onBack = onBack)
+        ScreenHeader(title = "K10 APRS读取 / 音频APRS", subtitle = "K10 READ · AUDIO APRS", onBack = onBack)
 
         Row(
             modifier = Modifier
@@ -187,7 +247,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TabPill("蓝牙手台 / 车台", tab == 0, Modifier.weight(1f)) { tab = 0 }
+            TabPill("K10 APRS读取", tab == 0, Modifier.weight(1f)) { tab = 0 }
             TabPill("手台音频信标", tab == 1, Modifier.weight(1f)) { tab = 1 }
         }
 
@@ -213,7 +273,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                     CheckRow("IGATE 转发", igate) { igate = it }
                 }
                 Text(
-                    text = "支持带 APRS/GPS 的手台、车台：泉盛 UV-K10 Pro 已适配私有 BLE 协议（FF12/FFF3，AB CD 帧）；威诺 VR-N76/N7600 等通用 BLE 透传设备支持 APRS 文本、KISS 帧、NMEA 位置。K10 Pro 请先在机身开启当前信道的 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接；IGATE 转发需服务端配置 APRS_PASSCODE。",
+                    text = "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3，私有 AB CD 帧），读取电台内接收到的 APRS 位置、消息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；同时兼容经典蓝牙 SPP 与通用 BLE 透传设备（APRS 文本 / NMEA）。K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接；IGATE 转发需服务端配置 APRS_PASSCODE。",
                     color = TextDim, fontSize = 10.sp, lineHeight = 15.sp,
                     modifier = Modifier.padding(top = 6.dp)
                 )
@@ -223,7 +283,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
 
             if (tab == 0) {
                 SectionCard {
-                    SectionTitle("蓝牙设备")
+                    SectionTitle("K10 APRS读取")
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton("刷新已配对", Modifier.weight(1f)) {
@@ -293,7 +353,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                     SectionTitle("手台音频 APRS")
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "把手机麦克风靠近手台喇叭，手台用 APRS 发射时点击开始监听，自动解调 1200bps AFSK 信标并上传位置。",
+                        text = "把手机麦克风靠近手台喇叭，手台用 APRS 发射时点击开始监听，自动解调 1200bps AFSK 信标并上传位置；监听时实时监视接收情况声音频谱。",
                         color = TextDim, fontSize = 11.sp, lineHeight = 16.sp
                     )
                     Spacer(Modifier.height(8.dp))
@@ -303,15 +363,14 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                                 decoder?.stop()
                                 decoder = null
                                 audioRunning = false
+                                spectrum = FloatArray(0)
+                                signalLevel = 0f
                                 status = "已停止音频监听"
                             } else {
                                 if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO)
                                     == PackageManager.PERMISSION_GRANTED
                                 ) {
-                                    val dec = AprsAudioDecoder(
-                                        onPosition = { pos -> scope.launch { addPacket(pos, "音频") } },
-                                        onStatus = { text -> scope.launch { status = text } }
-                                    )
+                                    val dec = makeDecoder()
                                     decoder = dec
                                     dec.start()
                                     audioRunning = true
@@ -322,15 +381,89 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                SectionCard {
+                    SectionTitle(
+                        "接收监视 · 声音频谱",
+                        trailing = if (audioRunning) "监听中" else "未监听"
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF0B1220))
+                    ) {
+                        val bands = spectrum
+                        val w = size.width
+                        val h = size.height
+                        if (bands.isEmpty()) {
+                            drawLine(
+                                color = Color(0xFF1E293B),
+                                start = Offset(0f, h - 2f),
+                                end = Offset(w, h - 2f),
+                                strokeWidth = 2f
+                            )
+                        } else {
+                            val n = bands.size
+                            val gap = w * 0.01f
+                            val bw = (w - gap * (n + 1)) / n
+                            for (i in 0 until n) {
+                                val v = bands[i].coerceIn(0f, 1f)
+                                val bh = (h - 10f) * v
+                                val x = gap + i * (bw + gap)
+                                val color = when {
+                                    v > 0.75f -> Color(0xFFF87171)
+                                    v > 0.45f -> Color(0xFFFBBF24)
+                                    else -> Color(0xFF38BDF8)
+                                }
+                                drawRoundRect(
+                                    color = color,
+                                    topLeft = Offset(x, h - bh - 3f),
+                                    size = Size(bw, bh.coerceAtLeast(2f)),
+                                    cornerRadius = CornerRadius(2f, 2f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("信号电平", color = TextDim, fontSize = 10.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Surface2)
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(signalLevel.coerceIn(0f, 1f))
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (signalLevel > 0.6f) Amber else Cyan)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text("${(signalLevel * 100).roundToInt()}%", color = TextMain, fontSize = 10.sp)
+                    }
+                    Text(
+                        "300Hz – 3.2kHz · 24 频段（AFSK 1200/2200Hz 位于低频段），开始监听后实时刷新。",
+                        color = TextDim, fontSize = 9.5.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))
 
             SectionCard {
-                SectionTitle("接收到的信标", trailing = "${packets.size} 条")
+                SectionTitle("接收到的 APRS 信息", trailing = "${packets.size} 条")
                 Spacer(Modifier.height(6.dp))
                 if (packets.isEmpty()) {
-                    Text("暂无信标。连接手台或开始音频监听后，解调到的 APRS 位置会显示在这里。", color = TextDim, fontSize = 11.sp)
+                    Text("暂无信息。连接 K10 或开始音频监听后，读取/解调到的 APRS 位置、消息与手台 GPRS/GPS 定位会显示在这里。", color = TextDim, fontSize = 11.sp)
                 } else {
                     packets.forEach { item ->
                         val p = item.pos
@@ -343,26 +476,40 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(p.call, color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(item.call, color = Amber, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.weight(1f))
                                 Text(item.source, color = Cyan, fontSize = 10.sp)
                             }
-                            Text(
-                                text = "%.5f°%s  %.5f°%s".format(
-                                    kotlin.math.abs(p.lat), if (p.lat >= 0) "N" else "S",
-                                    kotlin.math.abs(p.lon), if (p.lon >= 0) "E" else "W"
-                                ),
-                                color = TextMain, fontSize = 11.sp
-                            )
-                            if (p.comment.isNotBlank()) {
-                                Text(p.comment, color = TextDim, fontSize = 10.sp)
+                            if (item.message != null) {
+                                Text(
+                                    (if (item.messageTo != null) "→ ${item.messageTo}: " else "") + item.message,
+                                    color = TextMain, fontSize = 11.sp, maxLines = 2
+                                )
+                            } else if (p != null) {
+                                Text(
+                                    text = "%.5f°%s  %.5f°%s".format(
+                                        kotlin.math.abs(p.lat), if (p.lat >= 0) "N" else "S",
+                                        kotlin.math.abs(p.lon), if (p.lon >= 0) "E" else "W"
+                                    ),
+                                    color = TextMain, fontSize = 11.sp
+                                )
+                                if (p.comment.isNotBlank()) {
+                                    Text(p.comment, color = TextDim, fontSize = 10.sp)
+                                }
+                            } else {
+                                Text(
+                                    item.rawLine.ifBlank { "（无解析内容）" },
+                                    color = TextMain, fontSize = 11.sp, maxLines = 2
+                                )
                             }
-                            Text(
-                                text = item.upload,
-                                color = if (item.upload.startsWith("上传失败")) Color(0xFFFF7A7A)
-                                else if (item.upload.startsWith("已上传")) Green else TextDim,
-                                fontSize = 10.sp
-                            )
+                            if (p != null) {
+                                Text(
+                                    text = item.upload,
+                                    color = if (item.upload.startsWith("上传失败")) Color(0xFFFF7A7A)
+                                    else if (item.upload.startsWith("已上传")) Green else TextDim,
+                                    fontSize = 10.sp
+                                )
+                            }
                         }
                     }
                 }

@@ -6,17 +6,22 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * 手台 APRS 音频信标解码器（AFSK 1200 / Bell 202 → AX.25 → APRS 位置）。
  *
  * 处理流程：麦克风 48kHz PCM → 1200/2200Hz 正交相关解调 → 4 倍过采样 DPLL 位同步
  * → NRZI 解码 → HDLC 去帧/去填充/FCS 校验 → AX.25 UI 帧 → APRS 位置解析。
+ * 同时输出 300Hz–3.2kHz 的 24 频段声音频谱与信号电平，用于接收监视。
  */
 class AprsAudioDecoder(
     private val onPosition: (AprsPosition) -> Unit,
-    private val onStatus: (String) -> Unit = {}
+    private val onStatus: (String) -> Unit = {},
+    private val onSpectrum: (FloatArray, Float) -> Unit = { _, _ -> }
 ) {
     @Volatile
     private var running = false
@@ -95,6 +100,21 @@ class AprsAudioDecoder(
         var nrzi = 0
         val deframer = HdlcDeframer()
         val buf = ShortArray(4800)
+        // 频谱：1024 点窗口 + 24 个 300Hz–3.2kHz 对数频段 Goertzel
+        val specN = 1024
+        val bands = 24
+        val fMin = 300.0
+        val fMax = 3200.0
+        val specBins = IntArray(bands)
+        for (b in 0 until bands) {
+            val f = fMin * (fMax / fMin).pow(b.toDouble() / (bands - 1))
+            specBins[b] = (f * specN / sampleRate).toInt().coerceIn(1, specN / 2 - 1)
+        }
+        val goertzelCoeff = DoubleArray(bands) { b ->
+            2.0 * cos(2.0 * PI * specBins[b] / specN)
+        }
+        val outBands = FloatArray(bands)
+        var lastSpecAt = 0L
         try {
             rec.startRecording()
         } catch (e: Exception) {
@@ -105,6 +125,32 @@ class AprsAudioDecoder(
         while (running) {
             val n = rec.read(buf, 0, buf.size)
             if (n <= 0) continue
+            val nowMs = System.currentTimeMillis()
+            if (n >= specN && nowMs - lastSpecAt >= 45L) {
+                lastSpecAt = nowMs
+                val start = n - specN
+                var sumSq = 0.0
+                for (i in 0 until specN) {
+                    val v = buf[start + i].toDouble()
+                    sumSq += v * v
+                }
+                val rms = sqrt(sumSq / specN) / 32768.0
+                for (b in 0 until bands) {
+                    val coeff = goertzelCoeff[b]
+                    var s1 = 0.0
+                    var s2 = 0.0
+                    for (i in 0 until specN) {
+                        val s0 = buf[start + i].toDouble() + coeff * s1 - s2
+                        s2 = s1
+                        s1 = s0
+                    }
+                    val power = s1 * s1 + s2 * s2 - coeff * s1 * s2
+                    val mag = sqrt(power.coerceAtLeast(0.0)) / specN
+                    val db = 20.0 * log10(mag / 16384.0 + 1e-6)
+                    outBands[b] = ((db + 60.0) / 60.0).coerceIn(0.0, 1.0).toFloat()
+                }
+                onSpectrum(outBands.copyOf(), (rms * 3.2).coerceIn(0.0, 1.0).toFloat())
+            }
             for (i in 0 until n) {
                 val x = buf[i].toDouble()
                 ph1 += w1; if (ph1 > 2 * PI) ph1 -= 2 * PI

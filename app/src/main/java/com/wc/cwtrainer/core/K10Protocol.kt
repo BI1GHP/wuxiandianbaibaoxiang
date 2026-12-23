@@ -89,16 +89,20 @@ object K10Protocol {
 /**
  * K10 私有帧流解析器：喂入 BLE 通知字节，输出解析出的 APRS 位置信标。
  */
-class K10FrameParser {
+class K10FrameParser(private val defaultCall: String = "K10") {
     private val buf = ArrayList<Byte>()
 
     fun reset() {
         buf.clear()
     }
 
-    fun feed(data: ByteArray): List<AprsPosition> {
+    /** 兼容旧调用：只返回位置信标 */
+    fun feed(data: ByteArray): List<AprsPosition> = feedPackets(data).mapNotNull { it.position }
+
+    /** 解析 K10 收到的完整 APRS 信息（位置 / 消息 / 手台 GPRS·GPS 定位） */
+    fun feedPackets(data: ByteArray): List<BtAprsPacket> {
         for (b in data) buf.add(b)
-        val out = ArrayList<AprsPosition>()
+        val out = ArrayList<BtAprsPacket>()
         while (true) {
             val start = headerIndex()
             if (start < 0) {
@@ -152,7 +156,7 @@ class K10FrameParser {
         }
     }
 
-    private fun decodePayload(payload: ByteArray): AprsPosition? {
+    private fun decodePayload(payload: ByteArray): BtAprsPacket? {
         val candidates = listOf(payload, xor(payload))
         for (c in candidates) {
             // 0x02E1：电台收到的 APRS 报文（8 字节头 + 最多 128 字节 AX.25 帧）
@@ -164,9 +168,7 @@ class K10FrameParser {
                     if (frameLen < 128) {
                         val frame = c.copyOfRange(8, 8 + frameLen)
                         val tnc2 = K10Protocol.ax25ToTnc2(frame)
-                        if (tnc2 != null) {
-                            AprsParser.parseLine(tnc2)?.let { return it }
-                        }
+                        if (tnc2 != null) tnc2Packet(tnc2)?.let { return it }
                     }
                 }
                 continue
@@ -174,15 +176,88 @@ class K10FrameParser {
             // TNC2 文本
             val text = asText(c)
             if (text.contains('>') && text.contains(':')) {
-                AprsParser.parseLine(text)?.let { return it }
+                tnc2Packet(text)?.let { return it }
             }
+            // 手台 GPRS / GPS 定位（NMEA 或 lat,lon 文本）
+            parseGprsLocation(text)?.let { return it }
             // 裸 AX.25 帧
             val tnc2 = K10Protocol.ax25ToTnc2(c)
-            if (tnc2 != null) {
-                AprsParser.parseLine(tnc2)?.let { return it }
-            }
+            if (tnc2 != null) tnc2Packet(tnc2)?.let { return it }
         }
         return null
+    }
+
+    private fun tnc2Packet(line: String): BtAprsPacket? {
+        val s = line.trim()
+        val gt = s.indexOf('>')
+        val colon = s.indexOf(':')
+        if (gt <= 0 || colon <= gt) return null
+        val src = s.substring(0, gt).trim().uppercase()
+        val header = s.substring(gt + 1, colon).split(',')
+        val dest = header.firstOrNull()?.trim()?.uppercase() ?: "APRS"
+        val path = header.drop(1).map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+        val info = s.substring(colon + 1)
+        val pos = AprsParser.parsePayload(src, info, s)
+        var msg: String? = null
+        var msgTo: String? = null
+        if (info.startsWith(":") && info.length >= 11) {
+            msgTo = info.substring(1, 10).trim().uppercase()
+            msg = info.substring(11).trim().takeIf { it.isNotEmpty() }
+        }
+        return BtAprsPacket(
+            call = src,
+            dest = dest,
+            path = path,
+            info = info,
+            rawLine = s,
+            position = pos,
+            message = msg,
+            messageTo = msgTo,
+            time = System.currentTimeMillis(),
+            fromKiss = false
+        )
+    }
+
+    /** 手台 GPRS / GPS 定位数据：支持 NMEA RMC/GGA 与 lat/lon 文本 */
+    private fun parseGprsLocation(text: String): BtAprsPacket? {
+        val t = text.trim()
+        if (t.isEmpty() || t.length > 400) return null
+        val upper = t.uppercase()
+        val nmea = if (upper.contains("RMC") || upper.contains("GGA") || upper.startsWith("\$GP") || upper.startsWith("\$GN")) {
+            AprsParser.parseNmea(t, defaultCall)
+        } else null
+        if (nmea != null) {
+            return BtAprsPacket(
+                call = nmea.call,
+                dest = "NMEA",
+                info = t,
+                rawLine = t,
+                position = nmea.copy(comment = nmea.comment.ifBlank { "K10 GPRS/GPS" }),
+                fromKiss = false
+            )
+        }
+        // lat=39.9042, lon=116.4074 / GPRS:39.9042,116.4074
+        val latLon = Regex("""(?i)(?:lat|纬度)\s*[:=]?\s*(-?\d{1,2}\.\d+)[,;\s]+(?:lon|lng|经度)\s*[:=]?\s*(-?\d{1,3}\.\d+)""").find(t)
+        val pair = latLon ?: Regex("""(?i)(?:gprs|gps|loc|position)\s*[:=]?\s*(-?\d{1,2}\.\d+)\s*[,/\s]\s*(-?\d{1,3}\.\d+)""").find(t)
+        val m = pair ?: return null
+        val lat = m.groupValues[1].toDoubleOrNull() ?: return null
+        val lon = m.groupValues[2].toDoubleOrNull() ?: return null
+        if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return null
+        val pos = AprsPosition(
+            call = defaultCall.uppercase(),
+            lat = lat,
+            lon = lon,
+            comment = "K10 GPRS/GPS 定位",
+            raw = t
+        )
+        return BtAprsPacket(
+            call = pos.call,
+            dest = "K10-GPS",
+            info = t,
+            rawLine = t,
+            position = pos,
+            fromKiss = false
+        )
     }
 
     private fun xor(data: ByteArray): ByteArray {

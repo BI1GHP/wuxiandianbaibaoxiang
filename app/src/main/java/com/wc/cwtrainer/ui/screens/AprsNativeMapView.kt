@@ -63,6 +63,9 @@ class AprsNativeMapView(context: Context) : View(context) {
     private var prevMap: HashMap<String, AprsStation> = HashMap()
     private var track: List<AprsTrackPoint> = emptyList()
     private var selectedCall: String? = null
+    // 锁定查看：仅显示并居中某台站，其余信标与本机位置隐藏
+    private var lockCall: String? = null
+    private var lockStation: AprsStation? = null
     private var myLat: Double? = null
     private var myLon: Double? = null
     private var pinLat: Double? = null
@@ -349,6 +352,37 @@ class AprsNativeMapView(context: Context) : View(context) {
         prevMap = oldMap
         stationMap = next
         stations = list
+        val lc = lockCall
+        if (lc != null) {
+            lockStation = next[lc] ?: lockStation
+        }
+        invalidate()
+    }
+
+    /** 锁定查看某信标：地图居中并拉近，仅单独显示该信标 */
+    fun focusStation(st: AprsStation) {
+        lockCall = st.call.uppercase()
+        lockStation = st
+        selectedCall = lockCall
+        anim = null
+        pinLat = null
+        pinLon = null
+        pinCancelRect.setEmpty()
+        val g = wgs84ToGcj02(st.lat, st.lon)
+        centerLatGcj = g.first.coerceIn(-85.0, 85.0)
+        centerLonGcj = normalizeLon(g.second)
+        zoom = 14.0
+        invalidate()
+        notifyCenter(true)
+    }
+
+    /** 取消锁定查看，恢复显示全部信标 */
+    fun clearLockView() {
+        if (lockCall == null && lockStation == null) return
+        lockCall = null
+        lockStation = null
+        selectedCall = null
+        anim = null
         invalidate()
     }
 
@@ -496,6 +530,21 @@ class AprsNativeMapView(context: Context) : View(context) {
     private data class OffsetF(val x: Float, val y: Float)
 
     private fun handleTap(x: Float, y: Float) {
+        if (lockCall != null) {
+            val st = lockStation
+            if (st != null) {
+                val p = geoToScreen(st.lat, st.lon)
+                val dx = p.x - x
+                val dy = p.y - y
+                if (dx * dx + dy * dy < (44f * density) * (44f * density)) {
+                    onSelect?.invoke(st)
+                    return
+                }
+            }
+            // 锁定状态下点击空白处：交由界面取消锁定
+            onSelect?.invoke(null)
+            return
+        }
         var best: AprsStation? = null
         var bestD = (30f * density) * (30f * density)
         for (st in stations) {
@@ -565,9 +614,9 @@ class AprsNativeMapView(context: Context) : View(context) {
         if (cqShow || ituShow) drawRadioZones(canvas)
         drawTrack(canvas)
         drawAnim(canvas, now)
-        drawMyLocation(canvas)
+        if (lockCall == null) drawMyLocation(canvas)
         drawStations(canvas, now)
-        drawCenterAim(canvas)
+        if (lockCall == null) drawCenterAim(canvas)
         drawPin(canvas)
         if (anim != null) postInvalidateOnAnimation()
     }
@@ -1079,6 +1128,11 @@ class AprsNativeMapView(context: Context) : View(context) {
     }
 
     private fun drawStations(canvas: Canvas, now: Long) {
+        if (lockCall != null) {
+            val locked = lockStation ?: return
+            drawBeacon(canvas, locked, geoToScreen(locked.lat, locked.lon), true, now, 1)
+            return
+        }
         if (stations.isEmpty()) return
         val visible = ArrayList<Pair<AprsStation, OffsetF>>(stations.size)
         for (st in stations) {

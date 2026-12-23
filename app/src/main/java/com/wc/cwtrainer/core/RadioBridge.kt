@@ -57,7 +57,7 @@ class RadioBridge(private val ctx: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var decoder = AprsBtDecoder(defaultCall)
-    private val k10Parser = K10FrameParser()
+    private var k10Parser = K10FrameParser()
     private var sppSocket: BluetoothSocket? = null
     private var sppOut: java.io.OutputStream? = null
     private var gatt: BluetoothGatt? = null
@@ -166,9 +166,7 @@ class RadioBridge(private val ctx: Context) {
                 decoder = AprsBtDecoder(defaultCall)
                 val devName = try { dev.name } catch (e: Exception) { address } ?: address
                 connectedName = devName
-                listener?.onStatus("已连接 SPP：$devName，已发送 KISS 初始化")
-                // 进入 KISS 模式并设置 TXDELAY / PERSIST / SLOTTIME / PACLEN（非 KISS 设备会忽略）
-                sendKissInit()
+                listener?.onStatus("已连接经典蓝牙：$devName，等待电台 APRS / 定位数据…")
                 readJob = launch {
                     val buf = ByteArray(1024)
                     try {
@@ -221,6 +219,7 @@ class RadioBridge(private val ctx: Context) {
         val a = adapter ?: run { listener?.onStatus("蓝牙不可用"); return }
         val dev = try { a.getRemoteDevice(address) } catch (e: Exception) { null } ?: return
         decoder = AprsBtDecoder(defaultCall)
+        k10Parser = K10FrameParser(defaultCall.ifBlank { "K10" })
         k10Parser.reset()
         isK10 = false
         k10Subscribed = false
@@ -337,9 +336,8 @@ class RadioBridge(private val ctx: Context) {
                 }
             } catch (e: Exception) { /* ignore */ }
             bleWriteChar = writeCandidate
-            if (writeCandidate != null) sendKissInit()
             listener?.onStatus(
-                if (enabled > 0) "BLE 已就绪（$svcCount 个服务 / $enabled 个通知通道${if (writeCandidate != null) " / 可发送" else ""}），等待手台数据…"
+                if (enabled > 0) "BLE 已就绪（$svcCount 个服务 / $enabled 个通知通道），等待 K10 读取 APRS / 定位数据…"
                 else "BLE 已连接（$svcCount 个服务），未找到通知通道；服务/特征：${diag.toString().trim().take(120)}"
             )
         }
@@ -386,7 +384,7 @@ class RadioBridge(private val ctx: Context) {
             }
             k10Subscribed = true
             listener?.onStatus(
-                if (ok) "K10 Pro 已就绪（FF12/FFF3 通知已开启），等待电台 APRS 数据…（请确保机身已开启当前信道 APRS 接收）"
+                if (ok) "K10 Pro 已就绪（FF12/FFF3 通知已开启），正在读取电台接收的 APRS 信息与手台 GPRS/GPS 定位…"
                 else "K10 Pro 通知注册被拒绝，请重连重试"
             )
         } catch (e: Exception) {
@@ -396,8 +394,8 @@ class RadioBridge(private val ctx: Context) {
 
     private fun handleBleData(value: ByteArray) {
         if (isK10) {
-            val packets = k10Parser.feed(value)
-            for (p in packets) deliver(p)
+            val packets = k10Parser.feedPackets(value)
+            for (p in packets) deliverPacket(p)
             return
         }
         val packets = decoder.feed(value, value.size)
