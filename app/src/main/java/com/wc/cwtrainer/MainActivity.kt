@@ -9,10 +9,6 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -61,7 +57,6 @@ import com.wc.cwtrainer.core.UpdateManager
 import com.wc.cwtrainer.widget.CwWidgetProvider
 import com.wc.cwtrainer.ui.BottomNav
 import com.wc.cwtrainer.ui.MainTab
-import com.wc.cwtrainer.ui.SplashScreen
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 import com.wc.cwtrainer.ui.WcTheme
@@ -90,7 +85,6 @@ import com.wc.cwtrainer.ui.screens.TranslatorScreen
 import com.wc.cwtrainer.ui.screens.HandbookScreen
 import com.wc.cwtrainer.ui.screens.HelpScreen
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -147,13 +141,8 @@ class MainActivity : ComponentActivity() {
                     if (feature != null) Telemetry.featureOpen(this@MainActivity, feature)
                 }
 
-                // 冷启动先展示 5 秒品牌启动图，之后淡出（旋转等重建不再重复展示）
-                var showSplash by rememberSaveable { mutableStateOf(true) }
+                // 动态启动页已由 SplashActivity 播放，进入首页后直接处理首启引导
                 var onboarded by remember { mutableStateOf(app.prefs.data.onboarded) }
-                LaunchedEffect(Unit) {
-                    delay(5000)
-                    showSplash = false
-                }
 
                 // 页面切换时统一停掉所有声音源，避免串扰。
                 // 注意：底噪（noise）不停——它由赛事页 DisposableEffect 全权管理。
@@ -193,7 +182,7 @@ class MainActivity : ComponentActivity() {
                 }
                 // 弹窗在下载/安装/出错期间保持打开，便于展示进度与重试
                 val uStatus = updateFlow.status
-                val showUpdateDialog = newVersion != null && newVersion != promptedVersion && !showSplash &&
+                val showUpdateDialog = newVersion != null && newVersion != promptedVersion &&
                     (uStatus == "new" || uStatus == "downloading" || uStatus == "installing" || uStatus == "error")
                 if (showUpdateDialog && newVersion != null) {
                     val busy = uStatus == "downloading" || uStatus == "installing"
@@ -398,16 +387,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    AnimatedVisibility(
-                        visible = showSplash,
-                        enter = EnterTransition.None,
-                        exit = fadeOut(tween(420))
-                    ) {
-                        SplashScreen()
-                    }
-
-                    // 首启引导：启动图之后盖在界面上，完成后直接进入第一次训练
-                    if (!showSplash && !onboarded) {
+                    // 首启引导：启动页之后盖在界面上，完成后直接进入第一次训练
+                    if (!onboarded) {
                         OnboardingScreen(app, onFinish = { target ->
                             onboarded = true
                             screen = target

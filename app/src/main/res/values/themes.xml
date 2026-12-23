@@ -6,4 +6,12 @@
         <item name="android:navigationBarColor">#0B1220</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <!-- 启动页：系统静态启动图 → SplashActivity 动态启动页 -->
+    <style name="Theme.WC.Splash" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch_splash_bg</item>
+        <item name="android:statusBarColor">#F2BC5B</item>
+        <item name="android:navigationBarColor">#F2BC5B</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

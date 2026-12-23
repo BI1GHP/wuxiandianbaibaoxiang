@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F2BC5B">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>蛤蟆HAM宝典 · APP 启动动态页</title>
+<link rel="preconnect" href="https://miaoda.feishu.cn">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@700;900&family=Noto+Sans+SC:wght@400;500;700;900&family=Oswald:wght@500;600;700&family=Share+Tech+Mono&display=swap">
+<style>
+/* ===== 变量与基础 ===== */
+:root{
+  --ink:#2F1A10;
+  --ink-soft:rgba(47,26,16,.78);
+  --amber:#F2BC5B;
+  --amber-hi:#F9D88C;
+  --amber-deep:#E7A63F;
+  --cream:#FBE7BE;
+  --cream-hi:#FFF3D8;
+  --green:#5E9B3F;
+  --green-hi:#74B04F;
+  --orange:#E07E1B;
+  --serif:'Noto Serif SC','Songti SC','STSong',serif;
+  --sans:'Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif;
+  --en:'Oswald','Arial Narrow','Arial Black',sans-serif;
+  --mono:'Share Tech Mono','Courier New',monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  margin:0;
+  min-height:100vh;
+  min-height:100dvh;
+  background:#1a0e08;
+  color:var(--ink);
+  font-family:var(--sans);
+  -webkit-font-smoothing:antialiased;
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+}
+
+/* 桌面预览环境：暗色电台氛围 + 手机机身 */
+.ambient{
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  background:
+    radial-gradient(560px 520px at 50% 46%, rgba(242,188,91,.34), rgba(242,188,91,0) 70%),
+    radial-gradient(circle at 50% 50%, rgba(255,255,255,.04) 0 2px, transparent 2.6px) 0 0 / 26px 26px,
+    linear-gradient(160deg,#231209 0%,#160c07 60%,#1d110a 100%);
+}
+.desk-caption{
+  position:fixed;
+  left:50%;
+  bottom:14px;
+  transform:translateX(-50%);
+  font-family:var(--en);
+  font-size:11px;
+  font-weight:500;
+  letter-spacing:.22em;
+  color:rgba(246,199,104,.55);
+  white-space:nowrap;
+  pointer-events:none;
+  z-index:20;
+}
+
+.phone{
+  position:relative;
+  z-index:5;
+  width:min(430px, calc((100dvh - 74px) * 0.462));
+  height:min(920px, calc(100dvh - 74px));
+  background:var(--amber);
+  border-radius:46px;
+  border:6px solid #2a1710;
+  overflow:hidden;
+  box-shadow:
+    0 0 0 2px rgba(246,199,104,.32),
+    0 42px 90px rgba(0,0,0,.6),
+    0 0 130px rgba(242,188,91,.16);
+}
+
+/* ===== 视图一：APP 启动页 ===== */
+.launch{
+  position:absolute;
+  inset:0;
+  z-index:3;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  padding:calc(14px + env(safe-area-inset-top)) 18px calc(11px + env(safe-area-inset-bottom));
+  background:
+    radial-gradient(120% 62% at 50% 30%, #FCE2A6 0%, rgba(252,226,166,0) 70%),
+    radial-gradient(90% 50% at 8% 100%, rgba(224,126,27,.30) 0%, rgba(224,126,27,0) 70%),
+    linear-gradient(172deg,#F7C96B 0%,#F1B650 48%,#E7A33D 100%);
+  transform-origin:50% 42%;
+}
+.launch::before{
+  content:'';
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:repeating-linear-gradient(0deg,rgba(47,26,16,.032) 0 1px,transparent 1px 4px);
+  mix-blend-mode:multiply;
+  z-index:0;
+}
+.launch.leaving{
+  animation:launchOut .62s cubic-bezier(.6,0,.3,1) forwards;
+  pointer-events:none;
+}
+@keyframes launchOut{
+  0%{opacity:1;transform:scale(1) translateY(0)}
+  100%{opacity:0;transform:scale(1.09) translateY(-2.5%)}
+}
+
+/* 背景层 */
+.l-frame{
+  position:absolute;
+  inset:8px;
+  border:2.5px solid rgba(47,26,16,.86);
+  border-radius:32px;
+  pointer-events:none;
+  z-index:6;
+}
+.l-frame::after{
+  content:'';
+  position:absolute;
+  inset:7px;
+  border:2.5px dotted rgba(47,26,16,.4);
+  border-radius:26px;
+}
+.l-rays{
+  position:absolute;
+  left:50%;
+  top:34%;
+  width:190vmax;
+  max-width:1500px;
+  aspect-ratio:1;
+  transform:translate(-50%,-50%);
+  background:repeating-conic-gradient(from 0deg, rgba(251,231,190,.42) 0deg 5deg, rgba(251,231,190,0) 5deg 15deg);
+  border-radius:50%;
+  -webkit-mask-image:radial-gradient(circle, #000 0 24%, transparent 62%);
+  mask-image:radial-gradient(circle, #000 0 24%, transparent 62%);
+  animation:raysSpin 60s linear infinite;
+  pointer-events:none;
+  z-index:0;
+  opacity:.55;
+}
+@keyframes raysSpin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+.l-dots{
+  position:absolute;
+  width:150px;
+  height:190px;
+  background-image:radial-gradient(rgba(47,26,16,.34) 1.8px,transparent 2.3px);
+  background-size:13px 13px;
+  pointer-events:none;
+  z-index:1;
+  opacity:.55;
+}
+.l-dots.d1{
+  left:-14px;
+  top:64px;
+  -webkit-mask-image:linear-gradient(135deg,#000 5%,transparent 76%);
+  mask-image:linear-gradient(135deg,#000 5%,transparent 76%);
+}
+.l-dots.d2{
+  right:-16px;
+  bottom:118px;
+  -webkit-mask-image:linear-gradient(315deg,#000 5%,transparent 76%);
+  mask-image:linear-gradient(315deg,#000 5%,transparent 76%);
+}
+.l-watermark{
+  position:absolute;
+  left:50%;
+  bottom:82px;
+  transform:translateX(-50%);
+  font-family:var(--en);
+  font-weight:700;
+  font-size:clamp(88px,15vh,132px);
+  line-height:1;
+  letter-spacing:.02em;
+  color:transparent;
+  -webkit-text-stroke:1.8px rgba(47,26,16,.11);
+  white-space:nowrap;
+  pointer-events:none;
+  user-select:none;
+  z-index:1;
+}
+
+/* 顶栏：品牌 + 跳过 */
+.l-top{
+  position:relative;
+  z-index:8;
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:2px 6px 0;
+}
+.l-brand{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  font-family:var(--en);
+  font-size:10.5px;
+  font-weight:600;
+  letter-spacing:.16em;
+  color:var(--ink);
+}
+.l-brand .dot{
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--green);
+  border:1.5px solid var(--ink);
+  animation:ping 1.8s ease-out infinite;
+  flex:none;
+}
+.skip-btn{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:6px 13px;
+  background:var(--ink);
+  color:var(--cream);
+  border:2px solid var(--ink);
+  border-radius:999px;
+  box-shadow:3px 3px 0 var(--orange);
+  font-family:var(--sans);
+  font-size:11.5px;
+  font-weight:700;
+  letter-spacing:.08em;
+  cursor:pointer;
+  transition:transform .14s ease,box-shadow .14s ease;
+}
+.skip-btn span{
+  font-family:var(--mono);
+  font-size:13px;
+  color:#F8C552;
+  min-width:10px;
+  text-align:center;
+}
+.skip-btn:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--orange)}
+
+/* 中部主视觉 */
+.l-hero{
+  position:relative;
+  z-index:5;
+  flex:1;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:clamp(9px,1.9vh,18px);
+  padding-top:2px;
+}
+
+.emblem{
+  position:relative;
+  width:min(66vw, 32.5vh, 285px);
+  aspect-ratio:1;
+  display:grid;
+  place-items:center;
+  flex:none;
+}
+/* 刻度环 */
+.emblem .ticks{
+  position:absolute;
+  left:50%;
+  top:50%;
+  width:120%;
+  aspect-ratio:1;
+  transform:translate(-50%,-50%);
+  border-radius:50%;
+  background:repeating-conic-gradient(from 0deg, rgba(47,26,16,.62) 0deg .8deg, transparent .8deg 6.4deg);
+  -webkit-mask-image:radial-gradient(circle, transparent 62.5%, #000 63%, #000 67.5%, transparent 68%);
+  mask-image:radial-gradient(circle, transparent 62.5%, #000 63%, #000 67.5%, transparent 68%);
+  animation:spin 80s linear infinite;
+  pointer-events:none;
+}
+@keyframes spin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+/* 环形滚动文字 */
+.ring-text{
+  position:absolute;
+  left:50%;
+  top:50%;
+  width:132%;
+  height:auto;
+  transform:translate(-50%,-50%);
+  animation:ringSpin 34s linear infinite;
+  pointer-events:none;
+  z-index:1;
+}
+@keyframes ringSpin{
+  from{transform:translate(-50%,-50%) rotate(0deg)}
+  to{transform:translate(-50%,-50%) rotate(360deg)}
+}
+.ring-text text{
+  font-family:var(--en);
+  font-weight:600;
+  letter-spacing:2px;
+  fill:rgba(47,26,16,.62);
+}
+/* 电波扩散圈 */
+.wave{
+  position:absolute;
+  left:50%;
+  top:50%;
+  width:78%;
+  aspect-ratio:1;
+  margin:-39% 0 0 -39%;
+  border-radius:50%;
+  border:2.5px solid rgba(47,26,16,.42);
+  opacity:0;
+  animation:waveOut 3.6s cubic-bezier(.2,.6,.4,1) infinite;
+  pointer-events:none;
+  z-index:0;
+}
+.wave.w2{animation-delay:1.2s}
+.wave.w3{animation-delay:2.4s}
+@keyframes waveOut{
+  0%{transform:scale(.86);opacity:.75}
+  70%{opacity:.18}
+  100%{transform:scale(1.52);opacity:0}
+}
+
+/* 插画图标 */
+.app-icon{
+  position:relative;
+  z-index:2;
+  margin:0;
+  width:66%;
+  aspect-ratio:1;
+  padding:6px;
+  background:var(--cream-hi);
+  border:3px solid var(--ink);
+  border-radius:30px;
+  box-shadow:8px 9px 0 var(--ink), 13px 15px 0 rgba(47,26,16,.16);
+  transform:rotate(-3deg);
+  animation:iconPop .95s .08s cubic-bezier(.2,.9,.3,1.3) both;
+}
+.app-icon img{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  border-radius:21px;
+  border:2px solid var(--ink);
+  user-select:none;
+  -webkit-user-drag:none;
+}
+@keyframes iconPop{
+  0%{opacity:0;transform:scale(.45) rotate(12deg)}
+  100%{opacity:1;transform:scale(1) rotate(-3deg)}
+}
+
+/* 浮动信息徽章 */
+.badge{
+  position:absolute;
+  z-index:4;
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:6px 10px;
+  background:var(--cream-hi);
+  border:2px solid var(--ink);
+  border-radius:10px;
+  box-shadow:3px 3px 0 var(--ink);
+  font-family:var(--en);
+  font-size:10px;
+  font-weight:600;
+  letter-spacing:.07em;
+  white-space:nowrap;
+  line-height:1.1;
+  animation:badgeIn .6s .55s cubic-bezier(.2,.8,.2,1) both;
+}
+.badge .dot{
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:var(--green);
+  animation:ping 1.6s ease-out infinite;
+  flex:none;
+}
+.badge-freq{
+  left:-7%;
+  top:8%;
+  transform:rotate(-5deg);
+  animation:badgeIn .6s .55s cubic-bezier(.2,.8,.2,1) both, floatA 5s 1.4s ease-in-out infinite;
+}
+.badge-cq{
+  right:-8%;
+  bottom:7%;
+  background:var(--ink);
+  color:var(--cream);
+  box-shadow:3px 3px 0 var(--orange);
+  font-size:9.5px;
+  letter-spacing:.1em;
+  transform:rotate(3deg);
+  animation:badgeIn .6s .72s cubic-bezier(.2,.8,.2,1) both, floatB 6s 1.6s ease-in-out infinite;
+}
+.badge-cq b{color:#F8C552;font-weight:600}
+@keyframes badgeIn{
+  from{opacity:0;scale:.6}
+  to{opacity:1;scale:1}
+}
+@keyframes floatA{
+  0%,100%{translate:0 0;rotate:-5deg}
+  50%{translate:0 -6px;rotate:-4deg}
+}
+@keyframes floatB{
+  0%,100%{translate:0 0;rotate:3deg}
+  50%{translate:0 -5px;rotate:4deg}
+}
+
+/* 大标题 */
+.l-title{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:0;
+  font-family:var(--serif);
+  font-weight:900;
+  line-height:1.02;
+  z-index:2;
+}
+.t-line{
+  display:flex;
+  align-items:baseline;
+  justify-content:center;
+  gap:2px;
+}
+.t-line .ch{
+  display:inline-block;
+  font-size:clamp(38px, 5.8vh, 54px);
+  letter-spacing:.02em;
+  color:var(--ink);
+  text-shadow:
+    -1.5px -1.5px 0 var(--cream-hi),
+    2.5px 3px 0 var(--orange),
+    5px 6px 0 rgba(47,26,16,.15);
+  animation:letterUp .55s cubic-bezier(.2,.8,.2,1.2) both;
+}
+.t-line .ch:nth-child(1){animation-delay:.30s}
+.t-line .ch:nth-child(2){animation-delay:.38s}
+.t-line2 .ch:nth-child(1){animation-delay:.46s}
+.t-line2 .ch:nth-child(2){animation-delay:.54s}
+.t-line .en{
+  display:inline-block;
+  margin-left:8px;
+  font-family:var(--en);
+  font-weight:700;
+  font-size:clamp(36px, 5.5vh, 51px);
+  letter-spacing:.01em;
+  color:var(--green);
+  -webkit-text-stroke:2.2px var(--ink);
+  paint-order:stroke fill;
+  text-shadow:3px 4px 0 var(--ink);
+  animation:letterUp .55s .4s cubic-bezier(.2,.8,.2,1.2) both;
+}
+.app-pill{
+  display:inline-flex;
+  align-items:center;
+  margin-left:9px;
+  padding:4px 10px;
+  background:var(--ink);
+  color:#F8C552;
+  border:2px solid var(--ink);
+  border-radius:8px;
+  font-family:var(--en);
+  font-size:12px;
+  font-weight:600;
+  letter-spacing:.18em;
+  box-shadow:3px 3px 0 var(--orange);
+  transform:translateY(-4px) rotate(-2deg);
+  animation:letterUp .55s .62s cubic-bezier(.2,.8,.2,1.2) both;
+}
+@keyframes letterUp{
+  from{opacity:0;transform:translateY(20px) scale(.9)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+.l-slogan{
+  margin:2px 0 0;
+  font-size:12px;
+  font-weight:600;
+  letter-spacing:.14em;
+  color:rgba(47,26,16,.78);
+  animation:rise .6s .68s cubic-bezier(.2,.8,.2,1) both;
+}
+.l-slogan i{
+  font-style:normal;
+  color:var(--orange);
+  margin:0 4px;
+}
+.l-facts{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  margin-top:1px;
+  font-size:10.5px;
+  font-weight:700;
+  letter-spacing:.1em;
+  color:rgba(47,26,16,.74);
+  animation:rise .6s .78s cubic-bezier(.2,.8,.2,1) both;
+}
+.l-facts b{font-weight:700}
+.l-facts i{
+  width:5px;
+  height:5px;
+  border-radius:50%;
+  background:var(--orange);
+  border:1.5px solid var(--ink);
+  flex:none;
+}
+@keyframes rise{
+  from{opacity:0;transform:translateY(12px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+/* 底部：滚动条 + 开机面板 + 版权 */
+.l-bottom{
+  position:relative;
+  z-index:7;
+  flex:none;
+  display:flex;
+  flex-direction:column;
+  gap:9px;
+}
+.ticker{
+  position:relative;
+  overflow:hidden;
+  padding:5px 0;
+  border-top:2px solid rgba(47,26,16,.32);
+  border-bottom:2px solid rgba(47,26,16,.32);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 9%,#000 91%,transparent);
+  animation:rise .6s .5s cubic-bezier(.2,.8,.2,1) both;
+}
+.ticker-track{
+  display:flex;
+  width:max-content;
+  animation:tickerMove 22s linear infinite;
+}
+.ticker-track span{
+  padding-right:26px;
+  font-family:var(--en);
+  font-size:10.5px;
+  font-weight:600;
+  letter-spacing:.1em;
+  color:rgba(47,26,16,.72);
+  white-space:nowrap;
+}
+.ticker-track span b{color:var(--orange);font-weight:600}
+@keyframes tickerMove{to{transform:translateX(-50%)}}
+
+.boot-card{
+  background:var(--cream);
+  border:2.5px solid var(--ink);
+  border-radius:16px;
+  padding:10px 12px 10px;
+  box-shadow:4px 5px 0 rgba(47,26,16,.92);
+  animation:rise .6s .56s cubic-bezier(.2,.8,.2,1) both;
+}
+.boot-row{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:5px;
+}
+.boot-status{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:11.5px;
+  font-weight:800;
+  letter-spacing:.02em;
+  min-width:0;
+}
+.sdot{
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:var(--green);
+  flex:none;
+  animation:ping 1.5s ease-out infinite;
+}
+@keyframes ping{
+  0%{box-shadow:0 0 0 0 rgba(94,155,63,.6)}
+  70%{box-shadow:0 0 0 7px rgba(94,155,63,0)}
+  100%{box-shadow:0 0 0 0 rgba(94,155,63,0)}
+}
+.boot-freq{
+  display:inline-flex;
+  align-items:baseline;
+  gap:3px;
+  padding:2px 8px;
+  background:var(--ink);
+  color:#F8C552;
+  border-radius:6px;
+  font-family:var(--mono);
+  font-size:12.5px;
+  letter-spacing:.04em;
+  white-space:nowrap;
+  flex:none;
+}
+.boot-freq small{font-family:var(--en);font-size:8.5px;letter-spacing:.1em;opacity:.8}
+.boot-freq #freqNum{font-family:var(--mono)}
+
+.tuner{
+  position:relative;
+  height:26px;
+  margin:1px 0 7px;
+}
+.tuner-ticks{
+  position:absolute;
+  inset:0 1px 3px;
+  display:flex;
+  align-items:flex-end;
+  justify-content:space-between;
+}
+.tick{width:1.5px;height:6px;background:rgba(47,26,16,.45);border-radius:1px;flex:none}
+.tick.major{height:13px;background:var(--ink)}
+.tuner::after{
+  content:'';
+  position:absolute;
+  left:0;right:0;bottom:0;
+  height:2.5px;
+  background:var(--ink);
+  border-radius:2px;
+}
+.tuner-needle{
+  position:absolute;
+  left:0%;
+  bottom:1px;
+  width:3px;
+  height:23px;
+  margin-left:-1.5px;
+  background:var(--orange);
+  border:1px solid var(--ink);
+  border-radius:2px;
+  transition:left .1s linear;
+  z-index:2;
+}
+.tuner-needle::before{
+  content:'';
+  position:absolute;
+  top:-5px;
+  left:50%;
+  transform:translateX(-50%);
+  border-left:4.5px solid transparent;
+  border-right:4.5px solid transparent;
+  border-top:6px solid var(--ink);
+}
+.boot-foot{display:flex;align-items:center;gap:9px}
+.bar{
+  flex:1;
+  height:9px;
+  background:rgba(47,26,16,.12);
+  border:2px solid var(--ink);
+  border-radius:999px;
+  overflow:hidden;
+}
+.bar-fill{
+  width:0%;
+  height:100%;
+  border-radius:999px;
+  background:repeating-linear-gradient(45deg,var(--green) 0 6px,var(--green-hi) 6px 12px);
+  transition:width .1s linear;
+}
+.pct{
+  min-width:38px;
+  text-align:right;
+  font-family:var(--mono);
+  font-size:11.5px;
+}
+.l-foot{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  font-size:9.5px;
+  font-weight:600;
+  letter-spacing:.14em;
+  color:rgba(47,26,16,.68);
+  padding-top:1px;
+}
+.l-foot i{font-style:normal;font-family:var(--en);font-weight:700;color:var(--orange)}
+
+/* ===== 视图二：APP 首页（进入后的占位页） ===== */
+.home{
+  position:absolute;
+  inset:0;
+  z-index:2;
+  display:flex;
+  flex-direction:column;
+  background-color:#F8E2B4;
+  background-image:radial-gradient(rgba(47,26,16,.075) 1.4px, transparent 1.8px);
+  background-size:14px 14px;
+  opacity:0;
+  visibility:hidden;
+  transform:translateY(16px);
+  transition:opacity .4s ease .18s, transform .55s cubic-bezier(.2,.8,.2,1) .12s, visibility 0s linear .62s;
+}
+.home.show{
+  opacity:1;
+  visibility:visible;
+  transform:translateY(0);
+  transition:opacity .42s ease .16s, transform .58s cubic-bezier(.2,.8,.2,1) .1s, visibility 0s;
+}
+.h-top{
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:calc(14px + env(safe-area-inset-top)) 18px 8px;
+}
+.h-brand{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  font-size:15.5px;
+  font-weight:900;
+  letter-spacing:.03em;
+}
+.h-brand .mark{
+  width:28px;
+  height:28px;
+  display:grid;
+  place-items:center;
+  background:var(--ink);
+  color:#F8C552;
+  border-radius:9px;
+  font-family:var(--serif);
+  font-size:15px;
+  font-weight:900;
+  box-shadow:2px 2px 0 var(--orange);
+}
+.h-user{
+  padding:4px 10px;
+  background:var(--cream-hi);
+  border:2px solid var(--ink);
+  border-radius:999px;
+  box-shadow:2px 2px 0 var(--ink);
+  font-family:var(--en);
+  font-size:10.5px;
+  font-weight:600;
+  letter-spacing:.1em;
+}
+.h-scroll{
+  flex:1;
+  min-height:0;
+  overflow-y:auto;
+  padding:8px 18px 12px;
+  display:flex;
+  flex-direction:column;
+  gap:13px;
+  -webkit-overflow-scrolling:touch;
+}
+.h-hero{
+  position:relative;
+  overflow:hidden;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:17px 16px 16px;
+  background:var(--ink);
+  color:var(--cream);
+  border-radius:24px;
+  box-shadow:5px 6px 0 var(--orange);
+}
+.h-hero::before{
+  content:'';
+  position:absolute;
+  right:-34px;
+  top:-46px;
+  width:170px;
+  height:170px;
+  border-radius:50%;
+  border:18px solid rgba(246,199,104,.12);
+  pointer-events:none;
+}
+.h-kicker{
+  font-family:var(--en);
+  font-size:9.5px;
+  font-weight:600;
+  letter-spacing:.2em;
+  color:#F8C552;
+  margin-bottom:6px;
+}
+.h-hero h2{
+  margin:0;
+  font-family:var(--serif);
+  font-weight:900;
+  font-size:clamp(19px, 2.9vh, 24px);
+  line-height:1.3;
+  letter-spacing:.03em;
+}
+.h-mini{
+  position:relative;
+  flex:none;
+  width:82px;
+  height:82px;
+  border-radius:18px;
+  border:2.5px solid var(--cream);
+  background:var(--amber);
+  overflow:hidden;
+  transform:rotate(3deg);
+  box-shadow:4px 5px 0 rgba(0,0,0,.35);
+}
+.h-mini img{width:100%;height:100%;object-fit:cover;display:block}
+.h-status{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:0 4px;
+  font-size:10.5px;
+  font-weight:700;
+  color:rgba(47,26,16,.8);
+}
+.h-status span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.h-status .sdot{width:7px;height:7px}
+.h-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:11px;
+}
+.h-card{
+  position:relative;
+  text-align:left;
+  padding:13px 13px 12px;
+  background:var(--cream-hi);
+  color:var(--ink);
+  border:2.5px solid var(--ink);
+  border-radius:18px;
+  box-shadow:4px 5px 0 var(--ink);
+  font-family:inherit;
+  cursor:pointer;
+  transition:transform .14s ease, box-shadow .14s ease;
+}
+.h-card:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
+.h-card:nth-child(even){
+  background:var(--ink);
+  color:var(--cream);
+  box-shadow:4px 5px 0 var(--orange);
+}
+.h-card .sn{
+  font-family:var(--mono);
+  font-size:9.5px;
+  letter-spacing:.06em;
+  color:var(--orange);
+}
+.h-card:nth-child(even) .sn{color:#F8C552}
+.h-card h3{
+  margin:5px 0 3px;
+  font-size:15.5px;
+  font-weight:900;
+  letter-spacing:.05em;
+}
+.h-card p{
+  margin:0;
+  font-size:10.5px;
+  line-height:1.6;
+  font-weight:500;
+  color:rgba(47,26,16,.72);
+}
+.h-card:nth-child(even) p{color:rgba(251,231,190,.72)}
+.h-card .go{
+  position:absolute;
+  right:11px;
+  top:11px;
+  font-family:var(--en);
+  font-weight:700;
+  font-size:13px;
+  opacity:.55;
+}
+.h-news{
+  background:var(--cream);
+  border:2.5px solid var(--ink);
+  border-radius:18px;
+  padding:12px 13px 11px;
+  box-shadow:4px 5px 0 rgba(47,26,16,.9);
+}
+.h-news h3{
+  margin:0 0 7px;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  font-size:13.5px;
+  font-weight:900;
+  letter-spacing:.05em;
+}
+.h-news h3 span{
+  font-family:var(--en);
+  font-size:9.5px;
+  font-weight:600;
+  letter-spacing:.18em;
+  color:var(--orange);
+}
+.h-news ul{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+.h-news li{
+  display:flex;
+  align-items:baseline;
+  gap:7px;
+  font-size:11px;
+  line-height:1.55;
+  font-weight:500;
+  color:rgba(47,26,16,.86);
+}
+.h-news .tag{
+  flex:none;
+  padding:1px 5px;
+  background:var(--ink);
+  color:var(--cream);
+  border-radius:4px;
+  font-family:var(--en);
+  font-size:9px;
+  letter-spacing:.06em;
+}
+.replay{
+  align-self:center;
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  margin-top:1px;
+  padding:9px 22px;
+  background:transparent;
+  border:2.5px dashed var(--ink);
+  border-radius:999px;
+  font-family:var(--sans);
+  font-size:12px;
+  font-weight:800;
+  letter-spacing:.1em;
+  color:var(--ink);
+  cursor:pointer;
+  transition:background .2s ease, transform .15s ease;
+}
+.replay:hover{background:var(--cream-hi)}
+.replay:active{transform:scale(.97)}
+.h-end{
+  text-align:center;
+  font-family:var(--en);
+  font-size:9.5px;
+  font-weight:600;
+  letter-spacing:.14em;
+  color:rgba(47,26,16,.58);
+  padding-bottom:2px;
+}
+.h-tabs{
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:space-around;
+  gap:6px;
+  padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+  background:var(--cream);
+  border-top:2.5px solid var(--ink);
+}
+.tab{
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:2px;
+  padding:6px 0;
+  border-radius:14px;
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:.06em;
+  color:rgba(47,26,16,.62);
+  cursor:pointer;
+  user-select:none;
+}
+.tab .ic{
+  width:16px;
+  height:16px;
+  display:block;
+}
+.tab.active{background:var(--ink);color:var(--cream)}
+
+/* ===== 手机全屏：去掉机身外壳 ===== */
+@media (max-width:520px){
+  body{display:block;background:var(--amber);overflow:hidden}
+  .ambient{display:none}
+  .desk-caption{display:none}
+  .phone{
+    position:fixed;
+    inset:0;
+    width:auto;
+    height:auto;
+    border:0;
+    border-radius:0;
+    box-shadow:none;
+  }
+  .l-frame{inset:6px;border-radius:24px}
+  .l-frame::after{inset:6px;border-radius:19px}
+}
+@media (max-height:660px){
+  .l-slogan{display:none}
+  .l-facts{display:none}
+  .ticker{display:none}
+}
+
+/* 降低动效偏好 */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:.01ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.01ms !important;
+  }
+}
+</style>
+</head>
+<body>
+<div class="ambient" aria-hidden="true"></div>
+
+<main class="phone" id="phone">
+
+  <!-- ===== 视图一：APP 启动页 ===== -->
+  <section class="launch" id="launch" aria-label="蛤蟆HAM宝典 APP 启动页">
+    <div class="l-rays" aria-hidden="true"></div>
+    <div class="l-dots d1" aria-hidden="true"></div>
+    <div class="l-dots d2" aria-hidden="true"></div>
+    <div class="l-watermark" aria-hidden="true">BI1GHP</div>
+    <div class="l-frame" aria-hidden="true"></div>
+
+    <header class="l-top">
+      <div class="l-brand"><span class="dot"></span>HAM RADIO APP</div>
+      <button class="skip-btn" id="skipBtn" type="button">跳过 <span id="skipNum">4</span></button>
+    </header>
+
+    <div class="l-hero">
+      <div class="emblem">
+        <div class="ticks" aria-hidden="true"></div>
+        <div class="wave w1" aria-hidden="true"></div>
+        <div class="wave w2" aria-hidden="true"></div>
+        <div class="wave w3" aria-hidden="true"></div>
+
+        <svg class="ring-text" viewBox="0 0 300 300" aria-hidden="true">
+          <defs>
+            <path id="ringPath" d="M150,150 m-130,0 a130,130 0 1,1 260,0 a130,130 0 1,1 -260,0"/>
+          </defs>
+          <text font-size="12.5">
+            <textPath href="#ringPath" startOffset="0" textLength="796" lengthAdjust="spacing">★ 蛤蟆HAM宝典 ★ HAM RADIO FIELD MANUAL ★ 73! ★ DE BI1GHP ★</textPath>
+          </text>
+        </svg>
+
+        <figure class="app-icon">
+          <img src="assets/ham-cover.png" alt="蛤蟆HAM宝典 APP 图标：戴耳机趴在电台上、身后竖着天线的绿色蛤蟆" width="1536" height="1536">
+        </figure>
+
+        <div class="badge badge-freq"><span class="dot"></span>14.270 MHz</div>
+        <div class="badge badge-cq">CQ CQ CQ · <b>DE BI1GHP</b></div>
+      </div>
+
+      <div class="l-title" aria-label="蛤蟆HAM宝典">
+        <div class="t-line t-line1">
+          <span class="ch">蛤</span><span class="ch">蟆</span><span class="en">HAM</span>
+        </div>
+        <div class="t-line t-line2">
+          <span class="ch">宝</span><span class="ch">典</span><span class="app-pill">APP</span>
+        </div>
+      </div>
+
+      <p class="l-slogan">把电台装进口袋<i>·</i>随时守听 73</p>
+
+      <div class="l-facts" aria-hidden="true">
+        <span><b>题库精讲</b></span><i></i><span><b>设备实测</b></span><i></i><span><b>法规速查</b></span>
+      </div>
+    </div>
+
+    <div class="l-bottom">
+      <div class="ticker" aria-hidden="true">
+        <div class="ticker-track">
+          <span><b>★</b> A 类题库新增精讲 · 三方固件评测本周更新 · 每天 07:00 无线电早报 · <b>CQ CQ CQ DE BI1GHP</b> · 73! 空中见 ·&nbsp;</span>
+          <span><b>★</b> A 类题库新增精讲 · 三方固件评测本周更新 · 每天 07:00 无线电早报 · <b>CQ CQ CQ DE BI1GHP</b> · 73! 空中见 ·&nbsp;</span>
+        </div>
+      </div>
+
+      <div class="boot-card" id="bootCard" aria-live="polite">
+        <div class="boot-row">
+          <span class="boot-status"><span class="sdot" id="sdot"></span><span id="bootText">正在预热电台…</span></span>
+          <span class="boot-freq"><span id="freqNum">07.050</span><small>MHz</small></span>
+        </div>
+        <div class="tuner" aria-hidden="true">
+          <div class="tuner-ticks" id="tunerTicks"></div>
+          <div class="tuner-needle" id="needle"></div>
+        </div>
+        <div class="boot-foot">
+          <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBar"><div class="bar-fill" id="barFill"></div></div>
+          <span class="pct" id="pctText">0%</span>
+        </div>
+      </div>
+
+      <footer class="l-foot">燕都忆 · 虚极闲谈 出品 <i>·</i> v1.0.0</footer>
+    </div>
+  </section>
+
+  <!-- ===== 视图二：APP 首页（演示占位） ===== -->
+  <section class="home" id="home" aria-hidden="true">
+    <header class="h-top">
+      <div class="h-brand"><span class="mark">蛤</span>蛤蟆HAM宝典</div>
+      <div class="h-user">BI1GHP</div>
+    </header>
+
+    <div class="h-scroll">
+      <div class="h-hero">
+        <div>
+          <div class="h-kicker" id="homeKicker">WED · 2026.12.23 · 73!</div>
+          <h2>早安，BI1GHP。<br>今天想听点什么？</h2>
+        </div>
+        <div class="h-mini">
+          <img src="assets/ham-cover.png" alt="蛤蟆HAM宝典插画" width="1536" height="1536">
+        </div>
+      </div>
+
+      <div class="h-status">
+        <span><span class="sdot"></span>14.270 MHz 正在守听</span>
+        <span>传播条件 · 良好</span>
+      </div>
+
+      <div class="h-grid">
+        <button class="h-card" type="button">
+          <span class="sn">01 / EXAM</span>
+          <h3>题库精讲</h3>
+          <p>A/B/C 类题库逐题拆解，附记忆口诀</p>
+          <span class="go">→</span>
+        </button>
+        <button class="h-card" type="button">
+          <span class="sn">02 / GEAR</span>
+          <h3>设备评测</h3>
+          <p>手台、车台与三方固件实测体验</p>
+          <span class="go">→</span>
+        </button>
+        <button class="h-card" type="button">
+          <span class="sn">03 / QSO</span>
+          <h3>通联技巧</h3>
+          <p>天线架设、传播规律与通联话术</p>
+          <span class="go">→</span>
+        </button>
+        <button class="h-card" type="button">
+          <span class="sn">04 / RULES</span>
+          <h3>法规速查</h3>
+          <p>业余无线电管理规定要点速查</p>
+          <span class="go">→</span>
+        </button>
+      </div>
+
+      <div class="h-news">
+        <h3>今日守听清单 <span>DAILY</span></h3>
+        <ul>
+          <li><span class="tag">题库</span>新增 A 类题库精讲 120 题，支持口诀背诵</li>
+          <li><span class="tag">评测</span>本期上手：泉盛 K10 三方固件体验报告</li>
+          <li><span class="tag">通联</span>本地中继台晚间点名提醒已开启</li>
+        </ul>
+      </div>
+
+      <button class="replay" id="replayBtn" type="button">↻ 重播启动动画</button>
+      <div class="h-end">DEMO HOME · 内容占位 · 73! DE BI1GHP</div>
+    </div>
+
+    <nav class="h-tabs" aria-label="底部导航">
+      <div class="tab active">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
+        首页
+      </div>
+      <div class="tab">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 13h5"/></svg>
+        题库
+      </div>
+      <div class="tab">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h3l2-5 4 10 2-5h5"/></svg>
+        通联
+      </div>
+      <div class="tab">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+        我的
+      </div>
+    </nav>
+  </section>
+
+</main>
+
+<div class="desk-caption" aria-hidden="true">蛤蟆HAM宝典 · APP 启动动态页 · 390 × 844</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var launch = document.getElementById('launch');
+  var home = document.getElementById('home');
+  var bootText = document.getElementById('bootText');
+  var freqNum = document.getElementById('freqNum');
+  var needle = document.getElementById('needle');
+  var barFill = document.getElementById('barFill');
+  var pctText = document.getElementById('pctText');
+  var progressBar = document.getElementById('progressBar');
+  var tunerTicks = document.getElementById('tunerTicks');
+  var skipBtn = document.getElementById('skipBtn');
+  var skipNum = document.getElementById('skipNum');
+  var replayBtn = document.getElementById('replayBtn');
+
+  var BOOT_MS = 2800;   /* 开机动画时长 */
+  var AUTO_MS = 3800;   /* 自动进入首页的倒计时（含进度完成后的停顿） */
+  var HOME_URL = '';    /* 可选：没有原生桥接时，进入后跳转的首页地址，例如 'https://example.com/home.html' */
+  var FREQ_START = 7.050;
+  var FREQ_END = 14.270;
+
+  var rafId = null;
+  var startTime = 0;
+  var inHome = false;
+  var entering = false;
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* 生成频率刻度 */
+  (function buildTicks(){
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i <= 36; i++) {
+      var t = document.createElement('span');
+      t.className = 'tick' + (i % 4 === 0 ? ' major' : '');
+      frag.appendChild(t);
+    }
+    tunerTicks.appendChild(frag);
+  })();
+
+  /* 首页日期占位 */
+  (function initDate(){
+    var d = new Date();
+    var days = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+    var mm = String(d.getMonth() + 1).padStart(2, '0');
+    var dd = String(d.getDate()).padStart(2, '0');
+    var el = document.getElementById('homeKicker');
+    if (el) el.textContent = days[d.getDay()] + ' · ' + d.getFullYear() + '.' + mm + '.' + dd + ' · 73!';
+  })();
+
+  function stageText(p){
+    if (p < 0.14) return '正在预热电台…';
+    if (p < 0.42) return '正在扫描频段…';
+    if (p < 0.78) return '正在校准频率 14.270 MHz…';
+    if (p < 1) return '正在解调信号…';
+    return '开机完成 · 73！';
+  }
+
+  function render(p, jitter){
+    var pct = Math.round(p * 100);
+    barFill.style.width = pct + '%';
+    pctText.textContent = pct + '%';
+    progressBar.setAttribute('aria-valuenow', String(pct));
+    bootText.textContent = stageText(p);
+
+    var eased = 1 - Math.pow(1 - p, 2);
+    var freq = FREQ_START + (FREQ_END - FREQ_START) * eased;
+    if (jitter) freq += Math.sin(p * 46) * 0.012 + Math.sin(p * 113) * 0.005;
+    if (p >= 1) freq = FREQ_END;
+    freqNum.textContent = freq.toFixed(3);
+    needle.style.left = (Math.min(1, Math.max(0, p)) * 100) + '%';
+  }
+
+  function loop(now){
+    var elapsed = now - startTime;
+    var p = Math.min(1, elapsed / BOOT_MS);
+
+    /* 进度条按 2.8s 走完，最后 1s 保持 100% 显示「开机完成」 */
+    var shown = elapsed <= BOOT_MS ? p : 1;
+    render(shown, elapsed < BOOT_MS);
+
+    var remain = Math.max(0, AUTO_MS - elapsed);
+    skipNum.textContent = String(Math.max(1, Math.ceil(remain / 1000)));
+    skipBtn.classList.toggle('done', elapsed >= BOOT_MS);
+
+    if (elapsed >= AUTO_MS) {
+      enterHome();
+      return;
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  /* 通知原生 App / 父页面：启动页已结束（按宿主环境依次尝试） */
+  function notifyNative(){
+    try {
+      if (window.Android && typeof window.Android.finishSplash === 'function') {
+        window.Android.finishSplash(); return true;
+      }
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hamSplash) {
+        window.webkit.messageHandlers.hamSplash.postMessage('enter'); return true;
+      }
+      if (window.HamSplashBridge && typeof window.HamSplashBridge.postMessage === 'function') {
+        window.HamSplashBridge.postMessage('enter'); return true;
+      }
+      if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
+        window.ReactNativeWebView.postMessage('splash-enter'); return true;
+      }
+      if (window.uni && typeof window.uni.postMessage === 'function') {
+        window.uni.postMessage({ data: { type: 'ham-splash-enter' } }); return true;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'ham-splash-enter' }, '*'); return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  /* 进入首页（独立打开时显示演示首页；被 App / 父页面嵌入时交给宿主处理） */
+  function enterHome(){
+    if (inHome || entering) return;
+    entering = true;
+    cancelAnimationFrame(rafId);
+    render(1, false);
+    skipNum.textContent = '0';
+
+    launch.classList.add('leaving');
+    var finish = function(){
+      inHome = true;
+      entering = false;
+      if (notifyNative()) { return; }
+      if (HOME_URL) { window.location.replace(HOME_URL); return; }
+      launch.style.display = 'none';
+      home.classList.add('show');
+      home.setAttribute('aria-hidden', 'false');
+    };
+    if (reduced) { finish(); } else { setTimeout(finish, 600); }
+  }
+
+  /* 重新播放启动动画 */
+  function replay(){
+    if (entering) return;
+    cancelAnimationFrame(rafId);
+    inHome = false;
+    entering = false;
+    home.classList.remove('show');
+    home.setAttribute('aria-hidden', 'true');
+    home.querySelector('.h-scroll').scrollTop = 0;
+    launch.style.display = '';
+    launch.classList.remove('leaving');
+    void launch.offsetWidth; /* 强制重排，重播入场动画 */
+    render(0, false);
+    skipNum.textContent = '4';
+    startBoot();
+  }
+
+  function startBoot(){
+    cancelAnimationFrame(rafId);
+    startTime = performance.now();
+    render(0, false);
+    skipNum.textContent = '4';
+
+    if (reduced) {
+      render(1, false);
+      setTimeout(enterHome, 500);
+      return;
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  skipBtn.addEventListener('click', function(e){
+    e.stopPropagation();
+    enterHome();
+  });
+  replayBtn.addEventListener('click', replay);
+
+  /* 页面隐藏时暂停计数，避免切后台回来后时间跳变 */
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden) {
+      cancelAnimationFrame(rafId);
+    } else if (!inHome && !entering) {
+      startBoot();
+    }
+  });
+
+  startBoot();
+})();
+</script>
+</body>
+</html>

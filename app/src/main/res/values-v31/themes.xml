@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 系统 SplashScreen：同底色 + 应用图标，随后进入动态启动页 -->
+    <style name="Theme.WC.Splash" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/launch_splash_bg</item>
+        <item name="android:windowSplashScreenBackground">#F2BC5B</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="android:windowSplashScreenAnimationDuration">200</item>
+        <item name="android:statusBarColor">#F2BC5B</item>
+        <item name="android:navigationBarColor">#F2BC5B</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
