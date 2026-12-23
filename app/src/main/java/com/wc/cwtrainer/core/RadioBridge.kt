@@ -73,6 +73,8 @@ class RadioBridge(private val ctx: Context) {
     private var isK10 = false
     private var k10Subscribed = false
     private var k10NotifyChar: BluetoothGattCharacteristic? = null
+    @Volatile
+    private var rxTotal = 0
 
     private val adapter: BluetoothAdapter?
         get() = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -403,6 +405,7 @@ class RadioBridge(private val ctx: Context) {
     }
 
     private fun deliver(p: AprsPosition) {
+        rxTotal += 1
         listener?.onPacket(p)
         if (autoUpload) {
             scope.launch {
@@ -412,6 +415,7 @@ class RadioBridge(private val ctx: Context) {
     }
 
     private fun deliverPacket(pkt: BtAprsPacket) {
+        rxTotal += 1
         val pos = pkt.position
         val withRaw = if (pos != null && pkt.rawLine.isNotBlank()) pos.copy(raw = pkt.rawLine) else pos
         val out = if (withRaw != null && withRaw !== pos) pkt.copy(position = withRaw) else pkt
@@ -424,6 +428,76 @@ class RadioBridge(private val ctx: Context) {
                     source = "app-bt", igate = igate
                 )
             }
+        }
+    }
+
+    /** 手动读取 K10：重开通知通道、清空解析缓存并发送读取请求，等待电台返回 APRS / GPRS·GPS 数据 */
+    @SuppressLint("MissingPermission")
+    fun requestK10Read(): Boolean {
+        if (!connected) {
+            listener?.onStatus("尚未连接蓝牙设备，请先连接 K10")
+            return false
+        }
+        k10Parser.reset()
+        val g = gatt
+        val notifyChar = k10NotifyChar
+        if (!isK10 || g == null || notifyChar == null) {
+            listener?.onStatus("当前设备不是 K10 Pro，无法执行 K10 手动读取")
+            return false
+        }
+        // 1) 重新写入 CCCD，促使 K10 重新推送当前接收的 APRS / 定位数据
+        try {
+            g.setCharacteristicNotification(notifyChar, true)
+            val cccd = notifyChar.getDescriptor(CCCD_UUID)
+            if (cccd != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    @Suppress("DEPRECATION")
+                    g.writeDescriptor(cccd)
+                }
+            }
+        } catch (_: Exception) { /* ignore */ }
+        // 2) 发送 K10 读取/握手请求帧（0x02BC），唤醒电台数据通道
+        val base = rxTotal
+        val sent = writeK10Raw(K10Protocol.buildReadRequest())
+        listener?.onStatus(
+            if (sent) "已发送手动读取请求，等待 K10 返回 APRS / GPRS·GPS 数据…"
+            else "手动读取请求发送失败，请重试"
+        )
+        scope.launch {
+            delay(2000)
+            if (!connected) return@launch
+            val got = rxTotal - base
+            listener?.onStatus(
+                if (got > 0) "手动读取完成：收到 $got 条新信息"
+                else "手动读取完成：暂未收到新数据（请确认 K10 已开启 APRS 接收与 GPS）"
+            )
+        }
+        return sent
+    }
+
+    /** 向 K10 写入完整帧（BLE 单次写入，避免分片破坏私有帧） */
+    @SuppressLint("MissingPermission")
+    private fun writeK10Raw(bytes: ByteArray): Boolean {
+        val g = gatt
+        val ch = bleWriteChar
+        if (g == null || ch == null || !connected) return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                g.writeCharacteristic(ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
+                    BluetoothGatt.GATT_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                ch.value = bytes
+                @Suppress("DEPRECATION")
+                g.writeCharacteristic(ch)
+            }
+        } catch (e: Exception) {
+            listener?.onStatus("K10 手动读取发送失败：${e.message}")
+            false
         }
     }
 

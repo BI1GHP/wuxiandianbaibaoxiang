@@ -341,6 +341,9 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ActionButton("手动读取", Modifier.weight(1f)) {
+                            bridge.requestK10Read()
+                        }
                         ActionButton("断开连接", Modifier.weight(1f)) {
                             bridge.disconnect()
                             connectedName = ""

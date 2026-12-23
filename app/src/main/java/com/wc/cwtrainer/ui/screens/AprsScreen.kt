@@ -1292,6 +1292,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                     }
                                 }
                                 if (bridge.isConnected()) {
+                                    SmallButton("手动读取") { bridge.requestK10Read() }
                                     SmallButton("断开") {
                                         bridge.disconnect()
                                         btConnectedName = ""
@@ -1301,7 +1302,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3），读取电台内接收到的 APRS 信息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；也兼容经典蓝牙 SPP 透传设备。首次使用请先在系统蓝牙配对，K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接。",
+                                "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3），读取电台内接收到的 APRS 信息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；也兼容经典蓝牙 SPP 透传设备。连接后可点击「手动读取」立即拉取当前 APRS / 定位数据。首次使用请先在系统蓝牙配对，K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接。",
                                 color = TextDim, fontSize = 10.sp, lineHeight = 15.sp
                             )
                         }

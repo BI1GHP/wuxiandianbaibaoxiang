@@ -84,6 +84,42 @@ object K10Protocol {
     }
 
     internal fun xorKey(): IntArray = XOR_KEY
+
+    /** 编码 K10 私有帧：AB CD len_lo len_hi payload crc_lo crc_hi DC BA */
+    fun encodeFrame(payload: ByteArray): ByteArray {
+        val out = ByteArray(4 + payload.size + 4)
+        out[0] = 0xAB.toByte()
+        out[1] = 0xCD.toByte()
+        out[2] = (payload.size and 0xFF).toByte()
+        out[3] = ((payload.size shr 8) and 0xFF).toByte()
+        System.arraycopy(payload, 0, out, 4, payload.size)
+        val crc = AprsParser.crc16(payload, payload.size)
+        out[4 + payload.size] = (crc and 0xFF).toByte()
+        out[5 + payload.size] = ((crc shr 8) and 0xFF).toByte()
+        out[out.size - 2] = 0xDC.toByte()
+        out[out.size - 1] = 0xBA.toByte()
+        return out
+    }
+
+    /** 构造 K10 读取/握手请求帧（0x02BC），手动读取时用于唤醒电台数据通道 */
+    fun buildReadRequest(): ByteArray {
+        val payload = ByteArray(28)
+        payload[0] = 0xBC.toByte()
+        payload[1] = 0x02
+        payload[2] = 24
+        payload[3] = 0
+        val nonce = (System.nanoTime() and 0x7FFFFFFF).toInt().coerceAtLeast(1)
+        payload[4] = (nonce and 0xFF).toByte()
+        payload[5] = ((nonce shr 8) and 0xFF).toByte()
+        payload[6] = ((nonce shr 16) and 0xFF).toByte()
+        payload[7] = ((nonce shr 24) and 0xFF).toByte()
+        val sec = (System.currentTimeMillis() / 1000).toInt()
+        payload[8] = (sec and 0xFF).toByte()
+        payload[9] = ((sec shr 8) and 0xFF).toByte()
+        payload[10] = ((sec shr 16) and 0xFF).toByte()
+        payload[11] = ((sec shr 24) and 0xFF).toByte()
+        return encodeFrame(payload)
+    }
 }
 
 /**
