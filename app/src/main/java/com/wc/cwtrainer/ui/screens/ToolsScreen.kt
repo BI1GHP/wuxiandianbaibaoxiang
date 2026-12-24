@@ -96,6 +96,13 @@ fun ToolsScreen(onOpen: (AppScreen) -> Unit) {
                     accent = Color(0xFFFFB86B),
                     modifier = Modifier.weight(1f)
                 ) { onOpen(AppScreen.APRS) }
+                ToolTile(
+                    glyph = "SOLAR",
+                    title = "太阳系星图",
+                    desc = "八大行星实时位置\n可缩放到高德卫星影像",
+                    accent = Cyan,
+                    modifier = Modifier.weight(1f)
+                ) { onOpen(AppScreen.SOLAR) }
             }
 
             Spacer(Modifier.height(18.dp))
@@ -104,7 +111,7 @@ fun ToolsScreen(onOpen: (AppScreen) -> Unit) {
                 SectionTitle("使用提示")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "翻译器解码需要麦克风权限；把「检测频率」设成电台实际侧音频率（默认 700 Hz）识别率最高。卫星追踪与网页端同源，联网时数据最新。",
+                    text = "翻译器解码需要麦克风权限；把「检测频率」设成电台实际侧音频率（默认 700 Hz）识别率最高。卫星追踪与太阳系星图均与网页端同源，联网时数据最新。",
                     color = TextDim,
                     fontSize = 11.sp,
                     lineHeight = 17.sp

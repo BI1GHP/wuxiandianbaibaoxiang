@@ -194,20 +194,38 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             ) { onOpen(AppScreen.ACCENT) }
         }
 
-        // ⑤ 工具横滑
+        // ⑤ 工具网格：两行铺满，入口不再藏在横滑里
         Spacer(Modifier.height(14.dp))
         Text(text = "工具", color = TextDim, fontSize = 12.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ToolChip("翻译器", "SDR 解码 · 文本转 CW", Cyan) {
+            ToolChip("翻译器", "SDR 解码", Cyan, Modifier.weight(1f)) {
                 onOpen(AppScreen.TRANSLATOR)
             }
-            ToolChip("卫星", "过境预报 · APRS", Amber) { onOpen(AppScreen.SATELLITE) }
-            ToolChip("手册", "Q 短语速查", Green) { onOpen(AppScreen.HANDBOOK) }
-            ToolChip("考试", "A/B/C 题库", Cyan) { onOpen(AppScreen.EXAM) }
+            ToolChip("卫星", "过境 · APRS", Amber, Modifier.weight(1f)) {
+                onOpen(AppScreen.SATELLITE)
+            }
+            ToolChip("星图", "太阳系 3D", Green, Modifier.weight(1f)) {
+                onOpen(AppScreen.SOLAR)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ToolChip("手册", "Q 短语速查", Green, Modifier.weight(1f)) {
+                onOpen(AppScreen.HANDBOOK)
+            }
+            ToolChip("考试", "A/B/C 题库", Cyan, Modifier.weight(1f)) {
+                onOpen(AppScreen.EXAM)
+            }
+            ToolChip("APRS", "信标 · 轨迹", Amber, Modifier.weight(1f)) {
+                onOpen(AppScreen.APRS)
+            }
         }
 
         // ⑥ 训练趋势：7 日柱状图 + 今日完成 + 最易混字符
@@ -819,36 +837,41 @@ private fun AdvTile(
     }
 }
 
-/** 工具横滑卡：翻译器 / 卫星 / 手册 / 考试 */
+/** 工具网格卡：翻译器 / 卫星 / 星图 / 手册 / 考试 / APRS */
 @Composable
-private fun ToolChip(title: String, desc: String, accent: Color, onClick: () -> Unit) {
+private fun ToolChip(
+    title: String,
+    desc: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val titleColor = if (IsFrogTheme) FrogOrange else accent
     val body: @Composable ColumnScope.() -> Unit = {
-        Text(text = title, color = titleColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(text = title, color = titleColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Spacer(Modifier.weight(1f))
         Text(text = desc, color = TextDim, fontSize = 9.sp, lineHeight = 12.sp, maxLines = 2)
     }
+    val base = modifier.height(78.dp)
     if (IsFrogTheme) {
         FrogTileBox(
             dark = false,
             shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.width(152.dp).height(76.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+            modifier = base,
+            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 10.dp),
             onClick = onClick,
             content = body
         )
     } else {
         Column(
-            modifier = Modifier
-                .width(152.dp)
-                .height(76.dp)
+            modifier = base
                 .clip(RoundedCornerShape(16.dp))
                 .background(
                     Brush.linearGradient(listOf(accent.copy(alpha = 0.12f), Surface1))
                 )
                 .border(1.dp, accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
                 .clickable { onClick() }
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 11.dp, vertical = 10.dp),
             content = body
         )
     }
