@@ -1,8 +1,10 @@
 package com.wc.cwtrainer.core
 
 import android.annotation.SuppressLint
+import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaRecorder
 import kotlin.math.PI
 import kotlin.math.cos
@@ -196,5 +198,125 @@ class AprsAudioDecoder(
             }
         }
         try { rec.stop() } catch (e: Exception) { /* ignore */ }
+    }
+}
+
+/**
+ * 声卡 AFSK 发射（Bell 202 · 1200bps）：
+ * AX.25 UI 帧 → FCS → HDLC 标志/位填充 → NRZI → 1200/2200Hz 正弦 → AudioTrack 播放。
+ * 手机外放/耳机口对着手台麦克风即可发射 APRS 位置报文（手台需开启 VOX）。
+ */
+object AprsAudioTx {
+    private const val SAMPLE_RATE = 44100
+    private const val BAUD = 1200
+
+    fun transmit(
+        pos: AprsPosition,
+        dest: String = "APRS",
+        path: List<String> = listOf("WIDE1-1"),
+        onStatus: (String) -> Unit = {}
+    ): Boolean {
+        val frame = AprsAx25.buildUiFrame(pos.call, dest, path, AprsAx25.positionInfo(pos))
+        val withFcs = frame + fcs(frame)
+        val pcm = modulate(hdlcBits(withFcs))
+        return play(pcm, onStatus)
+    }
+
+    /** CRC-16/X.25（低字节在前） */
+    private fun fcs(data: ByteArray): ByteArray {
+        var crc = 0xFFFF
+        for (b in data) {
+            crc = crc xor (b.toInt() and 0xFF)
+            for (i in 0 until 8) {
+                crc = if (crc and 1 != 0) (crc shr 1) xor 0x8408 else crc shr 1
+            }
+        }
+        crc = crc xor 0xFFFF
+        return byteArrayOf((crc and 0xFF).toByte(), ((crc shr 8) and 0xFF).toByte())
+    }
+
+    /** HDLC 位流：32 个前导标志（TXDELAY）+ 数据（5 连 1 插 0）+ 收尾标志 */
+    private fun hdlcBits(data: ByteArray): IntArray {
+        val bits = ArrayList<Int>(data.size * 10 + 320)
+        val flag = intArrayOf(0, 1, 1, 1, 1, 1, 1, 0)
+        repeat(32) { for (b in flag) bits.add(b) }
+        var ones = 0
+        for (byte in data) {
+            for (i in 0 until 8) {
+                val bit = (byte.toInt() shr i) and 1
+                bits.add(bit)
+                if (bit == 1) {
+                    ones++
+                    if (ones == 5) {
+                        bits.add(0)
+                        ones = 0
+                    }
+                } else {
+                    ones = 0
+                }
+            }
+        }
+        for (b in flag) bits.add(b)
+        repeat(3) { for (b in flag) bits.add(b) }
+        return bits.toIntArray()
+    }
+
+    /** NRZI（0 换频、1 保持）+ 连续相位正弦合成 */
+    private fun modulate(bits: IntArray): ShortArray {
+        val total = (bits.size.toLong() * SAMPLE_RATE / BAUD).toInt()
+        val space = BooleanArray(bits.size)
+        var cur = false
+        for (i in bits.indices) {
+            if (bits[i] == 0) cur = !cur
+            space[i] = cur
+        }
+        val out = ShortArray(total)
+        var ph = 0.0
+        for (n in 0 until total) {
+            val bitIdx = (n.toLong() * BAUD / SAMPLE_RATE).toInt().coerceIn(0, bits.size - 1)
+            val f = if (space[bitIdx]) 2200.0 else 1200.0
+            ph += 2.0 * PI * f / SAMPLE_RATE
+            if (ph > 2 * PI) ph -= 2 * PI
+            out[n] = (sin(ph) * 12000.0).toInt().toShort()
+        }
+        return out
+    }
+
+    private fun play(pcm: ShortArray, onStatus: (String) -> Unit): Boolean {
+        var track: AudioTrack? = null
+        return try {
+            val minBuf = AudioTrack.getMinBufferSize(
+                SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(minBuf, pcm.size * 2))
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            val ms = pcm.size * 1000L / SAMPLE_RATE
+            onStatus("正在通过声卡发射 AFSK 报文（${ms}ms）")
+            Thread.sleep(ms + 150)
+            true
+        } catch (e: Exception) {
+            onStatus("音频发射失败：${e.message}")
+            false
+        } finally {
+            try { track?.stop() } catch (e: Exception) { /* ignore */ }
+            try { track?.release() } catch (e: Exception) { /* ignore */ }
+        }
     }
 }

@@ -36,8 +36,8 @@ data class RadioDevice(
  * - 蓝牙经典 SPP（RFCOMM）读取串口数据；
  * - BLE GATT 订阅所有通知特征（适配 FFE0/FFE1 等常见透传模块）；
  * - 自动识别 KISS 帧 / APRS 文本 / NMEA，解析出位置后可自动上传服务端（可选 IGATE 上传）。
- * 说明：不同品牌手台（如威诺 VR-N76/N7600、泉盛 K10PRO 等）蓝牙数据协议存在差异，
- * 这里按通用透传模式解析，若设备使用私有协议需要在对应位置扩展解析器。
+ * 支持威诺 VR-N76 / N7600 等带蓝牙 KISS TNC 的手台/车台，
+ * 按通用透传模式解析，连接后自动发送 KISS 初始化参数。
  */
 class RadioBridge(private val ctx: Context) {
 
@@ -57,7 +57,6 @@ class RadioBridge(private val ctx: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var decoder = AprsBtDecoder(defaultCall)
-    private var k10Parser = K10FrameParser()
     private var sppSocket: BluetoothSocket? = null
     private var sppOut: java.io.OutputStream? = null
     private var gatt: BluetoothGatt? = null
@@ -69,10 +68,6 @@ class RadioBridge(private val ctx: Context) {
     private var scannerCallback: ScanCallback? = null
     @Volatile
     private var connected = false
-    @Volatile
-    private var isK10 = false
-    private var k10Subscribed = false
-    private var k10NotifyChar: BluetoothGattCharacteristic? = null
     @Volatile
     private var rxTotal = 0
 
@@ -223,11 +218,6 @@ class RadioBridge(private val ctx: Context) {
         val a = adapter ?: run { listener?.onStatus("蓝牙不可用"); return }
         val dev = try { a.getRemoteDevice(address) } catch (e: Exception) { null } ?: return
         decoder = AprsBtDecoder(defaultCall)
-        k10Parser = K10FrameParser(defaultCall.ifBlank { "K10" })
-        k10Parser.reset()
-        isK10 = false
-        k10Subscribed = false
-        k10NotifyChar = null
         bleWriteChar = null
         connectedName = try { dev.name } catch (e: Exception) { address } ?: address
         listener?.onStatus("正在连接（BLE）…")
@@ -261,39 +251,7 @@ class RadioBridge(private val ctx: Context) {
         override fun onServicesDiscovered(g: BluetoothGatt?, status: Int) {
             if (g == null) return
             val svcCount = try { g.services.size } catch (e: Exception) { 0 }
-            // 1) 优先识别泉盛 UV-K10 Pro 私有协议：服务 FF12，通知 FFF3，写入 FFF2
-            val k10Svc = try { g.getService(K10_SERVICE_UUID) } catch (e: Exception) { null }
-            if (k10Svc != null) {
-                val notifyChar = try {
-                    k10Svc.getCharacteristic(K10_NOTIFY_UUID)
-                        ?: k10Svc.characteristics.firstOrNull {
-                            val p = it.properties
-                            (p and BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 ||
-                                (p and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
-                        }
-                } catch (e: Exception) { null }
-                if (notifyChar != null) {
-                    isK10 = true
-                    k10Subscribed = false
-                    k10NotifyChar = notifyChar
-                    bleWriteChar = try { k10Svc.getCharacteristic(K10_WRITE_UUID) } catch (e: Exception) { null }
-                    k10Parser.reset()
-                    listener?.onStatus("检测到泉盛 K10 Pro（FF12），正在启用通知通道…")
-                    // 先协商 MTU 再开启通知（部分机型必须先协商）；requestMtu 不可用时立即开启
-                    var requested = false
-                    try { requested = g.requestMtu(K10_MTU) } catch (e: Exception) { requested = false }
-                    scope.launch {
-                        if (!requested) {
-                            enableK10Notifications(g, notifyChar)
-                        } else {
-                            delay(1200)
-                            if (gatt === g && isK10 && !k10Subscribed) enableK10Notifications(g, notifyChar)
-                        }
-                    }
-                    return
-                }
-            }
-            // 2) 通用 BLE 透传设备（FFE0/FFE1、NUS 等）
+            // 通用 BLE 透传设备（FFE0/FFE1、NUS 等，威诺 N76/N7600 等手台车台属于此类）
             var enabled = 0
             val diag = StringBuilder()
             var writeCandidate: BluetoothGattCharacteristic? = null
@@ -347,13 +305,6 @@ class RadioBridge(private val ctx: Context) {
             )
         }
 
-        @SuppressLint("MissingPermission")
-        override fun onMtuChanged(g: BluetoothGatt?, mtu: Int, status: Int) {
-            if (g == null || gatt !== g || !isK10) return
-            val ch = k10NotifyChar ?: return
-            if (!k10Subscribed) enableK10Notifications(g, ch)
-        }
-
         override fun onCharacteristicChanged(
             g: BluetoothGatt,
             ch: BluetoothGattCharacteristic,
@@ -371,38 +322,7 @@ class RadioBridge(private val ctx: Context) {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun enableK10Notifications(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
-        if (gatt !== g || k10Subscribed) return
-        try {
-            val ok = g.setCharacteristicNotification(ch, true)
-            val cccd = ch.getDescriptor(CCCD_UUID)
-            if (cccd != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                } else {
-                    @Suppress("DEPRECATION")
-                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    @Suppress("DEPRECATION")
-                    g.writeDescriptor(cccd)
-                }
-            }
-            k10Subscribed = true
-            listener?.onStatus(
-                if (ok) "K10 Pro 已就绪（FF12/FFF3 通知已开启），正在读取电台接收的 APRS 信息与手台 GPRS/GPS 定位…"
-                else "K10 Pro 通知注册被拒绝，请重连重试"
-            )
-        } catch (e: Exception) {
-            listener?.onStatus("K10 Pro 开启通知失败：${e.message}")
-        }
-    }
-
     private fun handleBleData(value: ByteArray) {
-        if (isK10) {
-            val packets = k10Parser.feedPackets(value)
-            for (p in packets) deliverPacket(p)
-            return
-        }
         val packets = decoder.feed(value, value.size)
         for (p in packets) deliverPacket(p)
     }
@@ -431,76 +351,6 @@ class RadioBridge(private val ctx: Context) {
                     source = "app-bt", igate = igate
                 )
             }
-        }
-    }
-
-    /** 手动读取 K10：重开通知通道、清空解析缓存并发送读取请求，等待电台返回 APRS / GPRS·GPS 数据 */
-    @SuppressLint("MissingPermission")
-    fun requestK10Read(): Boolean {
-        if (!connected) {
-            listener?.onStatus("尚未连接蓝牙设备，请先连接 K10")
-            return false
-        }
-        k10Parser.reset()
-        val g = gatt
-        val notifyChar = k10NotifyChar
-        if (!isK10 || g == null || notifyChar == null) {
-            listener?.onStatus("当前设备不是 K10 Pro，无法执行 K10 手动读取")
-            return false
-        }
-        // 1) 重新写入 CCCD，促使 K10 重新推送当前接收的 APRS / 定位数据
-        try {
-            g.setCharacteristicNotification(notifyChar, true)
-            val cccd = notifyChar.getDescriptor(CCCD_UUID)
-            if (cccd != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                } else {
-                    @Suppress("DEPRECATION")
-                    cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                    @Suppress("DEPRECATION")
-                    g.writeDescriptor(cccd)
-                }
-            }
-        } catch (_: Exception) { /* ignore */ }
-        // 2) 发送 K10 读取/握手请求帧（0x02BC），唤醒电台数据通道
-        val base = rxTotal
-        val sent = writeK10Raw(K10Protocol.buildReadRequest())
-        listener?.onStatus(
-            if (sent) "已发送手动读取请求，等待 K10 返回 APRS / GPRS·GPS 数据…"
-            else "手动读取请求发送失败，请重试"
-        )
-        scope.launch {
-            delay(2000)
-            if (!connected) return@launch
-            val got = rxTotal - base
-            listener?.onStatus(
-                if (got > 0) "手动读取完成：收到 $got 条新信息"
-                else "手动读取完成：暂未收到新数据（请确认 K10 已开启 APRS 接收与 GPS）"
-            )
-        }
-        return sent
-    }
-
-    /** 向 K10 写入完整帧（BLE 单次写入，避免分片破坏私有帧） */
-    @SuppressLint("MissingPermission")
-    private fun writeK10Raw(bytes: ByteArray): Boolean {
-        val g = gatt
-        val ch = bleWriteChar
-        if (g == null || ch == null || !connected) return false
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                g.writeCharacteristic(ch, bytes, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) ==
-                    BluetoothGatt.GATT_SUCCESS
-            } else {
-                @Suppress("DEPRECATION")
-                ch.value = bytes
-                @Suppress("DEPRECATION")
-                g.writeCharacteristic(ch)
-            }
-        } catch (e: Exception) {
-            listener?.onStatus("K10 手动读取发送失败：${e.message}")
-            false
         }
     }
 
@@ -574,11 +424,7 @@ class RadioBridge(private val ctx: Context) {
         stopBleScan()
         connected = false
         connectedName = ""
-        isK10 = false
-        k10Subscribed = false
-        k10NotifyChar = null
         bleWriteChar = null
-        k10Parser.reset()
         try { readJob?.cancel() } catch (e: Exception) { /* ignore */ }
         readJob = null
         try { sppOut?.close() } catch (e: Exception) { /* ignore */ }
@@ -598,10 +444,5 @@ class RadioBridge(private val ctx: Context) {
     companion object {
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
-        // 泉盛 UV-K10 Pro 私有 BLE 服务/特征
-        private val K10_SERVICE_UUID: UUID = UUID.fromString("0000ff12-0000-1000-8000-00805F9B34FB")
-        private val K10_NOTIFY_UUID: UUID = UUID.fromString("0000fff3-0000-1000-8000-00805F9B34FB")
-        private val K10_WRITE_UUID: UUID = UUID.fromString("0000fff2-0000-1000-8000-00805F9B34FB")
-        private const val K10_MTU = 253
     }
 }

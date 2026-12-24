@@ -50,6 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
@@ -68,6 +71,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.wc.cwtrainer.core.AprsApi
+import com.wc.cwtrainer.core.AprsAudioDecoder
+import com.wc.cwtrainer.core.AprsAudioTx
 import com.wc.cwtrainer.core.AprsPosition
 import com.wc.cwtrainer.core.AprsSnapshot
 import com.wc.cwtrainer.core.AprsStation
@@ -87,8 +92,10 @@ import com.wc.cwtrainer.ui.Surface1
 import com.wc.cwtrainer.ui.Surface2
 import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -258,7 +265,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     var uploadMsg by remember { mutableStateOf("") }
     var locating by remember { mutableStateOf(false) }
 
-    // K10 APRS 读取状态
+    // 蓝牙手台 / 车台（威诺 VR-N76 / N7600 等 KISS TNC）状态
     val bridge = remember {
         RadioBridge(ctx.applicationContext).apply {
             autoUpload = false
@@ -278,7 +285,16 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     var lockedCall by remember { mutableStateOf<String?>(null) }
     var lockedStation by remember { mutableStateOf<AprsStation?>(null) }
 
-    fun isGprsDest(dest: String): Boolean = dest == "NMEA" || dest == "K10-GPS"
+    // 音频 TNC（声卡收发 AFSK）：开关在地图页，开启后悬浮显示音量条 / 频谱
+    var audioOn by remember { mutableStateOf(false) }
+    var audioDecoder by remember { mutableStateOf<AprsAudioDecoder?>(null) }
+    var audioSpectrum by remember { mutableStateOf(FloatArray(0)) }
+    var audioLevel by remember { mutableStateOf(0f) }
+    var audioMsg by remember { mutableStateOf("") }
+    var audioRxCount by remember { mutableIntStateOf(0) }
+    var audioBusy by remember { mutableStateOf(false) }
+
+    fun isGprsDest(dest: String): Boolean = dest == "NMEA"
 
     fun handleBtPacket(pkt: BtAprsPacket) {
         btRxCount += 1
@@ -298,7 +314,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
             symbol = pos.symbol,
             path = pkt.path,
             dest = pkt.dest,
-            via = if (isGprsDest(pkt.dest)) "K10 GPRS" else "K10 APRS"
+            via = if (isGprsDest(pkt.dest)) "手台 GPS" else "蓝牙 TNC"
         )
         val idx = btStations.indexOfFirst { it.call.equals(st.call, true) }
         if (idx >= 0) btStations[idx] = st else btStations.add(0, st)
@@ -318,6 +334,103 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
     fun refreshBtDevices() {
         btDevices = bridge.pairedDevices()
         if (btDevices.isEmpty()) btStatus = "没有已配对设备，可点击 BLE 扫描"
+    }
+
+    // ---------- 音频 TNC：声卡解调 AFSK 报文并上传 ----------
+    fun handleAudioPacket(pos: AprsPosition) {
+        audioRxCount += 1
+        val call = pos.call.uppercase()
+        val st = AprsStation(
+            call = call,
+            lat = pos.lat,
+            lon = pos.lon,
+            time = System.currentTimeMillis(),
+            speed = pos.speedKmh,
+            course = pos.course,
+            alt = pos.altM,
+            comment = pos.comment,
+            table = pos.table,
+            symbol = pos.symbol,
+            path = emptyList(),
+            dest = "APRS",
+            via = "音频 TNC"
+        )
+        val idx = btStations.indexOfFirst { it.call.equals(call, true) }
+        if (idx >= 0) btStations[idx] = st else btStations.add(0, st)
+        while (btStations.size > 100) btStations.removeAt(btStations.size - 1)
+        btPackets.add(
+            0,
+            BtAprsPacket(
+                call = call, info = pos.raw, rawLine = pos.raw,
+                position = pos, fromKiss = false
+            )
+        )
+        while (btPackets.size > 60) btPackets.removeAt(btPackets.size - 1)
+        audioMsg = "解调 $call · ${fmtLatLon(pos.lat, pos.lon)}"
+        scope.launch {
+            AprsUploader.upload(
+                ctx, pos,
+                rawPacket = pos.raw.takeIf { it.isNotBlank() },
+                source = "app-audio-tnc",
+                igate = false
+            )
+        }
+    }
+
+    fun startAudioTnc() {
+        if (audioDecoder?.isRunning == true) return
+        val dec = AprsAudioDecoder(
+            onPosition = { pos -> scope.launch { handleAudioPacket(pos) } },
+            onStatus = { t -> scope.launch { audioMsg = t } },
+            onSpectrum = { bands, level ->
+                scope.launch {
+                    audioSpectrum = bands
+                    audioLevel = level
+                }
+            }
+        )
+        audioDecoder = dec
+        dec.start()
+        audioOn = dec.isRunning
+        if (!audioOn) audioDecoder = null
+    }
+
+    fun stopAudioTnc() {
+        audioDecoder?.stop()
+        audioDecoder = null
+        audioOn = false
+        audioSpectrum = FloatArray(0)
+        audioLevel = 0f
+        audioMsg = "已停止音频 TNC"
+    }
+
+    /** 声卡发射 AFSK：把本机位置经 1200bps Bell 202 音频送给手台（手台需开 VOX） */
+    fun transmitAudio() {
+        val la = myLat
+        val lo = myLon
+        if (la == null || lo == null) {
+            audioMsg = "请先获取本机位置"
+            return
+        }
+        if (audioBusy) return
+        audioBusy = true
+        val call = if (mySsid > 0) "$myCall-$mySsid" else myCall
+        val pos = AprsPosition(
+            call = call, lat = la, lon = lo,
+            comment = "APRS AFSK", table = myTable, symbol = mySymbol
+        )
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                AprsAudioTx.transmit(pos, onStatus = { t -> audioMsg = t })
+            }
+            audioBusy = false
+        }
+    }
+
+    val recordPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startAudioTnc() else audioMsg = "未授予麦克风权限，无法启用音频 TNC"
     }
 
     val btPermLauncher = rememberLauncherForActivityResult(
@@ -364,7 +477,11 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 scope.launch { handleBtPacket(pkt) }
             }
         }
-        onDispose { bridge.release() }
+        onDispose {
+            bridge.release()
+            audioDecoder?.stop()
+            audioDecoder = null
+        }
     }
 
     fun saveFleet() {
@@ -438,7 +555,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                 symbol = pos.symbol,
                 path = p.path,
                 dest = p.dest,
-                via = if (gprs) "K10 GPRS" else "K10 APRS"
+                via = if (gprs) "手台 GPS" else "蓝牙 TNC"
             )
         lockedCall = call
         lockedStation = st
@@ -590,9 +707,24 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
         val view = mapView ?: return@LaunchedEffect
         if (panel != 0) return@LaunchedEffect
         if (myLat != null && myLon != null && !centeredOnMe && selectedCall == null) {
-            view.centerOn(myLat!!, myLon!!, 9.0)
+            // 进入 APRS 页即自动锁定当前位置并拉近
+            view.centerOn(myLat!!, myLon!!, 12.0)
             centeredOnMe = true
         }
+    }
+
+    // 搜索呼号：命中即自动锁定该呼号位置并拉近
+    var searchLockKey by remember { mutableStateOf("") }
+    LaunchedEffect(search, visibleStations.size, panel) {
+        if (panel != 0) return@LaunchedEffect
+        val q = search.trim().uppercase()
+        if (q.length < 3 || q == searchLockKey) return@LaunchedEffect
+        val hit = visibleStations.firstOrNull { it.call.equals(q, true) }
+            ?: visibleStations.firstOrNull { it.call.uppercase().startsWith("$q-") }
+            ?: visibleStations.firstOrNull { it.call.uppercase().startsWith(q) }
+            ?: return@LaunchedEffect
+        searchLockKey = q
+        selectFromList(hit)
     }
 
     LaunchedEffect(newBeaconCall) {
@@ -782,6 +914,130 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         mapView?.centerOn(st.lat, st.lon, max(mapView?.currentZoom() ?: 10.0, 10.0))
                     }
                 }
+                // 音频 TNC 开关（声卡收发 AFSK）：开启后下方悬浮显示音量条 / 频谱
+                GlassSquareButton("音", fontSize = 12.sp, active = audioOn) {
+                    if (audioOn) {
+                        stopAudioTnc()
+                    } else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO)
+                        == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        startAudioTnc()
+                    } else {
+                        recordPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+            }
+
+            // ---------- 音频 TNC 悬浮监视：音量条 + 频谱 ----------
+            if (audioOn) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 12.dp)
+                        .width(168.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(GlassBgSoft)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(GlassGreen))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "音频 TNC · 上传中",
+                            color = GlassText, fontSize = 10.sp, fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text("$audioRxCount", color = GlassAccent, fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF0B1220))
+                    ) {
+                        val bands = audioSpectrum
+                        val w = size.width
+                        val h = size.height
+                        if (bands.isEmpty()) {
+                            drawLine(
+                                color = Color(0xFF1E293B),
+                                start = Offset(0f, h - 2f),
+                                end = Offset(w, h - 2f),
+                                strokeWidth = 2f
+                            )
+                        } else {
+                            val n = bands.size
+                            val gap = w * 0.01f
+                            val bw = (w - gap * (n + 1)) / n
+                            for (i in 0 until n) {
+                                val v = bands[i].coerceIn(0f, 1f)
+                                val bh = (h - 4f) * v
+                                val x = gap + i * (bw + gap)
+                                val color = when {
+                                    v > 0.75f -> Color(0xFFF87171)
+                                    v > 0.45f -> Color(0xFFFBBF24)
+                                    else -> Color(0xFF38BDF8)
+                                }
+                                drawRoundRect(
+                                    color = color,
+                                    topLeft = Offset(x, h - bh - 2f),
+                                    size = Size(bw, bh.coerceAtLeast(2f)),
+                                    cornerRadius = CornerRadius(1.5f, 1.5f)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0x220F172A))
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(audioLevel.coerceIn(0f, 1f))
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (audioLevel > 0.6f) Color(0xFFF59E0B) else Color(0xFF0EA5E9))
+                            )
+                        }
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "${(audioLevel * 100).roundToInt()}%",
+                            color = GlassSub, fontSize = 9.sp, fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (audioBusy) Color(0x2238BDF8) else Color(0x1A0F172A))
+                            .clickable(enabled = !audioBusy) { transmitAudio() }
+                            .padding(vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            if (audioBusy) "发射中…" else "发射本机位置",
+                            color = GlassText, fontSize = 9.5.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (audioMsg.isNotBlank()) {
+                        Text(
+                            audioMsg,
+                            color = GlassSub, fontSize = 8.5.sp,
+                            maxLines = 2,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
+                    }
+                }
             }
 
             // ---------- 新信标提示 ----------
@@ -922,7 +1178,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Spacer(Modifier.width(5.dp))
                         GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
                         Spacer(Modifier.width(5.dp))
-                        GlassMiniButton("K10") { panel = 3; sheetExpanded = false }
+                        GlassMiniButton("蓝牙") { panel = 3; sheetExpanded = false }
                     }
                 } else {
                     val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -970,7 +1226,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             Spacer(Modifier.width(6.dp))
                             GlassMiniButton("上报") { panel = 2; sheetExpanded = false }
                             Spacer(Modifier.width(5.dp))
-                            GlassMiniButton("K10") { panel = 3; sheetExpanded = false }
+                            GlassMiniButton("蓝牙") { panel = 3; sheetExpanded = false }
                             Spacer(Modifier.width(6.dp))
                             GlassCircleButton("⌄", 34.dp, 16.sp) { sheetExpanded = false }
                         }
@@ -1064,7 +1320,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             text = when (panel) {
                                 1 -> "车队"
                                 2 -> "上报位置"
-                                else -> "K10 APRS读取"
+                                else -> "蓝牙手台 / 车台"
                             },
                             color = TextMain,
                             fontSize = 20.sp,
@@ -1074,7 +1330,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             text = when (panel) {
                                 1 -> "FLEET · LOCK MODE"
                                 2 -> "UPLOAD · POSITION"
-                                else -> "K10 APRS · BLUETOOTH READ"
+                                else -> "BLUETOOTH KISS TNC"
                             },
                             color = TextDim,
                             fontSize = 10.sp,
@@ -1231,12 +1487,12 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         SectionCard {
                             Column(Modifier.fillMaxWidth()) {
-                                Text("K10 APRS读取 / 音频信标", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                Text("蓝牙读取 K10 接收的 APRS 信息与手台 GPRS/GPS 定位；手台音频 APRS 信标解码", color = TextDim, fontSize = 10.sp)
+                                Text("蓝牙手台 / 车台 · 音频 TNC", color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text("蓝牙 KISS 读取手台/车台接收的 APRS 与 GPS 定位；声卡解调手台音频 AFSK 信标", color = TextDim, fontSize = 10.sp)
                                 Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SmallButton("K10 APRS读取") { panel = 3 }
-                                    SmallButton("音频接入") { onOpenRadio() }
+                                    SmallButton("蓝牙 TNC") { panel = 3 }
+                                    SmallButton("音频 TNC") { onOpenRadio() }
                                 }
                             }
                         }
@@ -1251,7 +1507,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                     ) {
                         SectionCard {
                             SectionTitle(
-                                "K10 APRS读取",
+                                "蓝牙手台 / 车台",
                                 trailing = if (bridge.isConnected()) "已连接" else "未连接"
                             )
                             Spacer(Modifier.height(6.dp))
@@ -1293,7 +1549,6 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                                     }
                                 }
                                 if (bridge.isConnected()) {
-                                    SmallButton("手动读取") { bridge.requestK10Read() }
                                     SmallButton("断开") {
                                         bridge.disconnect()
                                         btConnectedName = ""
@@ -1303,7 +1558,7 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3），读取电台内接收到的 APRS 信息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；连接后可点击「手动读取」立即拉取当前 APRS / 定位数据。也兼容经典蓝牙 SPP 与通用 BLE KISS TNC 模块，连接后自动发送 KISS 初始化参数并支持「KISS 发射」本机位置。首次使用请先在系统蓝牙配对，K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接。",
+                                "连接威诺 VR-N76 / N7600 等支持蓝牙 KISS TNC 的手台/车台：经典蓝牙 SPP 或 BLE 透传均可，连接后自动发送 KISS 初始化参数，电台接收到的 APRS 位置、消息与 GPS 定位会叠加到地图并上传同步。首次使用请先在系统蓝牙配对，并在手台上开启 APRS/KISS 输出。",
                                 color = TextDim, fontSize = 10.sp, lineHeight = 15.sp
                             )
                         }
@@ -1426,13 +1681,13 @@ fun AprsScreen(onBack: () -> Unit, onOpenRadio: () -> Unit) {
                         Spacer(Modifier.height(10.dp))
                         SectionCard {
                             SectionTitle(
-                                "K10 接收信息",
+                                "蓝牙 / 音频接收信息",
                                 trailing = "收包 $btRxCount · 台站 ${btStations.size}"
                             )
                             Spacer(Modifier.height(6.dp))
                             if (btPackets.isEmpty()) {
                                 Text(
-                                    "等待 K10 数据… 连接后读取到的 APRS 位置、消息与手台 GPRS/GPS 定位会显示在这里；位置信标会自动叠加到地图并上传服务端，点击列表项可单独定位并锁定查看。",
+                                    "等待数据… 蓝牙连接手台/车台或在地图页开启音频 TNC 后，接收到的 APRS 位置、消息与 GPS 定位会显示在这里；位置信标会自动叠加到地图并上传服务端，点击列表项可单独定位并锁定查看。",
                                     color = TextDim, fontSize = 10.5.sp, lineHeight = 15.sp
                                 )
                             } else {

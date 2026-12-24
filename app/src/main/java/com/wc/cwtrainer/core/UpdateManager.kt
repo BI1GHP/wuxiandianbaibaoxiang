@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import android.util.Log
+import com.wc.cwtrainer.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -144,7 +145,9 @@ object UpdateManager {
         val best = candidates.maxByOrNull { it.versionCode }!!
         Log.d(TAG, "best source=${best.source} tag=${best.versionName} " +
             "code=${best.versionCode} cur=$currentCode")
-        UpdateResult(best.versionCode > currentCode, info = best)
+        // 双保险：版本名与本机完全一致时视为最新，避免历史版本码编码差异误报
+        val sameName = best.versionName.trim().equals(BuildConfig.VERSION_NAME.trim(), ignoreCase = true)
+        UpdateResult(best.versionCode > currentCode && !sameName, info = best)
     }
 
     // ================== 自有更新接口 ==================
@@ -326,21 +329,24 @@ object UpdateManager {
     // ================== 版本号解析 ==================
 
     /**
-     * tag_name → 数字版本码。
+     * tag_name → 数字版本码，与 versionCode 编码规则保持一致：
+     * 三段式 = 主×1000 + 次×100 + 修订（V3.5.3 → 3503，V3.1.20 → 3120）；
+     * 两段式历史 tag = 主×100 + 次（V1.01 → 101）；
+     * 单段直接取值。
      *
-     * 历史规律：versionCode 与 tag 中的数字串一致（V3.1.20 → 3120）。
-     * 但三段式 tag 若修订段只写一位（如 V3.2.0），数字串会少一位变成 320，
-     * 小于真实 versionCode 3200，导致「永远检查不到更新」。
-     * 这里对三段式（含两个小数点）要求数字串至少 4 位，不足末尾补 0，
-     * 使 V3.2.0 → 3200、V3.2.1 → 3210，与 versionCode 递增一致；
-     * 两段式历史 tag（V1.01 → 101）保持原行为，不破坏旧版本比较。
+     * 旧实现按“数字串”整体补零（V3.5.3 → 3530），会把已是最新的版本判成更新，
+     * 导致 APP 启动后反复弹更新提示。
      */
     private fun parseVersionCode(tag: String): Int {
-        val digits = tag.filter { it.isDigit() }
-        val segCount = tag.count { it == '.' } + 1
-        val minLen = if (segCount >= 3) 4 else 3
-        val padded = digits.padEnd(minLen, '0')
-        return padded.toIntOrNull() ?: 0
+        val nums = tag.split(Regex("[^0-9]+"))
+            .filter { it.isNotBlank() }
+            .map { it.toIntOrNull() ?: 0 }
+        if (nums.isEmpty()) return 0
+        return when {
+            nums.size >= 3 -> nums[0] * 1000 + nums[1] * 100 + nums[2].coerceIn(0, 99)
+            nums.size == 2 -> nums[0] * 100 + nums[1].coerceIn(0, 99)
+            else -> nums[0]
+        }
     }
 
     // ================== 应用级更新流程状态 ==================

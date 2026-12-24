@@ -79,8 +79,8 @@ private data class UiAprsPacket(
 )
 
 /**
- * K10 APRS 读取（蓝牙读取电台接收的 APRS 信息与手台 GPRS/GPS 定位）
- * + 手台音频 APRS 信标解码上传 + 接收监视声音频谱。
+ * 蓝牙手台 / 车台（威诺 VR-N76 / N7600 等 KISS TNC）读取
+ * + 手台音频 APRS 信标解码上传（声卡 AFSK 收发）+ 接收监视声音频谱。
  */
 @Composable
 fun RadioAprsScreen(onBack: () -> Unit) {
@@ -186,7 +186,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
 
             override fun onPacketInfo(pkt: BtAprsPacket) {
                 scope.launch {
-                    val src = if (pkt.dest == "NMEA" || pkt.dest == "K10-GPS") "K10 GPRS" else "K10 APRS"
+                    val src = if (pkt.dest == "NMEA") "手台 GPS" else "蓝牙"
                     addPacket(pkt, src)
                 }
             }
@@ -239,7 +239,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title = "K10 APRS读取 / 音频APRS", subtitle = "K10 READ · AUDIO APRS", onBack = onBack)
+        ScreenHeader(title = "蓝牙手台 / 车台 · 音频TNC", subtitle = "BLUETOOTH KISS · AUDIO AFSK", onBack = onBack)
 
         Row(
             modifier = Modifier
@@ -247,8 +247,8 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            TabPill("K10 APRS读取", tab == 0, Modifier.weight(1f)) { tab = 0 }
-            TabPill("手台音频信标", tab == 1, Modifier.weight(1f)) { tab = 1 }
+            TabPill("蓝牙手台 / 车台", tab == 0, Modifier.weight(1f)) { tab = 0 }
+            TabPill("音频 TNC（声卡）", tab == 1, Modifier.weight(1f)) { tab = 1 }
         }
 
         Column(
@@ -273,7 +273,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                     CheckRow("IGATE 转发", igate) { igate = it }
                 }
                 Text(
-                    text = "蓝牙连接泉盛 UV-K10 Pro（BLE 服务 FF12 / 通知 FFF3，私有 AB CD 帧），读取电台内接收到的 APRS 位置、消息与手台 GPRS/GPS 定位数据，自动叠加到 APRS 地图并上传同步；同时兼容经典蓝牙 SPP 与通用 BLE 透传设备（APRS 文本 / KISS 帧 / NMEA），连接后自动发送 KISS 初始化参数。K10 Pro 请先在机身开启当前信道 APRS 接收并调到 APRS 频率，且不要与原厂 APP 同时连接；IGATE 转发需服务端配置 APRS_PASSCODE。",
+                    text = "连接威诺 VR-N76 / N7600 等支持蓝牙 KISS TNC 的手台/车台：经典蓝牙 SPP 与 BLE 透传均可，连接后自动发送 KISS 初始化参数，电台接收到的 APRS 位置、消息与 GPS 定位会叠加到地图并上传同步。首次使用请先在系统蓝牙配对，并在手台上开启 APRS/KISS 输出；IGATE 转发需服务端配置 APRS_PASSCODE。",
                     color = TextDim, fontSize = 10.sp, lineHeight = 15.sp,
                     modifier = Modifier.padding(top = 6.dp)
                 )
@@ -283,7 +283,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
 
             if (tab == 0) {
                 SectionCard {
-                    SectionTitle("K10 APRS读取")
+                    SectionTitle("蓝牙手台 / 车台")
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton("刷新已配对", Modifier.weight(1f)) {
@@ -341,9 +341,6 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ActionButton("手动读取", Modifier.weight(1f)) {
-                            bridge.requestK10Read()
-                        }
                         ActionButton("断开连接", Modifier.weight(1f)) {
                             bridge.disconnect()
                             connectedName = ""
@@ -353,10 +350,10 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                 }
             } else {
                 SectionCard {
-                    SectionTitle("手台音频 APRS")
+                    SectionTitle("音频 TNC（声卡 AFSK）")
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "把手机麦克风靠近手台喇叭，手台用 APRS 发射时点击开始监听，自动解调 1200bps AFSK 信标并上传位置；监听时实时监视接收情况声音频谱。",
+                        text = "把手机麦克风靠近手台喇叭，手台用 APRS 发射时点击开始监听，自动解调 1200bps AFSK 信标并上传位置；监听时实时监视接收情况声音频谱。地图页右侧「音」按钮也可直接开关音频 TNC 并悬浮显示频谱。",
                         color = TextDim, fontSize = 11.sp, lineHeight = 16.sp
                     )
                     Spacer(Modifier.height(8.dp))
@@ -466,7 +463,7 @@ fun RadioAprsScreen(onBack: () -> Unit) {
                 SectionTitle("接收到的 APRS 信息", trailing = "${packets.size} 条")
                 Spacer(Modifier.height(6.dp))
                 if (packets.isEmpty()) {
-                    Text("暂无信息。连接 K10 或开始音频监听后，读取/解调到的 APRS 位置、消息与手台 GPRS/GPS 定位会显示在这里。", color = TextDim, fontSize = 11.sp)
+                    Text("暂无信息。连接蓝牙手台/车台或开始音频监听后，读取/解调到的 APRS 位置、消息与 GPS 定位会显示在这里。", color = TextDim, fontSize = 11.sp)
                 } else {
                     packets.forEach { item ->
                         val p = item.pos

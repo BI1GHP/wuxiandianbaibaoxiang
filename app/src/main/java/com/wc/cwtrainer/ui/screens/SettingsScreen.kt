@@ -661,7 +661,8 @@ private fun CheckForUpdateButton() {
     val ctx = LocalContext.current
     // 状态放在 UpdateManager 里，离开设置页/重组都不会丢，也不会取消下载协程
     val flow by UpdateManager.flow.collectAsState()
-    val versionCode = remember { BuildConfig.VERSION_NAME.filter { it.isDigit() }.toIntOrNull() ?: 0 }
+    // 直接用 Gradle 注入的 versionCode（3503），不要从版本名里抠数字（V3.5.3 会变成 353）
+    val versionCode = remember { BuildConfig.VERSION_CODE }
     val status = flow.status
     val message = flow.message
     val isClickable = status != "checking" && status != "downloading" && status != "installing"

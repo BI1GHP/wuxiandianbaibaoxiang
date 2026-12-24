@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
                 // 弹窗在下载/安装/出错期间保持打开，便于展示进度与重试
                 val uStatus = updateFlow.status
                 val showUpdateDialog = newVersion != null && newVersion != promptedVersion &&
+                    !newVersion.equals(BuildConfig.VERSION_NAME, ignoreCase = true) &&
                     (uStatus == "new" || uStatus == "downloading" || uStatus == "installing" || uStatus == "error")
                 if (showUpdateDialog && newVersion != null) {
                     val busy = uStatus == "downloading" || uStatus == "installing"
