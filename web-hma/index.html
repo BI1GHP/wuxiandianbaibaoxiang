@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/icons/logo-48.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/logo-180.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#F2D9A8" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="蛤蟆HAM宝典" />
+    <meta
+      name="description"
+      content="蛤蟆HAM宝典：面向业余无线电爱好者的 CW 听抄练习、背码训练、赛事听抄模拟、CW 翻译器、通联手册与操作证在线题库。"
+    />
+    <title>蛤蟆HAM宝典 · 业余无线电研习平台</title>
+    <script>
+      (function () {
+        function apply() {
+          try {
+            var t = localStorage.getItem('hma.theme') || 'frog'
+            var r = document.documentElement
+            if (t === 'field') {
+              if (r.dataset.theme) delete r.dataset.theme
+            } else if (r.dataset.theme !== t) {
+              r.dataset.theme = t
+            }
+          } catch (e) {}
+        }
+        apply()
+        document.addEventListener('DOMContentLoaded', apply)
+        setTimeout(apply, 300)
+        new MutationObserver(apply).observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['data-theme'],
+        })
+      })()
+    </script>
+    <style>#ham-splash-mask{z-index:99999;background:#f2bc5b;transition:opacity .45s,visibility .45s;position:fixed;inset:0}#ham-splash-mask iframe{border:0;width:100%;height:100%;display:block}#ham-splash-mask.hide{opacity:0;visibility:hidden;pointer-events:none}body.ham-locked{overflow:hidden}</style>
+    <script type="module" crossorigin src="/assets/index-tmdUDXek.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-SntVSgeZ.css">
+    <!-- 站点公告栏 + 站长信箱（notice.js 自带样式；SPA 重建后需保留本行） -->
+    <script src="/notice.js?v=20261225e" defer></script>
+  </head>
+  <body>
+    <div id="ham-splash-mask"><iframe src="/splash/index.html" title="蛤蟆HAM宝典启动封面"></iframe></div>
+    <script>
+      (function(){
+        var mask=document.getElementById('ham-splash-mask'), KEY='ham_splash_seen';
+        if(sessionStorage.getItem(KEY)==='1'){ mask.remove(); return; }
+        document.body.classList.add('ham-locked');
+        function close(){
+          sessionStorage.setItem(KEY,'1');
+          mask.classList.add('hide');
+          document.body.classList.remove('ham-locked');
+          setTimeout(function(){ mask.remove(); },500);
+        }
+        window.addEventListener('message',function(e){
+          if(e.data && e.data.type==='ham-splash-enter') close();
+        });
+      })();
+    </script>
+    <div id="app"></div>
+    <style>
+      #locFab{position:fixed;right:14px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:9000;
+        display:flex;align-items:center;gap:7px;height:38px;padding:0 15px 0 12px;border-radius:19px;
+        font:600 13px/1 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+        color:#3a2a12;text-decoration:none;cursor:pointer;
+        background:linear-gradient(180deg,#F7E3B8,#EBCB90);
+        border:1px solid rgba(160,120,60,.35);
+        box-shadow:0 8px 22px rgba(120,84,24,.28),inset 0 1px 0 rgba(255,255,255,.6);
+        transition:transform .18s,box-shadow .18s;-webkit-tap-highlight-color:transparent}
+      #locFab:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(120,84,24,.35)}
+      #locFab:active{transform:translateY(0) scale(.97)}
+      #locFab svg{width:16px;height:16px;flex:0 0 auto}
+      @media (max-width:520px){#locFab{bottom:calc(112px + env(safe-area-inset-bottom));height:36px;font-size:12.5px}}
+    </style>
+    <a id="locFab" href="/solar/?fly=1" role="button" title="定位到我所在位置，查看当地卫星影像">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
+      <span>我的位置</span>
+    </a>
+    <script>
+      (function () {
+        var fab = document.getElementById('locFab');
+        if (!fab) return;
+        var label = fab.querySelector('span');
+        var busy = false;
+        function go(lat, lon) {
+          var u = '/solar/?fly=1';
+          if (lat != null && lon != null) u += '&lat=' + Number(lat).toFixed(5) + '&lon=' + Number(lon).toFixed(5);
+          location.href = u;
+        }
+        function byIp() {
+          fetch('/geo', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+            if (j && j.status === 'success' && isFinite(j.lat) && isFinite(j.lon)) go(j.lat, j.lon);
+            else go(null, null);
+          }).catch(function () { go(null, null); });
+        }
+        fab.addEventListener('click', function (e) {
+          e.preventDefault();
+          if (busy) return;
+          busy = true;
+          label.textContent = '定位中…';
+          if (!navigator.geolocation) { byIp(); return; }
+          var done = false;
+          navigator.geolocation.getCurrentPosition(
+            function (p) { if (done) return; done = true; go(p.coords.latitude, p.coords.longitude); },
+            function () { if (done) return; done = true; byIp(); },
+            { enableHighAccuracy: false, timeout: 5000, maximumAge: 600000 }
+          );
+          setTimeout(function () { if (!done) { done = true; byIp(); } }, 5600);
+        });
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>蛤蟆HAM宝典 · 运营数据</title>
+<style>
+  :root {
+    --bg: #12161c;
+    --surface: #1e242d;
+    --surface2: #0c1015;
+    --line: #2a3240;
+    --amber: #ffc857;
+    --green: #3ddc97;
+    --blue: #6cb6ff;
+    --red: #ff7b72;
+    --text: #e6edf7;
+    --dim: #7a8599;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1200px 600px at 50% -10%, #1b2530, var(--bg) 60%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 28px 16px 56px;
+  }
+  .wrap { width: 100%; max-width: 980px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 9px; letter-spacing: 2px; color: var(--dim);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .led { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(61,220,151,.8); }
+  h1 { margin: 8px 0 0; font-size: 22px; letter-spacing: 2px; }
+  .sub { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  a { color: var(--amber); text-decoration: none; font-size: 12px; }
+  .plate {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; margin-top: 16px; position: relative;
+  }
+  .plate::before, .plate::after {
+    content: ""; position: absolute; width: 6px; height: 6px; border-radius: 50%;
+    background: #3a4350; top: 10px;
+  }
+  .plate::before { left: 10px; }
+  .plate::after { right: 10px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  input[type=password], select {
+    background: var(--surface2); border: 1px solid var(--line); border-radius: 10px;
+    color: var(--text); padding: 10px 12px; font-size: 13px; outline: none; min-width: 0;
+  }
+  input[type=password] { flex: 1; }
+  button {
+    background: var(--amber); color: #1a1408; border: 0; border-radius: 10px;
+    padding: 10px 16px; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  button.ghost { background: transparent; color: var(--dim); border: 1px solid var(--line); font-weight: 400; }
+  .err { color: var(--red); font-size: 12px; margin-top: 8px; min-height: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 16px; }
+  .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .kpi .label { color: var(--dim); font-size: 11px; letter-spacing: 1px; }
+  .kpi .value { font-size: 24px; font-weight: 700; margin-top: 6px; font-family: var(--mono); }
+  .kpi .hint { color: var(--dim); font-size: 11px; margin-top: 2px; }
+  .chart-title { font-size: 13px; color: var(--text); margin: 0 0 10px; letter-spacing: 1px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--dim); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  svg { display: block; width: 100%; height: auto; }
+  .bars { display: flex; flex-direction: column; gap: 8px; }
+  .bar { display: grid; grid-template-columns: 88px 1fr 48px; gap: 10px; align-items: center; font-size: 12px; }
+  .bar .name { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar .track { background: var(--surface2); border-radius: 6px; height: 10px; overflow: hidden; }
+  .bar .fill { height: 100%; background: linear-gradient(90deg, #ffc85788, var(--amber)); border-radius: 6px; }
+  .bar .num { text-align: right; font-family: var(--mono); color: var(--text); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  .foot { color: var(--dim); font-size: 11px; margin-top: 18px; line-height: 1.7; }
+  .icp { text-align: center; color: var(--dim); font-size: 11px; margin-top: 18px; letter-spacing: .5px; }
+  .icp a { color: var(--amber); font-size: 11px; text-decoration: none; }
+  .icp a:hover { text-decoration: underline; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <div class="eyebrow"><span class="led"></span>ANALYTICS · HAMA</div>
+      <h1>运营数据</h1>
+      <div class="sub">下载 · 新增 · 更新 · 活跃 · 功能使用</div>
+    </div>
+    <div class="row">
+      <a href="/cw-sync/admin.html">← 返回管理后台</a>
+    </div>
+  </div>
+
+  <div class="plate" id="loginPlate">
+    <div class="row">
+      <input id="pw" type="password" placeholder="管理员密码" autocomplete="current-password" />
+      <button onclick="login()">登录</button>
+    </div>
+    <div class="err" id="loginErr"></div>
+  </div>
+
+  <div id="board" class="hidden">
+    <div class="row" style="margin-top:16px">
+      <select id="days" onchange="load()">
+        <option value="7">最近 7 天</option>
+        <option value="14" selected>最近 14 天</option>
+        <option value="30">最近 30 天</option>
+        <option value="90">最近 90 天</option>
+      </select>
+      <button class="ghost" onclick="load()">刷新</button>
+      <button class="ghost" onclick="logout()">退出</button>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="plate">
+      <div class="chart-title">每日趋势</div>
+      <div class="legend">
+        <span><i style="background:#ffc857"></i>下载</span>
+        <span><i style="background:#3ddc97"></i>新增</span>
+        <span><i style="background:#6cb6ff"></i>更新</span>
+        <span><i style="background:#ff7b72"></i>活跃</span>
+      </div>
+      <svg id="trend" viewBox="0 0 900 260" preserveAspectRatio="none"></svg>
+    </div>
+
+    <div class="grid2">
+      <div class="plate">
+        <div class="chart-title">功能使用</div>
+        <div class="bars" id="features"></div>
+      </div>
+      <div class="plate">
+        <div class="chart-title">版本分布</div>
+        <div class="bars" id="versions"></div>
+      </div>
+    </div>
+
+    <div class="plate">
+      <div class="chart-title">下载渠道</div>
+      <div class="bars" id="channels"></div>
+    </div>
+
+    <div class="plate">
+      <div class="chart-title">下载地区</div>
+      <div class="bars" id="regions"></div>
+    </div>
+
+    <div class="foot">
+      统计口径：下载 = /download/latest 请求；新增 = 首次 app_start；更新 = update_installed；活跃 = 当日有上报的安装 ID。
+      地区按下载 IP 归属省份统计（离线 IP 库，同一 IP 只查询一次）；内网或库外 IP 归为「未知」。
+    </div>
+  </div>
+  <div class="icp"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2026091985号-1</a></div>
+</div>
+
+<script>
+const TOKEN_KEY = 'cw_admin_token';
+const FEATURE_NAMES = {
+  copy: '听抄练习', learn: '学习模式', contest: '赛事听抄', accent: '口音训练',
+  coach: '教练板', translator: 'CW 翻译器', handbook: '通联手册', exam: '模拟考试'
+};
+
+function token() { return localStorage.getItem(TOKEN_KEY) || ''; }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function login() {
+  const pw = document.getElementById('pw').value;
+  const err = document.getElementById('loginErr');
+  err.textContent = '';
+  if (!pw) { err.textContent = '请输入管理员密码'; return; }
+  try {
+    const r = await fetch('/cw-sync/api/admin/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    });
+    const j = await r.json();
+    if (!j.ok) { err.textContent = j.error || '登录失败'; return; }
+    localStorage.setItem(TOKEN_KEY, j.token);
+    document.getElementById('pw').value = '';
+    showBoard();
+    load();
+  } catch (e) {
+    err.textContent = '网络错误：' + e.message;
+  }
+}
+
+function logout() {
+  localStorage.removeItem(TOKEN_KEY);
+  document.getElementById('board').classList.add('hidden');
+  document.getElementById('loginPlate').classList.remove('hidden');
+}
+
+function showBoard() {
+  document.getElementById('loginPlate').classList.add('hidden');
+  document.getElementById('board').classList.remove('hidden');
+}
+
+async function load() {
+  const days = document.getElementById('days').value;
+  try {
+    const r = await fetch('/cw-sync/api/admin/analytics?days=' + days, {
+      headers: { 'x-admin-token': token() }
+    });
+    if (r.status === 401) { logout(); return; }
+    const j = await r.json();
+    if (!j.ok) return;
+    render(j);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function render(d) {
+  const t = d.totals || {};
+  const avgSec = d.sessions && d.sessions.avgMs ? Math.round(d.sessions.avgMs / 1000) : 0;
+  const kpis = [
+    ['下载量', t.downloads || 0, '最近 ' + d.days + ' 天'],
+    ['新增用户', t.newInstalls || 0, '首启安装 ID'],
+    ['更新量', t.updates || 0, '版本升级次数'],
+    ['活跃用户', t.activeUsers || 0, '去重安装 ID'],
+    ['平均时长', avgSec ? avgSec + 's' : '—', '单次会话'],
+    ['独立 IP', t.downloadIps || 0, '下载来源']
+  ];
+  document.getElementById('kpis').innerHTML = kpis.map(k =>
+    '<div class="kpi"><div class="label">' + k[0] + '</div><div class="value">' + k[1] + '</div><div class="hint">' + k[2] + '</div></div>'
+  ).join('');
+
+  drawTrend(d.daily || []);
+  drawBars('features', (d.features || []).map(x => ({ name: FEATURE_NAMES[x.name] || x.name, count: x.count })));
+  drawBars('versions', d.versions || []);
+  drawBars('channels', (d.channels || []).map(x => ({ name: x.name === '直接' ? '直接访问' : x.name, count: x.count })));
+  drawBars('regions', d.regions || []);
+}
+
+function drawTrend(daily) {
+  const svg = document.getElementById('trend');
+  const W = 900, H = 260, L = 36, R = 12, T = 12, B = 26;
+  const iw = W - L - R, ih = H - T - B;
+  const series = [
+    { key: 'downloads', color: '#ffc857' },
+    { key: 'installs', color: '#3ddc97' },
+    { key: 'updates', color: '#6cb6ff' },
+    { key: 'dau', color: '#ff7b72' }
+  ];
+  let max = 1;
+  daily.forEach(d => series.forEach(s => { max = Math.max(max, d[s.key] || 0) }));
+  const n = Math.max(daily.length - 1, 1);
+  const x = i => L + (iw * i) / n;
+  const y = v => T + ih - (ih * v) / max;
+
+  let out = '';
+  for (let g = 0; g <= 4; g++) {
+    const gy = T + (ih * g) / 4;
+    const val = Math.round(max * (4 - g) / 4);
+    out += '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy + '" stroke="#2a3240" stroke-width="1"/>';
+    out += '<text x="' + (L - 6) + '" y="' + (gy + 4) + '" fill="#7a8599" font-size="10" text-anchor="end">' + val + '</text>';
+  }
+  const step = Math.ceil(daily.length / 7);
+  daily.forEach((d, i) => {
+    if (i % step === 0 || i === daily.length - 1) {
+      out += '<text x="' + x(i) + '" y="' + (H - 8) + '" fill="#7a8599" font-size="10" text-anchor="middle">' + esc(d.date.slice(5)) + '</text>';
+    }
+  });
+  series.forEach(s => {
+    const pts = daily.map((d, i) => x(i) + ',' + y(d[s.key] || 0)).join(' ');
+    out += '<polyline fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" points="' + pts + '"/>';
+    daily.forEach((d, i) => {
+      out += '<circle cx="' + x(i) + '" cy="' + y(d[s.key] || 0) + '" r="2.5" fill="' + s.color + '"/>';
+    });
+  });
+  svg.innerHTML = out;
+}
+
+function drawBars(id, items) {
+  const el = document.getElementById(id);
+  if (!items || !items.length) {
+    el.innerHTML = '<div style="color:#7a8599;font-size:12px">暂无数据</div>';
+    return;
+  }
+  const max = Math.max(...items.map(i => i.count), 1);
+  el.innerHTML = items.slice(0, 10).map(i =>
+    '<div class="bar"><div class="name">' + esc(i.name) + '</div>' +
+    '<div class="track"><div class="fill" style="width:' + Math.max(3, (i.count / max) * 100) + '%"></div></div>' +
+    '<div class="num">' + i.count + '</div></div>'
+  ).join('');
+}
+
+document.getElementById('pw').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+if (token()) { showBoard(); load(); } else { document.getElementById('loginPlate').classList.remove('hidden'); }
+</script>
+</body>
+</html>

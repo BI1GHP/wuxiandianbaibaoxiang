@@ -22,6 +22,15 @@
  *   POST /api/admin/grant        { username, days } 给账号开通 / 取消会员
  *   POST /api/admin/codes        { days, count } 批量生成兑换码
  *   GET  /api/admin/codes        兑换码列表与使用情况
+ *   GET  /api/admin/accounts     注册用户统计 + 列表（需 x-admin-token，q / page / size / sort）
+ *   POST /api/admin/accounts/action  { action: 'setMember'|'resetPassword'|'disable'|'enable'|'delete', id }
+ *   GET  /api/notices            站点公告（网站公告公开；会员公告需会员 Bearer）
+ *   GET  /api/admin/notices      全部公告（需 x-admin-token）
+ *   POST /api/admin/notices      { action: 'save'|'toggle'|'delete', id, text, scope, level, startAt, endAt }
+ *   POST /api/inbox/send         { name, contact, subject, content } 站长信箱来信，返回编号
+ *   GET  /api/inbox/thread?id=INXXXXXX  凭编号查看回信
+ *   GET  /api/admin/inbox        全部来信（需 x-admin-token）
+ *   POST /api/admin/inbox        { action: 'read'|'reply'|'close'|'reopen'|'delete', id, text }
  *   GET  /health                健康检查
  *   GET  /                      网页同步页
  *   GET  /admin.html            管理后台
@@ -34,7 +43,7 @@
 import http from 'node:http'
 import net from 'node:net'
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
-import { mkdir, readdir, readFile, unlink, writeFile, stat } from 'node:fs/promises'
+import { mkdir, readdir, readFile, unlink, writeFile, stat, appendFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -64,6 +73,96 @@ const DEFAULT_MEMBER = { enabled: false, price: 18, updatedAt: 0 }
 
 /** 兑换码（卡密）：支付渠道接入前的开通方式 */
 const CODES_FILE = path.join(DATA_DIR, 'codes.json')
+
+/** APP 下载记录（每行一条 JSON），供管理后台的访问统计读取 */
+const ANALYTICS_DIR = path.join(DATA_DIR, 'analytics')
+const DOWNLOADS_FILE = path.join(ANALYTICS_DIR, 'downloads.jsonl')
+
+/** 取真实客户端 IP：反代后 req.socket 是 127.0.0.1，优先用 X-Real-IP / X-Forwarded-For */
+function clientIp(req) {
+  const real = String(req.headers['x-real-ip'] || '').trim()
+  if (real) return real
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  if (fwd) return fwd
+  return req.socket?.remoteAddress || 'unknown'
+}
+
+/** 追加一条下载记录（失败不影响下载本身） */
+function noteDownload(rec) {
+  const line = JSON.stringify(rec) + '\n'
+  mkdir(ANALYTICS_DIR, { recursive: true })
+    .then(() => appendFile(DOWNLOADS_FILE, line, { encoding: 'utf8', mode: 0o600 }))
+    .catch(() => {})
+}
+
+/** 读取一段时间内的下载记录 */async function readDownloads(sinceMs) {
+  let text = ''
+  try {
+    text = await readFile(DOWNLOADS_FILE, 'utf8')
+  } catch {
+    return []
+  }
+  const list = []
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    let rec
+    try {
+      rec = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (!rec) continue
+    // 兼容旧版字段名 ts（V3.1.x 时期的下载记录）
+    const t = Number(rec.t ?? rec.ts) || 0
+    if (t < sinceMs) continue
+    rec.t = t
+    list.push(rec)
+  }
+  return list
+}
+
+/** 追加一条 APP 埋点（按天分文件）。早期版本叫 telemetry-YYYY-MM-DD.jsonl，保持兼容 */
+function noteTelemetry(rec) {
+  const file = path.join(ANALYTICS_DIR, 'telemetry-' + dayKey(rec.t) + '.jsonl')
+  const line = JSON.stringify(rec) + '\n'
+  mkdir(ANALYTICS_DIR, { recursive: true })
+    .then(() => appendFile(file, line, { encoding: 'utf8', mode: 0o600 }))
+    .catch(() => {})
+}
+
+/** 读取全部埋点记录（含历史 telemetry-*.jsonl） */
+async function readTelemetry() {
+  let names = []
+  try {
+    names = await readdir(ANALYTICS_DIR)
+  } catch {
+    return []
+  }
+  const out = []
+  for (const name of names) {
+    if (!name.startsWith('telemetry-') || !name.endsWith('.jsonl')) continue
+    let text = ''
+    try {
+      text = await readFile(path.join(ANALYTICS_DIR, name), 'utf8')
+    } catch {
+      continue
+    }
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue
+      try {
+        const rec = JSON.parse(line)
+        if (!rec){
+          continue
+        }
+        rec.t = Number(rec.t ?? rec.ts) || 0
+        out.push(rec)
+      } catch {
+        // 跳过坏行
+      }
+    }
+  }
+  return out
+}
 
 /** 网页版左下角「在线 / 累计访客」统计（按浏览器 vid 去重） */
 const WEB_STATS_FILE = path.join(DATA_DIR, 'web-visitors.json')
@@ -465,6 +564,97 @@ function newRedeemCode() {
 /** 用户输入容错：去掉空格、横线与大小写差异 */
 function normalizeCode(raw) {
   return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+// —— 站点公告：网站公告（公开） / 会员公告（仅登录会员可见） ——
+
+const NOTICE_FILE = path.join(DATA_DIR, 'notices.json')
+const NOTICE_SCOPES = new Set(['site', 'member'])
+const NOTICE_LEVELS = new Set(['info', 'important', 'warning'])
+
+async function readNotices() {
+  try {
+    const raw = JSON.parse(await readFile(NOTICE_FILE, 'utf8'))
+    return Array.isArray(raw?.items) ? raw.items : []
+  } catch {
+    return []
+  }
+}
+
+async function writeNotices(items) {
+  await writeFile(NOTICE_FILE, JSON.stringify({ items, updatedAt: Date.now() }), {
+    encoding: 'utf8',
+    mode: 0o600
+  })
+}
+
+/** 是否在展示期内：启用 + 已到开始时间 + 未过结束时间（0 表示不限） */
+function noticeActive(item, stamp) {
+  if (!item || !item.enabled) return false
+  const start = Number(item.startAt) || 0
+  const end = Number(item.endAt) || 0
+  if (start && start > stamp) return false
+  if (end && end <= stamp) return false
+  return true
+}
+
+function publicNotice(item) {
+  return {
+    id: String(item.id || ''),
+    scope: item.scope === 'member' ? 'member' : 'site',
+    level: NOTICE_LEVELS.has(item.level) ? item.level : 'info',
+    text: String(item.text || ''),
+    createdAt: Number(item.createdAt) || 0,
+    startAt: Number(item.startAt) || 0,
+    endAt: Number(item.endAt) || 0
+  }
+}
+
+// —— 站长信箱：用户来信 + 后台回信 ——
+
+const INBOX_FILE = path.join(DATA_DIR, 'inbox.json')
+const INBOX_MAX = 1000
+
+async function readInbox() {
+  try {
+    const raw = JSON.parse(await readFile(INBOX_FILE, 'utf8'))
+    return Array.isArray(raw?.items) ? raw.items : []
+  } catch {
+    return []
+  }
+}
+
+async function writeInbox(items) {
+  await writeFile(INBOX_FILE, JSON.stringify({ items, updatedAt: Date.now() }), {
+    encoding: 'utf8',
+    mode: 0o600
+  })
+}
+
+/** 来信编号：IN + 6 位易读字符，用户凭编号查回信 */
+function newInboxId(items) {
+  const used = new Set(items.map((item) => String(item.id || '').toUpperCase()))
+  for (let i = 0; i < 80; i++) {
+    let id = 'IN'
+    for (let n = 0; n < 6; n++) id += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
+    if (!used.has(id)) return id
+  }
+  return 'IN' + Date.now().toString(36).toUpperCase().slice(-6)
+}
+
+function publicInbox(item) {
+  return {
+    id: String(item.id || ''),
+    name: String(item.name || ''),
+    subject: String(item.subject || ''),
+    content: String(item.content || ''),
+    createdAt: Number(item.createdAt) || 0,
+    status: String(item.status || 'new'),
+    replies: (Array.isArray(item.replies) ? item.replies : []).map((reply) => ({
+      text: String(reply.text || ''),
+      at: Number(reply.at) || 0
+    }))
+  }
 }
 
 // —— 教练看板：从备份 JSON 中抽取进度摘要（不落盘、不返回完整备份） ——
@@ -1848,6 +2038,50 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, service: 'cw-sync', time: Date.now() })
     }
 
+    // ---------- APP 下载入口：先记一条下载记录，再 302 到真实 APK ----------
+    if (pathname === '/download/latest' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const ver = String(url.searchParams.get('v') || '').slice(0, 24)
+      const channel = (String(url.searchParams.get('src') || url.searchParams.get('channel') || '直接').slice(0, 24) || '直接')
+      noteDownload({
+        t: Date.now(),
+        ip: clientIp(req),
+        ua: String(req.headers['user-agent'] || '').slice(0, 180),
+        version: ver,
+        channel
+      })
+      const target = ver ? '/download/latest.apk?v=' + encodeURIComponent(ver) : '/download/latest.apk'
+      res.writeHead(302, { location: target, 'cache-control': 'no-store', ...CORS })
+      return res.end()
+    }
+
+    // ---------- APP 埋点：首启安装 / 版本更新 / 使用时长 ----------
+    if (pathname === '/api/telemetry' && req.method === 'POST') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁' })
+      const raw = await readBody(req)
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+      const installId = String(body?.installId || '').slice(0, 64)
+      const event = String(body?.event || '').slice(0, 32)
+      if (!installId || !event) return send(res, 400, { ok: false, error: '缺少 installId / event' })
+      noteTelemetry({
+        t: Number(body?.ts) || Date.now(),
+        installId,
+        event,
+        versionCode: Number(body?.versionCode) || 0,
+        versionName: String(body?.versionName || '').slice(0, 24),
+        model: String(body?.model || '').slice(0, 48),
+        os: String(body?.os || '').slice(0, 48),
+        durationMs: Number(body?.durationMs) || 0,
+        toVersion: String(body?.toVersion || '').slice(0, 24),
+        ip: clientIp(req)
+      })
+      return send(res, 200, { ok: true })
+    }
+
     // ---------- 卫星 TLE（?group=stations 返回载人航天器） ----------
     if (pathname === '/api/sat/tle' && req.method === 'GET') {
       const group = url.searchParams.get('group') === 'stations' ? 'stations' : 'amateur'
@@ -2504,6 +2738,73 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, username: record.username, days, memberUntil })
     }
 
+    // —— 站点公告：网站公告公开返回，会员公告仅对登录会员返回 ——
+    if (pathname === '/api/notices' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const stamp = Date.now()
+      const active = (await readNotices()).filter((item) => noticeActive(item, stamp))
+      let isMember = false
+      if (String(req.headers.authorization || '').startsWith('Bearer ')) {
+        const identity = await identityFromRequest(req)
+        isMember = Boolean(identity && Number(identity.memberUntil || 0) > stamp)
+      }
+      const site = active
+        .filter((item) => item.scope !== 'member')
+        .map(publicNotice)
+        .sort((a, b) => b.createdAt - a.createdAt)
+      const member = isMember
+        ? active
+            .filter((item) => item.scope === 'member')
+            .map(publicNotice)
+            .sort((a, b) => b.createdAt - a.createdAt)
+        : []
+      return send(res, 200, { ok: true, isMember, site, member, time: stamp })
+    }
+
+    // —— 站长信箱：用户来信 ——
+    if (pathname === '/api/inbox/send' && req.method === 'POST') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const raw = await readBody(req)
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+      const content = String(body?.content || '').trim()
+      if (content.length < 5) return send(res, 400, { ok: false, error: '来信内容至少 5 个字' })
+      if (content.length > 2000) return send(res, 400, { ok: false, error: '来信内容最多 2000 字' })
+
+      const items = await readInbox()
+      const item = {
+        id: newInboxId(items),
+        name: String(body?.name || '').trim().slice(0, 40),
+        contact: String(body?.contact || '').trim().slice(0, 80),
+        subject: String(body?.subject || '').trim().slice(0, 60),
+        content,
+        createdAt: Date.now(),
+        ip,
+        status: 'new',
+        replies: []
+      }
+      items.unshift(item)
+      if (items.length > INBOX_MAX) items.length = INBOX_MAX
+      await writeInbox(items)
+      return send(res, 200, { ok: true, id: item.id, createdAt: item.createdAt })
+    }
+
+    // —— 站长信箱：凭编号查看回信 ——
+    if (pathname === '/api/inbox/thread' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const id = String(url.searchParams.get('id') || '').trim().toUpperCase()
+      if (!/^IN[A-Z0-9]{4,12}$/.test(id)) {
+        return send(res, 400, { ok: false, error: '来信编号格式不正确' })
+      }
+      const item = (await readInbox()).find((one) => String(one.id || '').toUpperCase() === id)
+      if (!item) return send(res, 404, { ok: false, error: '没有找到该编号的来信' })
+      return send(res, 200, { ok: true, item: publicInbox(item) })
+    }
+
     // —— 管理后台 ——
     if (pathname === '/api/admin/login' && req.method === 'POST') {
       if (blocked(ip)) {
@@ -2540,6 +2841,103 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, ...(await readMemberConfig()) })
     }
 
+    // 访问统计：APP 下载量 / 独立 IP / 渠道 + 逐日趋势
+    if (pathname === '/api/admin/analytics' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days')) || 7))
+      const now = Date.now()
+      const since = now - (days - 1) * 86_400_000 - 8 * 3_600_000
+      const records = await readDownloads(since)
+      const allRecords = await readDownloads(0)
+
+      const daily = new Map()
+      for (let i = days - 1; i >= 0; i--) {
+        const key = dayKey(now - i * 86_400_000)
+        daily.set(key, { date: key, downloads: 0, installs: 0, updates: 0, dau: 0 })
+      }
+      const ips = new Set()
+      const channels = new Map()
+      for (const rec of records) {
+        const bucket = daily.get(dayKey(rec.t))
+        if (bucket) bucket.downloads += 1
+        const cip = String(rec.ip || '')
+        if (cip && cip !== 'unknown') ips.add(cip)
+        const ch = String(rec.channel || '直接') || '直接'
+        channels.set(ch, (channels.get(ch) || 0) + 1)
+      }
+
+      // 埋点：首启安装（新增用户）/ 版本更新 / 活跃用户 / 版本分布
+      const tele = await readTelemetry()
+      const firstSeen = new Map()
+      for (const r of tele) {
+        const id = String(r.installId || '')
+        if (!id) continue
+        const t = Number(r.t) || 0
+        const prev = firstSeen.get(id)
+        if (prev == null || t < prev) firstSeen.set(id, t)
+      }
+      const active = new Set()
+      const dayIds = new Map()
+      const events = new Map()
+      const versions = new Map()
+      let updates = 0
+      for (const r of tele) {
+        const t = Number(r.t) || 0
+        if (t < since) continue
+        const id = String(r.installId || '')
+        const ev = String(r.event || '')
+        const dk = dayKey(t)
+        events.set(ev, (events.get(ev) || 0) + 1)
+        if (ev === 'update_downloaded') updates += 1
+        if (!id) continue
+        active.add(id)
+        if (!dayIds.has(dk)) dayIds.set(dk, new Set())
+        dayIds.get(dk).add(id)
+        if (ev === 'app_start') {
+          const v = String(r.versionName || '未知') || '未知'
+          versions.set(v, (versions.get(v) || 0) + 1)
+          if (firstSeen.get(id) === t) {
+            const bucket = daily.get(dk)
+            if (bucket) bucket.installs += 1
+          }
+        }
+      }
+      for (const [dk, set] of dayIds) {
+        const bucket = daily.get(dk)
+        if (bucket) bucket.dau = set.size
+      }
+      let newInstalls = 0
+      for (const t0 of firstSeen.values()) {
+        if (t0 >= since) newInstalls += 1
+      }
+
+      return send(res, 200, {
+        ok: true,
+        days,
+        totals: {
+          downloads: records.length,
+          downloadsAll: allRecords.length,
+          downloadIps: ips.size,
+          newInstalls,
+          updates,
+          activeUsers: active.size
+        },
+        daily: [...daily.values()],
+        features: [...events.entries()]
+          .filter(([name]) => name && name !== 'app_start')
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count),
+        versions: [...versions.entries()]
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count),
+        channels: [...channels.entries()]
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count),
+        regions: [],
+        time: now
+      })
+    }
+
     if (pathname === '/api/admin/member' && req.method === 'POST') {
       if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
       const raw = await readBody(req)
@@ -2561,6 +2959,198 @@ const server = http.createServer(async (req, res) => {
       cfg.updatedAt = Date.now()
       await writeMemberConfig(cfg)
       return send(res, 200, { ok: true, ...cfg })
+    }
+
+    // —— 注册用户：完整注册情况 / 数据列表 / 账号管理（账号数据在 HMA） ——
+    if (pathname === '/api/admin/accounts' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      if (!CW_INTERNAL_TOKEN) {
+        return send(res, 503, { ok: false, error: '账号服务未配置内部接口，暂不能读取注册用户' })
+      }
+      const params = new URLSearchParams()
+      for (const key of ['q', 'page', 'size', 'sort']) {
+        const value = String(url.searchParams.get(key) || '')
+        if (value) params.set(key, value)
+      }
+      let resp
+      try {
+        resp = await hmaFetch(`/api/internal/accounts?${params.toString()}`, { internal: true })
+      } catch {
+        return send(res, 502, { ok: false, error: '账号服务暂时不可用' })
+      }
+      if (resp.status !== 200 || resp.data?.code !== 0) {
+        return send(res, resp.status === 200 ? 400 : resp.status, {
+          ok: false,
+          error: resp.data?.message || '读取注册用户失败'
+        })
+      }
+      return send(res, 200, { ok: true, ...(resp.data.data || {}) })
+    }
+
+    if (pathname === '/api/admin/accounts/action' && req.method === 'POST') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const raw = await readBody(req)
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+      if (!CW_INTERNAL_TOKEN) {
+        return send(res, 503, { ok: false, error: '账号服务未配置内部接口，暂不能管理注册用户' })
+      }
+      let resp
+      try {
+        resp = await hmaFetch('/api/internal/accounts/action', { internal: true, method: 'POST', body })
+      } catch {
+        return send(res, 502, { ok: false, error: '账号服务暂时不可用' })
+      }
+      if (resp.status !== 200 || resp.data?.code !== 0) {
+        return send(res, resp.status === 200 ? 400 : resp.status, {
+          ok: false,
+          error: resp.data?.message || '操作失败'
+        })
+      }
+      return send(res, 200, { ok: true, ...(resp.data.data || {}) })
+    }
+
+    // —— 后台：站点公告管理 ——
+    if (pathname === '/api/admin/notices' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const items = await readNotices()
+      items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+      return send(res, 200, { ok: true, items, time: Date.now() })
+    }
+
+    if (pathname === '/api/admin/notices' && req.method === 'POST') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const raw = await readBody(req)
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+
+      const items = await readNotices()
+      const action = String(body?.action || 'save')
+      const id = String(body?.id || '')
+      const target = id ? items.find((item) => item.id === id) : null
+      if (id && !target && action !== 'delete') {
+        return send(res, 404, { ok: false, error: '公告不存在' })
+      }
+
+      if (action === 'delete') {
+        const left = items.filter((item) => item.id !== id)
+        await writeNotices(left)
+        left.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+        return send(res, 200, { ok: true, items: left })
+      }
+
+      if (action === 'toggle') {
+        target.enabled = !target.enabled
+        target.updatedAt = Date.now()
+        await writeNotices(items)
+        items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+        return send(res, 200, { ok: true, items })
+      }
+
+      const text = String(body?.text || '').trim()
+      if (!text) return send(res, 400, { ok: false, error: '公告内容不能为空' })
+      if (text.length > 500) return send(res, 400, { ok: false, error: '公告内容最多 500 字' })
+      const scope = NOTICE_SCOPES.has(body?.scope) ? body.scope : 'site'
+      const level = NOTICE_LEVELS.has(body?.level) ? body.level : 'info'
+      const startAt = Math.max(0, Number(body?.startAt) || 0)
+      const endAt = Math.max(0, Number(body?.endAt) || 0)
+      if (startAt && endAt && endAt <= startAt) {
+        return send(res, 400, { ok: false, error: '结束时间需晚于开始时间' })
+      }
+
+      if (target) {
+        Object.assign(target, { text, scope, level, startAt, endAt, updatedAt: Date.now() })
+      } else {
+        items.push({
+          id: 'N' + randomBytes(5).toString('hex').toUpperCase(),
+          text,
+          scope,
+          level,
+          startAt,
+          endAt,
+          enabled: body?.enabled === false ? false : true,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        })
+      }
+      await writeNotices(items)
+      items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+      return send(res, 200, { ok: true, items })
+    }
+
+    // —— 后台：站长信箱 ——
+    /** 站长邮箱统一返回体：按时间倒序 + 未读 / 待处理计数 */
+    function inboxSummary(items) {
+      const sorted = items.slice().sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
+      return {
+        ok: true,
+        items: sorted.slice(0, 200),
+        total: items.length,
+        fresh: items.filter((item) => item.status === 'new').length,
+        unread: items.filter((item) => !item.readAt && item.status !== 'closed').length,
+        replied: items.filter((item) => item.status === 'replied').length,
+        closed: items.filter((item) => item.status === 'closed').length
+      }
+    }
+
+    if (pathname === '/api/admin/inbox' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      return send(res, 200, inboxSummary(await readInbox()))
+    }
+
+    if (pathname === '/api/admin/inbox' && req.method === 'POST') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const raw = await readBody(req)
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+      const action = String(body?.action || '')
+      const id = String(body?.id || '').toUpperCase()
+      const items = await readInbox()
+      const target = items.find((item) => String(item.id || '').toUpperCase() === id)
+      if (!target) return send(res, 404, { ok: false, error: '来信不存在' })
+
+      if (action === 'read') {
+        // 打开即已读，不改动处理状态
+        if (!target.readAt) target.readAt = Date.now()
+        await writeInbox(items)
+        return send(res, 200, inboxSummary(items))
+      }
+
+      if (action === 'reply') {
+        const text = String(body?.text || '').trim()
+        if (!text) return send(res, 400, { ok: false, error: '回信内容不能为空' })
+        if (text.length > 2000) return send(res, 400, { ok: false, error: '回信内容最多 2000 字' })
+        if (!Array.isArray(target.replies)) target.replies = []
+        target.replies.push({ text, at: Date.now() })
+        target.status = 'replied'
+        target.readAt = target.readAt || Date.now()
+      } else if (action === 'close') {
+        target.status = 'closed'
+        target.readAt = target.readAt || Date.now()
+      } else if (action === 'reopen') {
+        target.status = 'new'
+      } else if (action === 'delete') {
+        const left = items.filter((item) => item !== target)
+        await writeInbox(left)
+        return send(res, 200, inboxSummary(left))
+      } else {
+        return send(res, 400, { ok: false, error: '未知操作' })
+      }
+
+      await writeInbox(items)
+      return send(res, 200, inboxSummary(items))
     }
 
     if (pathname === '/api/admin/grant' && req.method === 'POST') {

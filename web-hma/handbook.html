@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>通联手册 · 蛤蟆HAM宝典</title>
+<style>
+  :root{
+    color-scheme: dark;
+    --bg:#0b0f15; --card:#121924; --card2:#0e141d; --line:#233043;
+    --text:#e9eef6; --dim:#8d9aad; --accent:#ffb84d; --accent2:#6be3b0;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text)}
+  body{font:14px/1.65 "PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;padding-bottom:32px}
+  a{color:inherit;text-decoration:none}
+  header{position:sticky;top:0;z-index:10;background:rgba(11,15,21,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .bar{max-width:920px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:12px}
+  .bar h1{font-size:16px;margin:0;letter-spacing:1px}
+  .bar small{display:block;color:var(--dim);font-size:10px;letter-spacing:2px}
+  .back{margin-left:auto;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:5px 12px;white-space:nowrap}
+  .back:hover{color:var(--accent);border-color:var(--accent)}
+  .tools{max-width:920px;margin:0 auto;padding:12px 16px 4px}
+  .search{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .search input{flex:1;background:transparent;border:0;outline:0;color:var(--text);font-size:14px}
+  .search input::placeholder{color:var(--dim)}
+  .search button{background:transparent;border:0;color:var(--dim);font-size:16px;cursor:pointer;display:none}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding:10px 16px 2px;max-width:920px;margin:0 auto;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer;background:var(--card2)}
+  .chip.on{background:var(--accent);border-color:var(--accent);color:#101418;font-weight:700}
+  .count{max-width:920px;margin:0 auto;padding:6px 16px;color:var(--dim);font-size:11px}
+  main{max-width:920px;margin:0 auto;padding:0 16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+  .card .hd{display:flex;align-items:baseline;gap:8px}
+  .card h2{margin:0;font-size:14px;color:var(--accent);letter-spacing:.3px}
+  .card .tag{margin-left:auto;flex:0 0 auto;color:var(--dim);font-size:10px}
+  .card p{margin:6px 0 0;color:rgba(233,238,246,.88);font-size:12.5px;white-space:pre-line}
+  .empty{color:var(--dim);font-size:12px;padding:24px 0;text-align:center}
+  mark{background:rgba(255,184,77,.25);color:var(--accent);border-radius:3px;padding:0 1px}
+  footer.icp{max-width:920px;margin:22px auto 0;padding:14px 16px 0;border-top:1px solid var(--line);text-align:center;color:var(--dim);font-size:11px;letter-spacing:1px}
+  footer.icp a{color:var(--dim);text-decoration:none}
+  footer.icp a:hover{color:var(--accent);text-decoration:underline}
+  @media (max-width:480px){ .card{padding:12px} body{font-size:13px} }
+</style>
+<style>#cwNotice{--surface-1:var(--card);--surface-2:var(--card2);--amber:var(--accent)}</style><script src="/notice.js?v=20261225e" data-mail="0" defer></script></head>
+<body>
+<header>
+  <div class="bar">
+    <div>
+      <h1>通联手册</h1>
+      <small>OPERATING HANDBOOK · UV / HF / Q</small>
+    </div>
+    <a class="back" href="/">← 返回</a>
+  </div>
+</header>
+
+<div class="tools">
+  <div class="search">
+    <span style="color:var(--dim)">🔍</span>
+    <input id="q" type="search" inputmode="search" placeholder="搜索：频率 / CQ / 中继 / QSL …" autocomplete="off">
+    <button id="clear" aria-label="清空">✕</button>
+  </div>
+</div>
+<div class="chips" id="chips"></div>
+<div class="count" id="count"></div>
+<main id="list"></main>
+
+<footer class="icp"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">京ICP备2026091985号-1</a> · <a href="https://beian.mps.gov.cn/#/query/webSearch?code=11011502041515" target="_blank" rel="noreferrer"><img src="/icons/beian.png" alt="" style="width:15px;height:16px;vertical-align:-3px">京公网安备11011502041515号</a></footer>
+
+<script>
+const DATA = [
+  // ——— UV ———
+  {c:'UV 通联',t:'频段与常用频率',k:'144 430 145 438 频率 中继 频差 亚音',b:'2m：144.000–148.000 MHz；70cm：430.000–440.000 MHz。\n常用直频：2m 145.000 FM、144.200 SSB、144.100 CW；70cm 438.500 FM、432.100 CW/SSB。\n中继频差常见 ±5 MHz，亚音 88.5 Hz；具体以当地频率协调和执照规定为准。'},
+  {c:'UV 通联',t:'通联前先守听',k:'守听 占用 QRL 礼仪',b:'上频率先守听 10–30 秒；问一句「这个频率有人使用吗？」；确认无人后再发起 CQ。\n不要压住正在进行的 QSO；听到 QRL 立即改频。'},
+  {c:'UV 通联',t:'CQ 呼叫格式（语音）',k:'CQ 呼叫 呼号 解释法 语音',b:'CQ CQ CQ，这里是 BG5ABC，BRAVO GOLF FIVE ALPHA BRAVO CHARLIE，CQ 并等待回答。\n呼号用字母解释法读两遍，语速平稳、句子简短；呼叫后留出应答时间。'},
+  {c:'UV 通联',t:'应答与信号报告',k:'59 55 RST 信号报告 应答',b:'应答：BG5ABC，这里是 BG5XYZ，收到你 59，我的名字是……，QTH……，请讲。\nSSB 常用 RS 报告（如 59），CW 用 RST（如 599）；听不清时直接说「请重复」。'},
+  {c:'UV 通联',t:'中继通联要点',k:'中继 亚音 上行 下行 差频 让频',b:'先确认上行/下行频率与亚音；报呼号后简短说明来意；不长时间占用中继；遇紧急通信立即让频。\n跨中继通联结束说 73，并说明 QSY 去向，避免双方失联。'},
+  {c:'UV 通联',t:'字母解释法（NATO）',k:'NATO 解释法 Alpha Bravo 拼音 字母',b:'A Alpha  B Bravo  C Charlie  D Delta  E Echo  F Foxtrot  G Golf  H Hotel  I India  J Juliett\nK Kilo  L Lima  M Mike  N November  O Oscar  P Papa  Q Quebec  R Romeo  S Sierra  T Tango\nU Uniform  V Victor  W Whiskey  X X-ray  Y Yankee  Z Zulu；数字逐位读。'},
+  {c:'UV 通联',t:'结束语与改频',k:'73 88 QSY 结束 改频',b:'结束：73（美好祝愿），BG5ABC 73。\n改频：说明「QSY 到 145.500」，确认后双方一起改频；离开频率前简短告别。'},
+  {c:'UV 通联',t:'UV 使用禁区',k:'应急 卫星 信标 功率 规范 禁区',b:'不占用应急、卫星、信标与公共业务频率；不播放音乐、广告或广播内容；不匿名、不冒用呼号；\n发射功率以完成通联所需最小为原则，不擅自改装设备。'},
+
+  // ——— HF ———
+  {c:'短波通联',t:'常用频段与模式',k:'40m 20m 15m 10m 80m 7.023 14.270 LSB USB',b:'80/40/20/15/10 m。10 MHz 以下用 LSB，以上用 USB；CW 多集中在频段低端。\n常用：40m 7.023 CW / 7.050 LSB；20m 14.023 CW / 14.270 USB；15m 21.023 / 21.300；10m 28.023 / 28.500。\n实际使用以国内频率划分和本人执照权限为准。'},
+  {c:'短波通联',t:'CQ 呼叫（CW）',k:'CQ DE K CW 呼叫',b:'CQ CQ CQ DE BG5ABC BG5ABC K\nCQ 重复三次、DE、呼号两次、K 结束；无回应时隔几秒再呼叫，不要连续长时间发射。'},
+  {c:'短波通联',t:'CQ 呼叫（SSB）',k:'CQ SSB 语音 呼叫 QRZ',b:'CQ CQ CQ，这里是 BG5ABC……呼叫并等待回答。\n每次 10–15 秒，呼叫后守听；必要时报「QRZ?」确认是否有人回应。'},
+  {c:'短波通联',t:'标准 QSO 流程',k:'QSO 流程 通联 步骤 QSL 73',b:'应答 → 信号报告 → 名字 → QTH → 设备/天线 → 天气（可选）→ 73 与 QSL 约定。\n跟随对方节奏，信息短而清楚；不确定时请对方重复，不要猜。'},
+  {c:'短波通联',t:'信号报告 RST',k:'RST 59 599 579 信号报告',b:'R 可读度 1–5；S 信号强度 1–9；T 音调 1–9（仅 CW）。\nSSB 常用 59，CW 常用 599；信号弱可报 55、579 等。'},
+  {c:'短波通联',t:'DX 与竞赛通联',k:'DX 竞赛 split UP 序号 远征',b:'只发必要信息：呼号、信号报告、序号；跟随 DX 的 split（如 UP 5）操作；不打断、不长时间 CQ。\n听清对方呼号再应答，避免反复 QRZ?；竞赛中按规则交换序号。'},
+  {c:'短波通联',t:'频率使用礼仪',k:'礼仪 占用 紧急 功率 加入',b:'先守听；不抢占他人 QSO；不无理由长时间占用频率；遇紧急通信立即让频；功率最小够用。\n需要加入时等对方通联结束，用简短呼号示意。'},
+  {c:'短波通联',t:'传播与时段',k:'传播 灰线 太阳 MUF 时段 80m 40m',b:'白天优先 20/15/10m，夜间 80/40m；日出日落前后灰线传播增强；太阳活动影响可用频率（MUF）。\n根据实际传播调整频段，避免在无传播时长时间无效呼叫。'},
+  {c:'短波通联',t:'短波法规要点',k:'法规 执照 功率 日志 合法',b:'持证操作，按执照等级使用频率与功率；不得与非持证者通信（紧急情况除外）；\n不得用于商业、广播或违法用途；建议保留通联日志，QSL 往来遵守邮政与海关规定。'},
+
+  // ——— Q ———
+  {c:'Q 短语',t:'QRL',k:'占用 频率忙 询问',b:'频率忙 / 有人正在使用。发「QRL?」询问；听到 QRL 应立即改频（QSY）。'},
+  {c:'Q 短语',t:'QRM',k:'干扰 人为',b:'人为干扰（其他电台、设备噪声等）。可报「QRM 5」表示干扰很重。'},
+  {c:'Q 短语',t:'QRN',k:'噪声 天电 静电',b:'天电噪声 / 大气噪声，通常由雷电、静电等引起。'},
+  {c:'Q 短语',t:'QRO',k:'功率 增大 大功率',b:'提高发射功率；也可指大功率操作。'},
+  {c:'Q 短语',t:'QRP',k:'小功率 降低 5W',b:'降低发射功率；也指小功率通联爱好者（通常 ≤5W）。'},
+  {c:'Q 短语',t:'QRQ',k:'加快 速度',b:'请发快一点（Send faster）。'},
+  {c:'Q 短语',t:'QRS',k:'减慢 速度 新手',b:'请发慢一点（Send slower）。'},
+  {c:'Q 短语',t:'QRT',k:'停止 关机 结束',b:'停止发射 / 关机结束通联。'},
+  {c:'Q 短语',t:'QRV',k:'准备 就绪',b:'已准备就绪，可以开始通联。'},
+  {c:'Q 短语',t:'QRX',k:'稍等 等待',b:'请稍等，稍后再联络（常带时间，如 QRX 5）。'},
+  {c:'Q 短语',t:'QRZ',k:'谁 呼叫 没听清',b:'谁在呼叫我？常用于没听清对方呼号时（QRZ?）。'},
+  {c:'Q 短语',t:'QSB',k:'衰落 忽强忽弱 传播',b:'信号衰落（忽强忽弱），常由传播变化引起。'},
+  {c:'Q 短语',t:'QSK',k:'插入 全双工 CW',b:'可以插入 / 全双工操作，CW 中可在发报间隙收听。'},
+  {c:'Q 短语',t:'QSL',k:'确认 卡片 QSL卡',b:'确认收妥；也指 QSL 卡片（通联证明卡）。'},
+  {c:'Q 短语',t:'QSO',k:'通联 联络',b:'一次完整的双向通联。'},
+  {c:'Q 短语',t:'QSP',k:'转达 转发',b:'请代为转达（转报）。'},
+  {c:'Q 短语',t:'QST',k:'通告 广播 全体',b:'面向全体电台的通告（一般性广播）。'},
+  {c:'Q 短语',t:'QSY',k:'改频 换频',b:'改变频率；通联中说「QSY 到 …」并确认。'},
+  {c:'Q 短语',t:'QTH',k:'位置 地址 QTH',b:'电台位置 / 所在地。'},
+  {c:'Q 短语',t:'QTR',k:'时间 对时 UTC',b:'正确时间（UTC 或当地时间）。'},
+  {c:'Q 短语',t:'73',k:'结束 祝福 敬礼',b:'致敬、美好祝愿，通联结束时使用。'},
+  {c:'Q 短语',t:'88',k:'祝福 异性',b:'爱与祝福，通常用于异性爱好者之间。'},
+  {c:'Q 短语',t:'TU',k:'谢谢 感谢',b:'Thank you，谢谢。'},
+  {c:'Q 短语',t:'GL',k:'好运 祝福',b:'Good luck，祝好运。'},
+  {c:'Q 短语',t:'OM / YL / XYL',k:'称谓 老友 女 妻子',b:'OM：老友 / 男爱好者；YL：女爱好者；XYL：妻子（原意「前妻」，现多作谦称）。'},
+  {c:'Q 短语',t:'DE',k:'来自 分隔 CW',b:'「来自」，CW 中用于分隔：对方呼号 DE 本台呼号。'},
+  {c:'Q 短语',t:'K / KN',k:'回答 指定 仅',b:'K：请任何电台回答；KN：仅请指定电台回答。'},
+  {c:'Q 短语',t:'AR / SK',k:'结束 报文 静默键',b:'AR：报文结束；SK：本次联络结束（Silent Key 另指已故爱好者）。'},
+  {c:'Q 短语',t:'BK',k:'插入 打断',b:'插入 / 打断，用于 CW 中请求插入或快速切换。'},
+  {c:'Q 短语',t:'RST',k:'信号报告 RST 599',b:'CW 信号报告体系：R 可读度、S 强度、T 音调，各 1–9（R 为 1–5）。'},
+  {c:'Q 短语',t:'CQ',k:'呼叫 广泛 DX 竞赛',b:'广泛呼叫，希望任何电台应答；可加 CQ DX、CQ Contest 等限定。'},
+  {c:'Q 短语',t:'DX',k:'远距离 稀有 远征',b:'远距离 / 稀有电台或地区，常需要耐心呼叫与 split 操作。'}
+];
+
+const CATS = ['全部','UV 通联','短波通联','Q 短语'];
+let cat = '全部';
+const qEl = document.getElementById('q');
+const listEl = document.getElementById('list');
+const chipsEl = document.getElementById('chips');
+const countEl = document.getElementById('count');
+const clearEl = document.getElementById('clear');
+
+function esc(s){return s.replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+function hl(text, q){
+  if(!q) return esc(text);
+  const re = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + ')','ig');
+  return esc(text).replace(re, '<mark>$1</mark>');
+}
+function render(){
+  const q = qEl.value.trim().toLowerCase();
+  const rows = DATA.filter(d =>
+    (cat === '全部' || d.c === cat) &&
+    (!q || (d.c + d.t + d.b + d.k).toLowerCase().includes(q))
+  );
+  chipsEl.innerHTML = CATS.map(c =>
+    `<div class="chip${c===cat?' on':''}" data-c="${c}">${c}</div>`
+  ).join('');
+  countEl.textContent = `共 ${rows.length} 条` + (q ? ` · 关键词「${qEl.value.trim()}」` : '');
+  listEl.innerHTML = rows.length ? rows.map(d => `
+    <article class="card">
+      <div class="hd"><h2>${hl(d.t,q)}</h2><span class="tag">${d.c}</span></div>
+      <p>${hl(d.b,q)}</p>
+    </article>
+  `).join('') : '<div class="empty">没有匹配的条目，换个关键词试试。</div>';
+  clearEl.style.display = qEl.value ? 'block' : 'none';
+}
+chipsEl.addEventListener('click', e => {
+  const chip = e.target.closest('.chip');
+  if(!chip) return;
+  cat = chip.dataset.c;
+  render();
+});
+qEl.addEventListener('input', render);
+clearEl.addEventListener('click', () => { qEl.value=''; qEl.focus(); render(); });
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>蛤蟆HAM宝典 · 注册用户管理</title>
+<style>
+  :root {
+    --bg: #060A12;
+    --surface: #0D1422;
+    --surface2: #0A111E;
+    --line: #1E293B;
+    --amber: #38BDF8;
+    --green: #34D399;
+    --red: #F87171;
+    --text: #F8FAFC;
+    --dim: #94A3B8;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(1100px 520px at 50% -18%, rgba(56,189,248,.10), transparent 62%), radial-gradient(720px 420px at 100% 0%, rgba(129,140,248,.08), transparent 60%), var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 32px 18px 56px;
+  }
+  .wrap { width: 100%; max-width: 1180px; }
+  .plate {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 18px;
+    position: relative;
+  }
+  .plate::before, .plate::after {
+    content: "";
+    position: absolute;
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: #3a4350;
+    top: 10px;
+  }
+  .plate::before { left: 10px; }
+  .plate::after { right: 10px; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--dim);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .led { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(61,220,151,.8); }
+  h1 { margin: 8px 0 2px; font-size: 22px; letter-spacing: 2px; }
+  .sub { font-family: var(--mono); font-size: 10px; color: var(--amber); letter-spacing: 1px; }
+  label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--dim);
+    margin: 16px 0 6px;
+  }
+  input, select {
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: .5px;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--amber); }
+  button {
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.primary { background: var(--amber); border-color: var(--amber); color: #04121E; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .status {
+    margin-top: 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--dim);
+    min-height: 16px;
+    white-space: pre-wrap;
+  }
+  .status.ok { color: var(--green); }
+  .status.err { color: var(--red); }
+  .card {
+    margin-top: 18px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    background: var(--surface2);
+    display: none;
+  }
+  .card.on { display: block; }
+  .section-title {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--dim);
+  }
+  .divider { border-top: 1px dashed #3a4350; margin: 16px 0; }
+  .topnav {
+    display: flex; gap: 10px; justify-content: flex-end; align-items: center;
+    flex-wrap: wrap; padding: 2px 0 10px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .5px;
+  }
+  .topnav a {
+    color: var(--amber); text-decoration: none;
+    padding: 5px 11px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(13, 20, 34, .72);
+    transition: border-color .18s, background .18s;
+  }
+  .topnav a:hover { border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); }
+  .ops { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 2px; }
+  .ops__item {
+    flex: 1 1 130px; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: rgba(13, 20, 34, .7);
+  }
+  .ops__num { display: block; font-family: var(--mono); font-size: 20px; font-weight: 700; color: var(--amber); }
+  .ops__label { font-size: 10px; letter-spacing: 1px; color: var(--dim); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 16px 0 10px; }
+  .toolbar input[type="search"] { flex: 1 1 240px; }
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px;
+    color: var(--dim); font-weight: 600; background: rgba(13, 20, 34, .9);
+    position: sticky; top: 0;
+  }
+  tbody tr:hover { background: rgba(56, 189, 248, .05); }
+  td.uname { white-space: normal; }
+  .name { font-weight: 700; letter-spacing: .5px; cursor: pointer; }
+  .name:hover { color: var(--amber); }
+  .mail { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+  .mono { font-family: var(--mono); font-size: 11px; }
+  .chip {
+    display: inline-block; padding: 2px 8px; border-radius: 999px;
+    font-family: var(--mono); font-size: 10px; letter-spacing: .5px;
+    border: 1px solid var(--line); color: var(--dim);
+  }
+  .chip.ok { color: var(--green); border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .08); }
+  .chip.bad { color: var(--red); border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .08); }
+  .chip.vip { color: #fbbf24; border-color: rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .08); }
+  .rowops { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rowops button {
+    padding: 5px 9px; font-size: 11px; border-radius: 8px; font-weight: 500;
+  }
+  .rowops button.danger { color: var(--red); border-color: #5c3030; }
+  .pager {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    justify-content: flex-end; margin-top: 12px;
+    font-family: var(--mono); font-size: 11px; color: var(--dim);
+  }
+  .detail-row td {
+    background: rgba(56, 189, 248, .04); white-space: normal;
+    font-family: var(--mono); font-size: 11px; color: var(--dim); line-height: 1.9;
+  }
+  .empty { padding: 26px; text-align: center; color: var(--dim); font-family: var(--mono); font-size: 11px; }
+  .foot {
+    margin-top: 26px;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: #4d5868;
+    letter-spacing: 1px;
+    line-height: 1.8;
+  }
+  .foot a { color: var(--amber); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="topnav" aria-label="站点导航">
+    <a href="/cw-sync/admin.html">← 返回后台</a>
+    <a href="/">返回首页</a>
+    <a href="/cw-sync/analytics.html">访问统计</a>
+    <a href="/cw-sync/coach.html">教练看板</a>
+  </nav>
+  <header class="plate">
+    <div class="eyebrow"><span class="led"></span>MODEL WC-2025 · REGISTERED ACCOUNTS</div>
+    <h1>注册用户</h1>
+    <div class="sub">ACCOUNTS · 注册情况 / 数据列表 / 账号管理</div>
+
+    <div id="loginBox">
+      <label for="pass">管理员密码 ADMIN PASSWORD</label>
+      <input id="pass" type="password" placeholder="请输入管理员密码" autocomplete="current-password" style="width:100%" />
+      <div class="toolbar">
+        <button id="login" class="primary" style="min-width:140px">进入后台</button>
+      </div>
+      <div id="loginStatus" class="status"></div>
+    </div>
+
+    <section id="panel" class="card">
+      <div class="section-title">注册情况 OVERVIEW</div>
+      <div id="stats" class="ops"></div>
+
+      <div class="divider"></div>
+      <div class="section-title">注册数据 REGISTERED DATA</div>
+      <div class="toolbar">
+        <input id="q" type="search" placeholder="搜索用户名 / 邮箱" autocomplete="off" />
+        <select id="sort">
+          <option value="created_desc">注册时间 · 最新在前</option>
+          <option value="created_asc">注册时间 · 最早在前</option>
+          <option value="login_desc">最近登录 · 最新在前</option>
+          <option value="member_desc">会员到期 · 最晚在前</option>
+        </select>
+        <select id="size">
+          <option value="20">每页 20</option>
+          <option value="50">每页 50</option>
+          <option value="100">每页 100</option>
+        </select>
+        <button id="search" class="primary">搜索</button>
+        <button id="refresh">刷新</button>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>用户 USER</th>
+              <th>注册时间</th>
+              <th>最近登录</th>
+              <th>会员到期</th>
+              <th>云端数据</th>
+              <th>状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="rows">
+            <tr><td colspan="7" class="empty">未加载</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span id="pageInfo">—</span>
+        <button id="prev" style="min-width:88px">上一页</button>
+        <button id="next" style="min-width:88px">下一页</button>
+      </div>
+      <div id="status" class="status"></div>
+    </section>
+  </header>
+  <div class="foot">·−·−  蛤蟆HAM宝典 · ADMIN · 73  ·−·−·<br />
+    <a href="/cw-sync/admin.html">管理后台 ›</a> · <a href="/cw-sync/analytics.html">访问统计 ›</a>
+  </div>
+</div>
+
+<script>
+const state = { page: 1, size: 20, q: '', sort: 'created_desc', pages: 1, items: [], expanded: '' }
+const loginBox = document.getElementById('loginBox')
+const panel = document.getElementById('panel')
+const loginStatus = document.getElementById('loginStatus')
+const statusEl = document.getElementById('status')
+const rowsEl = document.getElementById('rows')
+const statsEl = document.getElementById('stats')
+const pageInfo = document.getElementById('pageInfo')
+let adminToken = sessionStorage.getItem('cw_admin_token') || ''
+
+function setStatus(el, text, kind) {
+  el.textContent = text
+  el.className = 'status' + (kind ? ' ' + kind : '')
+}
+
+function headers(extra) {
+  const out = { ...extra }
+  if (adminToken) out['x-admin-token'] = adminToken
+  return out
+}
+
+function fmtTime(ms) {
+  if (!ms) return '—'
+  const d = new Date(Number(ms))
+  if (Number.isNaN(d.getTime())) return '—'
+  const pad = (n) => String(n).padStart(2, '0')
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())
+}
+
+function fmtSize(bytes) {
+  if (!bytes) return '—'
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB'
+  if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return bytes + ' B'
+}
+
+function esc(text) {
+  return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+
+function renderStats(stats) {
+  const data = stats || {}
+  const cells = [
+    ['总注册用户', data.total],
+    ['今日新增', data.today],
+    ['近 7 天新增', data.week],
+    ['会员中', data.members],
+    ['已禁用', data.disabled],
+    ['有云端数据', data.withData],
+    ['在线会话账号', data.online]
+  ]
+  statsEl.innerHTML = cells
+    .map(([label, value]) => '<div class="ops__item"><span class="ops__num">' + (value || 0) + '</span><span class="ops__label">' + label + '</span></div>')
+    .join('')
+}
+
+function renderRows() {
+  if (!state.items.length) {
+    rowsEl.innerHTML = '<tr><td colspan="7" class="empty">没有匹配的注册用户</td></tr>'
+    return
+  }
+  const now = Date.now()
+  rowsEl.innerHTML = state.items
+    .map((item) => {
+      const chips = []
+      chips.push(item.disabled ? '<span class="chip bad">已禁用</span>' : '<span class="chip ok">正常</span>')
+      if (item.memberUntil > now) chips.push('<span class="chip vip">会员</span>')
+      const id = esc(item.id)
+      const main =
+        '<tr>' +
+        '<td class="uname"><div class="name" data-act="detail" data-id="' + id + '">' + esc(item.username) + '</div>' +
+        '<div class="mail">' + esc(item.email) + '</div></td>' +
+        '<td class="mono">' + fmtTime(item.createdAt) + '</td>' +
+        '<td class="mono">' + fmtTime(item.lastLoginAt) + '</td>' +
+        '<td class="mono">' + (item.memberUntil > now ? fmtTime(item.memberUntil) : '—') + '</td>' +
+        '<td class="mono">' + fmtSize(item.dataSize) + '</td>' +
+        '<td>' + chips.join(' ') + '</td>' +
+        '<td><div class="rowops">' +
+        '<button data-act="member" data-id="' + id + '" data-name="' + esc(item.username) + '">会员</button>' +
+        '<button data-act="password" data-id="' + id + '" data-name="' + esc(item.username) + '">改密</button>' +
+        '<button data-act="' + (item.disabled ? 'enable' : 'disable') + '" data-id="' + id + '" data-name="' + esc(item.username) + '">' + (item.disabled ? '启用' : '禁用') + '</button>' +
+        '<button class="danger" data-act="delete" data-id="' + id + '" data-name="' + esc(item.username) + '">删除</button>' +
+        '</div></td>' +
+        '</tr>'
+      if (state.expanded !== item.id) return main
+      const detail =
+        '<tr class="detail-row"><td colspan="7">' +
+        '账号 ID：' + id + ' ｜ 会话数：' + (item.sessionCount || 0) + ' ｜ 答题记录：' + (item.recordCount || 0) +
+        ' ｜ 数据更新时间：' + fmtTime(item.dataUpdatedAt) + ' ｜ 账号更新时间：' + fmtTime(item.updatedAt) +
+        '</td></tr>'
+      return main + detail
+    })
+    .join('')
+}
+
+function renderPager(total) {
+  pageInfo.textContent = '第 ' + state.page + ' / ' + state.pages + ' 页 · 共 ' + total + ' 个账号 · 每页 ' + state.size
+  document.getElementById('prev').disabled = state.page <= 1
+  document.getElementById('next').disabled = state.page >= state.pages
+}
+
+async function load(page) {
+  if (page) state.page = page
+  setStatus(statusEl, '读取中…')
+  const params = new URLSearchParams({ page: String(state.page), size: String(state.size), sort: state.sort })
+  if (state.q) params.set('q', state.q)
+  const res = await fetch('/cw-sync/api/admin/accounts?' + params.toString(), { headers: headers() })
+  if (res.status === 401) {
+    adminToken = ''
+    sessionStorage.removeItem('cw_admin_token')
+    showLogin()
+    throw new Error('登录已失效，请重新输入密码')
+  }
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+  state.items = Array.isArray(data.items) ? data.items : []
+  state.pages = Number(data.pages) || 1
+  renderStats(data.stats)
+  renderRows()
+  renderPager(Number(data.total) || 0)
+  setStatus(statusEl, '更新于 ' + fmtTime(data.time || Date.now()), 'ok')
+}
+
+async function act(payload, tip) {
+  setStatus(statusEl, tip || '提交中…')
+  const res = await fetch('/cw-sync/api/admin/accounts/action', {
+    method: 'POST',
+    headers: headers({ 'content-type': 'application/json' }),
+    body: JSON.stringify(payload)
+  })
+  if (res.status === 401) {
+    adminToken = ''
+    sessionStorage.removeItem('cw_admin_token')
+    showLogin()
+    throw new Error('登录已失效，请重新输入密码')
+  }
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '操作失败')
+  return data
+}
+
+rowsEl.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-act]')
+  if (!btn) return
+  const { act: action, id, name } = btn.dataset
+  if (action === 'detail') {
+    state.expanded = state.expanded === id ? '' : id
+    renderRows()
+    return
+  }
+  try {
+    if (action === 'member') {
+      const days = prompt('「' + name + '」会员天数（0 = 取消会员）：', '30')
+      if (days === null) return
+      const num = Number(days)
+      if (!Number.isFinite(num) || num < 0 || num > 3650) throw new Error('天数需为 0–3650')
+      const data = await act({ action: 'setMember', id, days: Math.trunc(num) }, '设置会员中…')
+      setStatus(statusEl, data.until ? name + ' 会员到期 ' + fmtTime(data.until) : name + ' 会员已取消', 'ok')
+    } else if (action === 'password') {
+      const password = prompt('为「' + name + '」设置新密码（8–64 位，设置后该账号所有登录会话会失效）：')
+      if (!password) return
+      if (password.length < 8 || password.length > 64) throw new Error('密码需为 8–64 位')
+      await act({ action: 'resetPassword', id, password }, '重置密码中…')
+      setStatus(statusEl, name + ' 密码已重置，已强制下线', 'ok')
+    } else if (action === 'disable' || action === 'enable') {
+      if (action === 'disable' && !confirm('确认禁用账号「' + name + '」？禁用后该账号无法登录。')) return
+      await act({ action, id }, '提交中…')
+      setStatus(statusEl, name + (action === 'disable' ? ' 已禁用' : ' 已启用'), 'ok')
+    } else if (action === 'delete') {
+      if (!confirm('确认删除账号「' + name + '」？云端数据、答题记录会一并删除，且不可恢复。')) return
+      await act({ action: 'delete', id }, '删除中…')
+      setStatus(statusEl, name + ' 已删除', 'ok')
+    }
+    await load()
+  } catch (error) {
+    setStatus(statusEl, error.message, 'err')
+  }
+})
+
+document.getElementById('search').addEventListener('click', () => {
+  state.q = document.getElementById('q').value.trim()
+  state.sort = document.getElementById('sort').value
+  state.size = Number(document.getElementById('size').value) || 20
+  state.page = 1
+  state.expanded = ''
+  load().catch((error) => setStatus(statusEl, error.message, 'err'))
+})
+
+document.getElementById('q').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') document.getElementById('search').click()
+})
+
+document.getElementById('refresh').addEventListener('click', () => {
+  load().catch((error) => setStatus(statusEl, error.message, 'err'))
+})
+
+document.getElementById('prev').addEventListener('click', () => {
+  if (state.page <= 1) return
+  load(state.page - 1).catch((error) => setStatus(statusEl, error.message, 'err'))
+})
+
+document.getElementById('next').addEventListener('click', () => {
+  if (state.page >= state.pages) return
+  load(state.page + 1).catch((error) => setStatus(statusEl, error.message, 'err'))
+})
+
+function showLogin() {
+  panel.classList.remove('on')
+  loginBox.style.display = ''
+}
+
+document.getElementById('login').addEventListener('click', async () => {
+  setStatus(loginStatus, '验证中…')
+  try {
+    const res = await fetch('/cw-sync/api/admin/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: document.getElementById('pass').value })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok) throw new Error(data.error || '登录失败')
+    adminToken = data.token
+    sessionStorage.setItem('cw_admin_token', adminToken)
+    document.getElementById('pass').value = ''
+    setStatus(loginStatus, '')
+    loginBox.style.display = 'none'
+    panel.classList.add('on')
+    await load(1)
+  } catch (error) {
+    setStatus(loginStatus, error.message, 'err')
+  }
+})
+
+document.getElementById('pass').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') document.getElementById('login').click()
+})
+
+if (adminToken) {
+  loginBox.style.display = 'none'
+  panel.classList.add('on')
+  load(1).catch((error) => {
+    setStatus(loginStatus, error.message, 'err')
+    showLogin()
+  })
+}
+</script>
+</body>
+</html>

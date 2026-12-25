@@ -166,10 +166,27 @@
     background: rgba(56, 189, 248, .14); color: #7dd3fc; font-size: 9px; letter-spacing: .6px;
   }
   .beian-tag--police { background: rgba(248, 113, 113, .14); color: #fca5a5; }
+  .topnav {
+    display: flex; gap: 10px; justify-content: flex-end; align-items: center;
+    flex-wrap: wrap; padding: 2px 0 10px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .5px;
+  }
+  .topnav a {
+    color: var(--amber); text-decoration: none;
+    padding: 5px 11px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(13, 20, 34, .72);
+    transition: border-color .18s, background .18s;
+  }
+  .topnav a:hover { border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <nav class="topnav" aria-label="站点导航">
+    <a href="/">← 返回首页</a>
+    <a href="/cw-sync/coach.html">教练看板</a>
+    <a href="/cw-sync/admin.html">管理后台</a>
+  </nav>
   <header class="plate">
     <div class="eyebrow"><span class="led"></span>MODEL WC-2025 · ACCOUNT STATION</div>
     <h1>蛤蟆HAM宝典</h1>
@@ -218,7 +235,7 @@
     </section>
   </header>
   <div class="foot">·−·−  蛤蟆HAM宝典 · LOCAL FIRST · 73  ·−·−·<br />
-    <a href="/">同步码模式 ›</a> · <a href="/coach.html">教练看板 ›</a> · <a href="/admin.html">管理后台 ›</a>
+    <a href="/">同步码模式 ›</a> · <a href="/cw-sync/coach.html">教练看板 ›</a> · <a href="/cw-sync/admin.html">管理后台 ›</a>
   </div>
   <div class="beian-bar" aria-label="备案信息">
     <div class="beian-bar__inner">
@@ -258,7 +275,7 @@ function saveTokens(data) {
 
 async function refreshAccess() {
   if (!refreshToken) throw new Error('登录已过期，请重新登录')
-  const res = await fetch('/api/auth/refresh', {
+  const res = await fetch('/cw-sync/api/auth/refresh', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ refreshToken })
@@ -328,7 +345,7 @@ function store(auth) {
 async function loadProfile() {
   if (!token) return
   try {
-    const res = await apiFetch('/api/account/me')
+    const res = await apiFetch('/cw-sync/api/account/me')
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data.ok) throw new Error(data.message || data.error || '读取失败')
     document.getElementById('meta').textContent = data.updatedAt
@@ -345,7 +362,7 @@ async function loadMember() {
   const el = document.getElementById('memberStatus')
   if (!token) return
   try {
-    const res = await apiFetch('/api/member/status')
+    const res = await apiFetch('/cw-sync/api/member/status')
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data.ok) throw new Error(data.message || data.error || '读取失败')
     document.getElementById('memberMeta').textContent = data.active
@@ -365,7 +382,7 @@ document.getElementById('redeemBtn').addEventListener('click', async () => {
   if (!token) return setStatus(el, '请先登录账号', 'err')
   setStatus(el, '兑换中…')
   try {
-    const data = await apiPost('/api/member/redeem', {
+    const data = await apiPost('/cw-sync/api/member/redeem', {
       code: document.getElementById('redeem').value.replace(/[^A-Za-z0-9]/g, '')
     })
     document.getElementById('redeem').value = ''
@@ -379,7 +396,7 @@ document.getElementById('redeemBtn').addEventListener('click', async () => {
 document.getElementById('register').addEventListener('click', async () => {
   setStatus('注册中…')
   try {
-    const data = await post('/api/auth/register', {
+    const data = await post('/cw-sync/api/auth/register', {
       username: userInput.value.trim(),
       email: emailInput.value.trim(),
       password: passInput.value
@@ -394,7 +411,7 @@ document.getElementById('register').addEventListener('click', async () => {
 document.getElementById('login').addEventListener('click', async () => {
   setStatus('登录中…')
   try {
-    const data = await post('/api/auth/login', {
+    const data = await post('/cw-sync/api/auth/login', {
       account: userInput.value.trim(),
       password: passInput.value
     })
@@ -409,7 +426,7 @@ document.getElementById('pull').addEventListener('click', async () => {
   if (!token) return setStatus('请先登录', 'err')
   setStatus('读取中…')
   try {
-    const res = await apiFetch('/api/account/pull')
+    const res = await apiFetch('/cw-sync/api/account/pull')
     const data = await res.json().catch(() => ({}))
     if (!res.ok || !data.ok) throw new Error(data.message || data.error || '读取失败')
     render(data)
@@ -438,7 +455,7 @@ document.getElementById('file').addEventListener('change', async (event) => {
 
   setStatus('上传中…')
   try {
-    const data = await apiPost('/api/account/push', { payload })
+    const data = await apiPost('/cw-sync/api/account/push', { payload })
     current = { ...current, payload, updatedAt: data.updatedAt }
     render({ ...current, username: current?.username || userInput.value })
     setStatus('已上传 · ' + new Date(data.updatedAt).toLocaleString(), 'ok')
@@ -469,7 +486,7 @@ document.getElementById('logout').addEventListener('click', () => {
   localStorage.removeItem('cw_user')
   card.classList.remove('on')
   if (rt) {
-    fetch('/api/auth/logout', {
+    fetch('/cw-sync/api/auth/logout', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ refreshToken: rt })

@@ -81,6 +81,40 @@
     outline: none;
   }
   input:focus { border-color: var(--amber); }
+  select, textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: .5px;
+    outline: none;
+  }
+  textarea { resize: vertical; min-height: 68px; line-height: 1.6; }
+  select:focus, textarea:focus { border-color: var(--amber); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stack { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .item {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 12px;
+    background: rgba(13, 20, 34, .7);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .item__head {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    font-family: var(--mono); font-size: 10px; color: var(--dim);
+    letter-spacing: .5px; margin-bottom: 4px;
+  }
+  .item__head b { color: var(--text); font-size: 11px; }
+  .item__text { white-space: pre-wrap; word-break: break-word; color: var(--text); }
+  .item__ops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .item__ops button { flex: 0 0 auto; min-width: 0; padding: 6px 10px; font-size: 11px; }
+  .item--off { opacity: .55; }
   .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
   button {
     flex: 1;
@@ -153,6 +187,18 @@
     letter-spacing: 2px;
     color: var(--dim);
   }
+  .topnav {
+    display: flex; gap: 10px; justify-content: flex-end; align-items: center;
+    flex-wrap: wrap; padding: 2px 0 10px;
+    font-family: var(--mono); font-size: 11px; letter-spacing: .5px;
+  }
+  .topnav a {
+    color: var(--amber); text-decoration: none;
+    padding: 5px 11px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(13, 20, 34, .72);
+    transition: border-color .18s, background .18s;
+  }
+  .topnav a:hover { border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); }
   .foot {
     margin-top: 26px;
     text-align: center;
@@ -180,10 +226,32 @@
     background: rgba(56, 189, 248, .14); color: #7dd3fc; font-size: 9px; letter-spacing: .6px;
   }
   .beian-tag--police { background: rgba(248, 113, 113, .14); color: #fca5a5; }
+  .linkbtn {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 9px 16px; border-radius: 10px; text-decoration: none;
+    border: 1px solid rgba(56, 189, 248, .45); color: var(--amber);
+    background: rgba(56, 189, 248, .08); font-family: var(--mono); font-size: 12px;
+  }
+  .linkbtn:hover { background: rgba(56, 189, 248, .16); }
+  .ops { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 2px; }
+  .ops__item {
+    flex: 1 1 120px; padding: 10px 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: rgba(13, 20, 34, .7);
+  }
+  .ops__num { display: block; font-family: var(--mono); font-size: 20px; font-weight: 700; color: var(--amber); }
+  .ops__label { font-size: 10px; letter-spacing: 1px; color: var(--dim); }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <nav class="topnav" aria-label="站点导航">
+    <a href="/">← 返回首页</a>
+    <a href="/cw-sync/account.html">账号云同步</a>
+    <a href="/cw-sync/coach.html">教练看板</a>
+    <a href="/cw-sync/accounts.html">注册用户</a>
+    <a href="/cw-sync/mailbox.html">站长邮箱</a>
+    <a href="/cw-sync/analytics.html">访问统计</a>
+  </nav>
   <header class="plate">
     <div class="eyebrow"><span id="led" class="led off"></span>MODEL WC-2025 · ADMIN CONSOLE</div>
     <h1>蛤蟆HAM宝典</h1>
@@ -237,10 +305,70 @@
       </div>
       <div id="codeStatus" class="status"></div>
       <pre id="codeList" class="codes">未加载</pre>
+
+      <div class="divider"></div>
+      <div class="section-title">站点公告 NOTICE BOARD</div>
+      <label for="noticeText">公告内容 TEXT（最多 500 字，网站顶端轮播展示）</label>
+      <textarea id="noticeText" maxlength="500" placeholder="例如：本周六 20:00 全站维护，预计 30 分钟。"></textarea>
+      <label for="noticeScope">公告类型 SCOPE</label>
+      <select id="noticeScope">
+        <option value="site">网站公告（所有人可见）</option>
+        <option value="member">会员公告（仅登录会员可见）</option>
+      </select>
+      <label for="noticeLevel">强调样式 LEVEL</label>
+      <select id="noticeLevel">
+        <option value="info">普通</option>
+        <option value="important">重要</option>
+        <option value="warning">警示</option>
+      </select>
+      <div class="grid2">
+        <div>
+          <label for="noticeStart">开始展示（可留空）</label>
+          <input id="noticeStart" type="datetime-local" />
+        </div>
+        <div>
+          <label for="noticeEnd">结束展示（可留空）</label>
+          <input id="noticeEnd" type="datetime-local" />
+        </div>
+      </div>
+      <div class="row">
+        <button id="noticeSave" class="primary">发布公告</button>
+        <button id="noticeReset">清空编辑</button>
+      </div>
+      <div id="noticeStatus" class="status"></div>
+      <div id="noticeList" class="stack"></div>
+
+      <div class="divider"></div>
+      <div class="section-title">站长信箱 INBOX</div>
+      <div class="meta" id="inboxMeta">—</div>
+      <div class="row">
+        <button id="refreshInbox" class="primary">刷新来信</button>
+        <a class="linkbtn" href="/cw-sync/mailbox.html">打开站长邮箱 ›</a>
+      </div>
+      <div id="inboxStatus" class="status"></div>
+      <div id="inboxList" class="stack"></div>
+
+      <div class="divider"></div>
+      <div class="section-title">APP 下载量 OPERATIONS</div>
+      <div class="meta" id="opsMeta">—</div>
+      <div class="row">
+        <button id="refreshOps" class="primary">刷新下载量</button>
+        <a class="linkbtn" href="/cw-sync/analytics.html">访问统计 · 趋势图 ›</a>
+      </div>
+      <div id="opsStatus" class="status"></div>
+
+      <div class="divider"></div>
+      <div class="section-title">注册用户 REGISTERED ACCOUNTS</div>
+      <div class="meta" id="userMeta">—</div>
+      <div class="row">
+        <button id="refreshUsers" class="primary">刷新注册情况</button>
+        <a class="linkbtn" href="/cw-sync/accounts.html">用户管理 · 数据列表 ›</a>
+      </div>
+      <div id="userStatus" class="status"></div>
     </section>
   </header>
   <div class="foot">·−·−  蛤蟆HAM宝典 · ADMIN · 73  ·−·−·<br />
-    <a href="/">同步码模式 ›</a> · <a href="/account.html">账号云同步 ›</a> · <a href="/coach.html">教练看板 ›</a>
+    <a href="/">同步码模式 ›</a> · <a href="/cw-sync/account.html">账号云同步 ›</a> · <a href="/cw-sync/coach.html">教练看板 ›</a>
   </div>
   <div class="beian-bar" aria-label="备案信息">
     <div class="beian-bar__inner">
@@ -288,7 +416,7 @@ function render(cfg) {
 }
 
 async function loadState() {
-  const res = await fetch('/api/admin/member', { headers: headers() })
+  const res = await fetch('/cw-sync/api/admin/member', { headers: headers() })
   if (res.status === 401) {
     adminToken = ''
     sessionStorage.removeItem('cw_admin_token')
@@ -302,7 +430,7 @@ async function loadState() {
 document.getElementById('login').addEventListener('click', async () => {
   setStatus(loginStatus, '验证中…')
   try {
-    const res = await fetch('/api/admin/login', {
+    const res = await fetch('/cw-sync/api/admin/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ password: document.getElementById('pass').value })
@@ -314,6 +442,10 @@ document.getElementById('login').addEventListener('click', async () => {
     document.getElementById('pass').value = ''
     setStatus(loginStatus, '')
     await loadState()
+    await loadOps()
+    await loadUsers()
+    await loadNotices().catch((error) => setStatus(noticeStatus, error.message, 'err'))
+    await loadInbox().catch((error) => setStatus(inboxStatus, error.message, 'err'))
   } catch (error) {
     setStatus(loginStatus, error.message, 'err')
   }
@@ -327,7 +459,7 @@ async function setEnabled(enabled) {
   }
   setStatus(statusEl, '提交中…')
   try {
-    const res = await fetch('/api/admin/member', {
+    const res = await fetch('/cw-sync/api/admin/member', {
       method: 'POST',
       headers: headers({ 'content-type': 'application/json' }),
       body: JSON.stringify({ enabled, password })
@@ -347,7 +479,7 @@ document.getElementById('disable').addEventListener('click', () => setEnabled(fa
 document.getElementById('grant').addEventListener('click', async () => {
   setStatus(grantStatus, '提交中…')
   try {
-    const res = await fetch('/api/admin/grant', {
+    const res = await fetch('/cw-sync/api/admin/grant', {
       method: 'POST',
       headers: headers({ 'content-type': 'application/json' }),
       body: JSON.stringify({
@@ -370,7 +502,7 @@ document.getElementById('grant').addEventListener('click', async () => {
 })
 
 async function loadCodes() {
-  const res = await fetch('/api/admin/codes', { headers: headers() })
+  const res = await fetch('/cw-sync/api/admin/codes', { headers: headers() })
   const data = await res.json().catch(() => ({}))
   if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
   const unused = (data.codes || []).filter((c) => !c.usedBy)
@@ -383,7 +515,7 @@ async function loadCodes() {
 document.getElementById('genCodes').addEventListener('click', async () => {
   setStatus(codeStatus, '生成中…')
   try {
-    const res = await fetch('/api/admin/codes', {
+    const res = await fetch('/cw-sync/api/admin/codes', {
       method: 'POST',
       headers: headers({ 'content-type': 'application/json' }),
       body: JSON.stringify({
@@ -404,6 +536,321 @@ document.getElementById('refreshCodes').addEventListener('click', () => {
   loadCodes().catch((error) => setStatus(codeStatus, error.message, 'err'))
 })
 
+async function loadOps() {
+  const box = document.getElementById('opsMeta')
+  const st = document.getElementById('opsStatus')
+  setStatus(st, '读取中…')
+  try {
+    const res = await fetch('/cw-sync/api/admin/analytics?days=7', { headers: headers() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+    const t = data.totals || {}
+    box.innerHTML =
+      '<div class="ops">' +
+      '<div class="ops__item"><span class="ops__num">' + (t.downloadsAll || 0) + '</span><span class="ops__label">累计下载</span></div>' +
+      '<div class="ops__item"><span class="ops__num">' + (t.downloads || 0) + '</span><span class="ops__label">近 7 天下载</span></div>' +
+      '<div class="ops__item"><span class="ops__num">' + (t.downloadIps || 0) + '</span><span class="ops__label">近 7 天独立 IP</span></div>' +
+      '</div>'
+    setStatus(st, t.downloadsAll ? '统计更新于 ' + new Date(data.time || Date.now()).toLocaleString() : '暂无下载记录', t.downloadsAll ? 'ok' : 'err')
+  } catch (error) {
+    box.textContent = '—'
+    setStatus(st, '读取失败：' + error.message, 'err')
+  }
+}
+
+document.getElementById('refreshOps').addEventListener('click', () => loadOps())
+
+async function loadUsers() {
+  const box = document.getElementById('userMeta')
+  const st = document.getElementById('userStatus')
+  setStatus(st, '读取中…')
+  try {
+    const res = await fetch('/cw-sync/api/admin/accounts?size=1', { headers: headers() })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+    const s = data.stats || {}
+    box.innerHTML =
+      '<div class="ops">' +
+      '<div class="ops__item"><span class="ops__num">' + (s.total || 0) + '</span><span class="ops__label">总注册用户</span></div>' +
+      '<div class="ops__item"><span class="ops__num">' + (s.today || 0) + '</span><span class="ops__label">今日新增</span></div>' +
+      '<div class="ops__item"><span class="ops__num">' + (s.week || 0) + '</span><span class="ops__label">近 7 天新增</span></div>' +
+      '<div class="ops__item"><span class="ops__num">' + (s.members || 0) + '</span><span class="ops__label">会员中</span></div>' +
+      '</div>'
+    setStatus(st, '有云端数据 ' + (s.withData || 0) + ' 个 · 已禁用 ' + (s.disabled || 0) + ' 个', 'ok')
+  } catch (error) {
+    box.textContent = '—'
+    setStatus(st, '读取失败：' + error.message, 'err')
+  }
+}
+
+document.getElementById('refreshUsers').addEventListener('click', () => loadUsers())
+
+/* —— 站点公告 —— */
+const noticeListEl = document.getElementById('noticeList')
+const noticeStatus = document.getElementById('noticeStatus')
+let notices = []
+let editingNotice = ''
+
+function esc(text) {
+  return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+
+function fmtTime(ms) {
+  if (!ms) return '—'
+  const d = new Date(Number(ms))
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', { hour12: false })
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+function toLocalInput(ms) {
+  if (!ms) return ''
+  const d = new Date(Number(ms))
+  if (Number.isNaN(d.getTime())) return ''
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+}
+
+function fromLocalInput(value) {
+  if (!value) return 0
+  const stamp = new Date(value).getTime()
+  return Number.isFinite(stamp) ? stamp : 0
+}
+
+function noticeState(item) {
+  const now = Date.now()
+  if (!item.enabled) return '已停用'
+  if (Number(item.startAt) > now) return '待开始'
+  if (Number(item.endAt) && Number(item.endAt) <= now) return '已结束'
+  return '展示中'
+}
+
+function renderNotices() {
+  if (!notices.length) {
+    noticeListEl.innerHTML = '<div class="meta">暂无公告</div>'
+    return
+  }
+  noticeListEl.innerHTML = notices
+    .map((item) => {
+      const scopeText = item.scope === 'member' ? '会员公告' : '网站公告'
+      const levelText = item.level === 'important' ? '重要' : item.level === 'warning' ? '警示' : '普通'
+      const id = esc(item.id)
+      return (
+        '<div class="item' + (item.enabled ? '' : ' item--off') + '">' +
+        '<div class="item__head"><b>' + id + '</b><span>' + scopeText + '</span><span>' + levelText + '</span><span>' + noticeState(item) + '</span><span>' + fmtTime(item.createdAt) + '</span></div>' +
+        '<div class="item__text">' + esc(item.text) + '</div>' +
+        '<div class="item__ops">' +
+        '<button data-notice="edit" data-id="' + id + '">编辑</button>' +
+        '<button data-notice="toggle" data-id="' + id + '">' + (item.enabled ? '停用' : '启用') + '</button>' +
+        '<button class="danger" data-notice="delete" data-id="' + id + '">删除</button>' +
+        '</div></div>'
+      )
+    })
+    .join('')
+}
+
+function resetNoticeForm() {
+  editingNotice = ''
+  document.getElementById('noticeText').value = ''
+  document.getElementById('noticeScope').value = 'site'
+  document.getElementById('noticeLevel').value = 'info'
+  document.getElementById('noticeStart').value = ''
+  document.getElementById('noticeEnd').value = ''
+  document.getElementById('noticeSave').textContent = '发布公告'
+}
+
+async function loadNotices() {
+  setStatus(noticeStatus, '读取中…')
+  const res = await fetch('/cw-sync/api/admin/notices', { headers: headers() })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+  notices = data.items || []
+  renderNotices()
+  setStatus(noticeStatus, '共 ' + notices.length + ' 条公告', 'ok')
+}
+
+async function postNotice(payload) {
+  const res = await fetch('/cw-sync/api/admin/notices', {
+    method: 'POST',
+    headers: headers({ 'content-type': 'application/json' }),
+    body: JSON.stringify(payload)
+  })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '操作失败')
+  notices = data.items || []
+  renderNotices()
+  return data
+}
+
+document.getElementById('noticeSave').addEventListener('click', async () => {
+  const text = document.getElementById('noticeText').value.trim()
+  if (!text) return setStatus(noticeStatus, '请先填写公告内容', 'err')
+  setStatus(noticeStatus, '提交中…')
+  try {
+    const data = await postNotice({
+      action: 'save',
+      id: editingNotice,
+      text,
+      scope: document.getElementById('noticeScope').value,
+      level: document.getElementById('noticeLevel').value,
+      startAt: fromLocalInput(document.getElementById('noticeStart').value),
+      endAt: fromLocalInput(document.getElementById('noticeEnd').value)
+    })
+    const saved = editingNotice ? '公告已更新' : '公告已发布'
+    resetNoticeForm()
+    setStatus(noticeStatus, saved + ' · 当前共 ' + (data.items || []).length + ' 条', 'ok')
+  } catch (error) {
+    setStatus(noticeStatus, error.message, 'err')
+  }
+})
+
+document.getElementById('noticeReset').addEventListener('click', () => {
+  resetNoticeForm()
+  setStatus(noticeStatus, '')
+})
+
+noticeListEl.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-notice]')
+  if (!btn) return
+  const action = btn.getAttribute('data-notice')
+  const id = btn.getAttribute('data-id')
+  const item = notices.find((one) => one.id === id)
+  if (!item) return
+
+  if (action === 'edit') {
+    editingNotice = id
+    document.getElementById('noticeText').value = item.text || ''
+    document.getElementById('noticeScope').value = item.scope === 'member' ? 'member' : 'site'
+    document.getElementById('noticeLevel').value = ['info', 'important', 'warning'].includes(item.level) ? item.level : 'info'
+    document.getElementById('noticeStart').value = toLocalInput(item.startAt)
+    document.getElementById('noticeEnd').value = toLocalInput(item.endAt)
+    document.getElementById('noticeSave').textContent = '保存修改'
+    setStatus(noticeStatus, '正在编辑 ' + id + '，修改后点「保存修改」', 'ok')
+    document.getElementById('noticeText').focus()
+    return
+  }
+
+  try {
+    if (action === 'delete') {
+      if (!confirm('确认删除该公告？')) return
+      await postNotice({ action: 'delete', id })
+      setStatus(noticeStatus, '公告已删除', 'ok')
+    } else if (action === 'toggle') {
+      await postNotice({ action: 'toggle', id })
+      setStatus(noticeStatus, item.enabled ? '公告已停用' : '公告已启用', 'ok')
+    }
+  } catch (error) {
+    setStatus(noticeStatus, error.message, 'err')
+  }
+})
+
+/* —— 站长信箱 —— */
+const inboxListEl = document.getElementById('inboxList')
+const inboxStatus = document.getElementById('inboxStatus')
+let inboxItems = []
+
+function inboxStatusText(status) {
+  if (status === 'replied') return '已回信'
+  if (status === 'closed') return '已关闭'
+  return '待处理'
+}
+
+function renderInbox() {
+  if (!inboxItems.length) {
+    inboxListEl.innerHTML = '<div class="meta">暂无来信</div>'
+    return
+  }
+  inboxListEl.innerHTML = inboxItems
+    .map((item) => {
+      const id = esc(item.id)
+      const replies = (item.replies || [])
+        .map((reply) => '<div class="item__text" style="border-left:2px solid var(--green);padding-left:8px;margin-top:6px">↩ ' + esc(reply.text) + '<div class="meta">' + fmtTime(reply.at) + '</div></div>')
+        .join('')
+      return (
+        '<div class="item' + (item.status === 'closed' ? ' item--off' : '') + '">' +
+        '<div class="item__head"><b>' + id + '</b><span>' + inboxStatusText(item.status) + '</span><span>' + fmtTime(item.createdAt) + '</span>' +
+        (item.name ? '<span>' + esc(item.name) + '</span>' : '') +
+        (item.contact ? '<span>' + esc(item.contact) + '</span>' : '') +
+        '</div>' +
+        (item.subject ? '<div class="item__head">主题：' + esc(item.subject) + '</div>' : '') +
+        '<div class="item__text">' + esc(item.content) + '</div>' +
+        replies +
+        '<textarea data-reply="' + id + '" placeholder="回信内容…" style="margin-top:8px"></textarea>' +
+        '<div class="item__ops">' +
+        '<button class="primary" data-inbox="reply" data-id="' + id + '">发送回信</button>' +
+        '<button data-inbox="close" data-id="' + id + '">标记完成</button>' +
+        '<button data-inbox="reopen" data-id="' + id + '">重新打开</button>' +
+        '<button class="danger" data-inbox="delete" data-id="' + id + '">删除</button>' +
+        '</div></div>'
+      )
+    })
+    .join('')
+}
+
+async function loadInbox() {
+  setStatus(inboxStatus, '读取中…')
+  const res = await fetch('/cw-sync/api/admin/inbox', { headers: headers() })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+  inboxItems = data.items || []
+  renderInbox()
+  document.getElementById('inboxMeta').textContent =
+    '待处理 ' + (data.fresh || 0) + ' 封 · 共 ' + (data.total || 0) + ' 封'
+  setStatus(inboxStatus, '已加载最新 ' + inboxItems.length + ' 封来信', 'ok')
+}
+
+async function postInbox(payload) {
+  const res = await fetch('/cw-sync/api/admin/inbox', {
+    method: 'POST',
+    headers: headers({ 'content-type': 'application/json' }),
+    body: JSON.stringify(payload)
+  })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '操作失败')
+  inboxItems = data.items || []
+  renderInbox()
+  document.getElementById('inboxMeta').textContent =
+    '待处理 ' + (data.fresh || 0) + ' 封 · 共 ' + (data.total || 0) + ' 封'
+  return data
+}
+
+document.getElementById('refreshInbox').addEventListener('click', () => {
+  loadInbox().catch((error) => setStatus(inboxStatus, error.message, 'err'))
+})
+
+inboxListEl.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-inbox]')
+  if (!btn) return
+  const action = btn.getAttribute('data-inbox')
+  const id = btn.getAttribute('data-id')
+  try {
+    if (action === 'reply') {
+      const box = inboxListEl.querySelector('textarea[data-reply="' + id + '"]')
+      const text = box ? box.value.trim() : ''
+      if (!text) return setStatus(inboxStatus, '请先填写回信内容', 'err')
+      await postInbox({ action: 'reply', id, text })
+      setStatus(inboxStatus, '已回信给 ' + id, 'ok')
+    } else if (action === 'close') {
+      await postInbox({ action: 'close', id })
+      setStatus(inboxStatus, id + ' 已标记完成', 'ok')
+    } else if (action === 'reopen') {
+      await postInbox({ action: 'reopen', id })
+      setStatus(inboxStatus, id + ' 已重新打开', 'ok')
+    } else if (action === 'delete') {
+      if (!confirm('确认删除来信 ' + id + '？删除后用户也无法再凭编号查看。')) return
+      await postInbox({ action: 'delete', id })
+      setStatus(inboxStatus, id + ' 已删除', 'ok')
+    }
+  } catch (error) {
+    setStatus(inboxStatus, error.message, 'err')
+  }
+})
+
 document.getElementById('logout').addEventListener('click', () => {
   adminToken = ''
   sessionStorage.removeItem('cw_admin_token')
@@ -413,10 +860,15 @@ document.getElementById('logout').addEventListener('click', () => {
 })
 
 if (adminToken) {
-  loadState().catch((error) => {
-    setStatus(loginStatus, error.message, 'err')
-    loginBox.style.display = ''
-  })
+  loadState()
+    .then(() => loadOps())
+    .then(() => loadUsers())
+    .then(() => loadNotices().catch((error) => setStatus(noticeStatus, error.message, 'err')))
+    .then(() => loadInbox().catch((error) => setStatus(inboxStatus, error.message, 'err')))
+    .catch((error) => {
+      setStatus(loginStatus, error.message, 'err')
+      loginBox.style.display = ''
+    })
 }
 </script>
 </body>
