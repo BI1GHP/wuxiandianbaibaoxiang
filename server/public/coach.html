@@ -393,7 +393,7 @@ function render(data) {
 
   const grid = $('grid')
   if (!members.length) {
-    grid.innerHTML = '<div class="empty">没有读到可用的同步码。确认学员已在 App 里上传过进度，且服务器地址填写正确。</div>'
+    grid.innerHTML = '<div class="empty">没有读到可用的同步码。请确认学员已在 App 里上传过进度，且同步码输入正确。</div>'
   } else {
     grid.innerHTML = members.map((m) => {
       const days = m.days || []

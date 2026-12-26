@@ -42,8 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.core.Backup
-import com.wc.cwtrainer.core.DEFAULT_SYNC_SERVER
 import com.wc.cwtrainer.core.SyncClient
+import com.wc.cwtrainer.core.normalizeSyncEndpoint
 import com.wc.cwtrainer.core.skinOf
 import com.wc.cwtrainer.core.trainingPoints
 import com.wc.cwtrainer.ui.Amber
@@ -71,15 +71,16 @@ private fun formatTime(ms: Long): String =
 
 /**
  * 进度同步：用同步码在 App 与网页之间搬运备份 JSON。
- * 不建账号；同步码即密钥，服务器可自建（server/sync-server.mjs）。
+ * 不建账号；同步码即密钥。备份服务由官方统一提供，界面不展示服务地址。
  */
 @Composable
 fun SyncScreen(app: AppState, onBack: () -> Unit) {
     val context = LocalContext.current
     val sp = remember { context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE) }
     var code by remember { mutableStateOf(sp.getString("code", null) ?: newCode()) }
+    // 旧版本可能持久化过旧服务器地址，读取时自动迁移到当前官方服务器；地址不在界面展示
     var server by remember {
-        mutableStateOf(sp.getString("server", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_SYNC_SERVER)
+        mutableStateOf(normalizeSyncEndpoint(sp.getString("server", null)))
     }
     var token by remember { mutableStateOf(sp.getString("token", null) ?: "") }
     var busy by remember { mutableStateOf(false) }
@@ -109,8 +110,8 @@ fun SyncScreen(app: AppState, onBack: () -> Unit) {
                 .padding(horizontal = 16.dp)
         ) {
             Text(
-                text = "同步码就是取回数据的钥匙，只发给自己的教练。服务器可自建：node server/sync-server.mjs；" +
-                    "教练在网页端 /coach.html 输入学员同步码即可汇总进度。",
+                text = "同步码就是取回数据的钥匙，只发给自己的教练；教练在网页端输入学员同步码即可汇总进度。" +
+                    "备份服务由官方统一提供，传输加密，无需填写服务器地址。",
                 color = TextDim,
                 fontSize = 10.sp,
                 lineHeight = 15.sp,
@@ -119,14 +120,7 @@ fun SyncScreen(app: AppState, onBack: () -> Unit) {
 
             Spacer(Modifier.height(14.dp))
             LabeledField(
-                label = "服务器地址 ENDPOINT",
-                value = server,
-                placeholder = "http://192.168.1.20:8787"
-            ) { server = it.trim() }
-
-            Spacer(Modifier.height(12.dp))
-            LabeledField(
-                label = "访问口令 TOKEN（服务器未启用可留空）",
+                label = "访问口令 TOKEN（服务端未启用可留空）",
                 value = token,
                 placeholder = "可选"
             ) { token = it.trim() }
@@ -152,7 +146,7 @@ fun SyncScreen(app: AppState, onBack: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionButton("上传本机进度", true, busy, Modifier.weight(1f)) {
                     if (server.isBlank()) {
-                        status = "请先填写服务器地址"; statusOk = false; return@ActionButton
+                        status = "同步服务暂不可用，请稍后再试"; statusOk = false; return@ActionButton
                     }
                     if (code.length < 4) {
                         status = "同步码至少 4 位"; statusOk = false; return@ActionButton
@@ -165,14 +159,14 @@ fun SyncScreen(app: AppState, onBack: () -> Unit) {
                                 status = "已上传 · ${formatTime(it)}"; statusOk = true
                             }
                             .onFailure {
-                                status = "上传失败：${it.message}"; statusOk = false
+                                status = "上传失败，请检查网络后重试"; statusOk = false
                             }
                         busy = false
                     }
                 }
                 ActionButton("下载并覆盖", false, busy, Modifier.weight(1f)) {
                     if (server.isBlank()) {
-                        status = "请先填写服务器地址"; statusOk = false; return@ActionButton
+                        status = "同步服务暂不可用，请稍后再试"; statusOk = false; return@ActionButton
                     }
                     if (code.length < 4) {
                         status = "同步码至少 4 位"; statusOk = false; return@ActionButton
@@ -187,7 +181,7 @@ fun SyncScreen(app: AppState, onBack: () -> Unit) {
                                 statusOk = true
                             }
                             .onFailure {
-                                status = "下载失败：${it.message}"; statusOk = false
+                                status = "下载失败，请检查网络后重试"; statusOk = false
                             }
                         busy = false
                     }
@@ -234,7 +228,7 @@ fun SyncScreen(app: AppState, onBack: () -> Unit) {
 
             Text(
                 text = "上传会把本机设置、练习统计、错题本与考试记录整体写入该同步码；" +
-                    "下载会用云端数据覆盖本机。网页端可访问服务器首页查看与下载同一份备份。",
+                    "下载会用云端数据覆盖本机。网页端登录同一同步码也可查看与下载同一份备份。",
                 color = TextDim,
                 fontSize = 10.sp,
                 lineHeight = 15.sp,

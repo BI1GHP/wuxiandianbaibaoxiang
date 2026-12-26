@@ -903,6 +903,11 @@ const MIME = {
 
 async function serveStatic(res, pathname) {
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '')
+  // 备份/隐藏文件（*.bak、.bak-*、.DS_Store 等）一律不通过 HTTP 提供，避免暴露历史配置与服务器地址
+  const baseName = path.basename(rel)
+  if (baseName.startsWith('.') || /\.bak(\.|$|-|_)/i.test(baseName)) {
+    return send(res, 404, { ok: false, error: 'not found' })
+  }
   const file = path.join(PUBLIC_DIR, rel)
   if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, { ok: false, error: 'forbidden' })
   try {

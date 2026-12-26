@@ -9,9 +9,28 @@ import java.net.URL
 data class SyncSnapshot(val payload: String, val updatedAt: Long)
 
 /**
- * 默认同步服务器：用户未填写时使用，可在 App 内改成自建地址。
+ * 默认同步服务器（新服务器）。
+ * 地址不向普通用户展示；仅在底层保留自建能力。
  */
 const val DEFAULT_SYNC_SERVER = "http://82.156.226.104/cw-sync"
+
+/** 已下线的旧同步服务器：历史版本可能把它持久化在本地，读取时自动迁移到新服务器 */
+private val LEGACY_SYNC_HOSTS = setOf("103.236.93.96")
+
+/**
+ * 归一化同步地址：
+ * - 空白 → 新服务器
+ * - 命中旧服务器主机（任意端口/协议）→ 新服务器，完成无感迁移
+ * - 其他地址（用户自建）原样保留
+ */
+fun normalizeSyncEndpoint(raw: String?): String {
+    val value = raw?.trim().orEmpty()
+    if (value.isBlank()) return DEFAULT_SYNC_SERVER
+    return runCatching {
+        val host = URL(value).host.removePrefix("www.").lowercase()
+        if (host in LEGACY_SYNC_HOSTS) DEFAULT_SYNC_SERVER else value
+    }.getOrDefault(DEFAULT_SYNC_SERVER)
+}
 
 /**
  * 网页端进度同步客户端：只搬运备份 JSON，不涉及账号。

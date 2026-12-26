@@ -50,7 +50,7 @@ import com.wc.cwtrainer.core.AccountSnapshot
 import com.wc.cwtrainer.core.AccountStore
 import com.wc.cwtrainer.core.ApiException
 import com.wc.cwtrainer.core.Backup
-import com.wc.cwtrainer.core.DEFAULT_SYNC_SERVER
+import com.wc.cwtrainer.core.normalizeSyncEndpoint
 import com.wc.cwtrainer.core.skinOf
 import com.wc.cwtrainer.core.trainingPoints
 import com.wc.cwtrainer.ui.Amber
@@ -76,6 +76,11 @@ private fun formatAccountTime(ms: Long): String =
     if (ms <= 0) "尚未同步"
     else SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(ms))
 
+/** 服务端业务错误（如密码错误）保留原文；网络异常不回显可能含服务器地址的信息 */
+private fun friendlySyncError(error: Throwable, action: String): String =
+    if (error is ApiException) "${action}失败：${error.message}"
+    else "${action}失败，请检查网络后重试"
+
 /**
  * 账号云同步：用户名 + 密码登录，按账号上传/下载整体备份。
  * 与「进度同步」的同步码模式并存，离线训练不受影响。
@@ -84,13 +89,13 @@ private fun formatAccountTime(ms: Long): String =
 fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}) {
     val context = LocalContext.current
     val sp = remember { context.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE) }
-    // 服务器地址默认沿用进度同步里填过的同一台服务
+    // 服务器地址沿用进度同步配置；旧服务器地址读取时自动迁移，界面不展示地址
     val syncSp = remember { context.getSharedPreferences("wc_sync", Context.MODE_PRIVATE) }
     var server by remember {
         mutableStateOf(
-            sp.getString("server", null)?.takeIf { it.isNotBlank() }
-                ?: syncSp.getString("server", null)?.takeIf { it.isNotBlank() }
-                ?: DEFAULT_SYNC_SERVER
+            normalizeSyncEndpoint(
+                sp.getString("server", null) ?: syncSp.getString("server", null)
+            )
         )
     }
     var username by remember { mutableStateOf(sp.getString("username", "") ?: "") }
@@ -117,7 +122,7 @@ fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}
 
     fun begin(register: Boolean): Boolean {
         if (server.isBlank()) {
-            status = "请先填写服务器地址"; statusOk = false; return false
+            status = "云服务暂不可用，请稍后再试"; statusOk = false; return false
         }
         if (username.length < 3) {
             status = "用户名至少 3 位"; statusOk = false; return false
@@ -200,7 +205,7 @@ fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}
                     onLoggedIn()
                 }
                 .onFailure {
-                    status = "${if (register) "注册" else "登录"}失败：${it.message}"
+                    status = friendlySyncError(it, if (register) "注册" else "登录")
                     statusOk = false
                 }
             busy = false
@@ -230,13 +235,6 @@ fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}
             )
 
             Spacer(Modifier.height(14.dp))
-            AccountField(
-                label = "服务器地址 ENDPOINT",
-                value = server,
-                placeholder = DEFAULT_SYNC_SERVER
-            ) { server = it.trim() }
-
-            Spacer(Modifier.height(12.dp))
             AccountField(
                 label = "用户名 USERNAME",
                 value = username,
@@ -301,7 +299,7 @@ fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}
                                         status = "已上传 · ${formatAccountTime(it)}"; statusOk = true
                                     }
                                     .onFailure {
-                                        status = "上传失败：${it.message}"; statusOk = false
+                                        status = friendlySyncError(it, "上传"); statusOk = false
                                     }
                                 busy = false
                             }
@@ -322,7 +320,7 @@ fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}
                                         statusOk = true
                                     }
                                     .onFailure {
-                                        status = "下载失败：${it.message}"; statusOk = false
+                                        status = friendlySyncError(it, "下载"); statusOk = false
                                     }
                                 busy = false
                             }
