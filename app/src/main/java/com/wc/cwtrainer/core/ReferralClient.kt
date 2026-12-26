@@ -59,11 +59,10 @@ object ReferralClient {
         }
     }
 
-    private fun base(context: Context): String {
-        val configured = context.getSharedPreferences("wc_account", Context.MODE_PRIVATE)
-            .getString("server", null)?.takeIf { it.isNotBlank() }
-        return (configured ?: DEFAULT_SYNC_SERVER).trimEnd('/')
-    }
+    private fun base(context: Context): String =
+        normalizeSyncEndpoint(
+            context.getSharedPreferences("wc_account", Context.MODE_PRIVATE).getString("server", null)
+        ).trimEnd('/')
 
     private fun request(context: Context, method: String, path: String, body: String? = null): String {
         val conn = (URL(base(context) + path).openConnection() as HttpURLConnection).apply {
