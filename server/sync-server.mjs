@@ -25,8 +25,11 @@
  *   GET  /api/admin/accounts     注册用户统计 + 列表（需 x-admin-token，q / page / size / sort）
  *   POST /api/admin/accounts/action  { action: 'setMember'|'resetPassword'|'disable'|'enable'|'delete', id }
  *   GET  /api/notices            站点公告（网站公告公开；会员公告需会员 Bearer）
+ *   GET  /api/updates            更新公告弹窗内容（公开，返回最新已发布一条）
  *   GET  /api/admin/notices      全部公告（需 x-admin-token）
  *   POST /api/admin/notices      { action: 'save'|'toggle'|'delete', id, text, scope, level, startAt, endAt }
+ *   GET  /api/admin/updates      全部更新公告（需 x-admin-token）
+ *   POST /api/admin/updates      { action: 'save'|'publish'|'unpublish'|'delete', id, title, content, version }
  *   POST /api/inbox/send         { name, contact, subject, content } 站长信箱来信，返回编号
  *   GET  /api/inbox/thread?id=INXXXXXX  凭编号查看回信
  *   GET  /api/admin/inbox        全部来信（需 x-admin-token）
@@ -608,6 +611,52 @@ function publicNotice(item) {
     startAt: Number(item.startAt) || 0,
     endAt: Number(item.endAt) || 0
   }
+}
+
+// —— 更新公告弹窗：后台编写发布，前端按 id 仅弹一次 ——
+
+const UPDATES_FILE = path.join(DATA_DIR, 'updates.json')
+const UPDATE_TITLE_MAX = 100
+const UPDATE_CONTENT_MAX = 3000
+const UPDATE_VERSION_MAX = 30
+
+async function readUpdates() {
+  try {
+    const raw = JSON.parse(await readFile(UPDATES_FILE, 'utf8'))
+    return Array.isArray(raw?.items) ? raw.items : []
+  } catch {
+    return []
+  }
+}
+
+async function writeUpdates(items) {
+  await writeFile(UPDATES_FILE, JSON.stringify({ items, updatedAt: Date.now() }), {
+    encoding: 'utf8',
+    mode: 0o600
+  })
+}
+
+function publicUpdate(item) {
+  return {
+    id: String(item.id || ''),
+    title: String(item.title || ''),
+    content: String(item.content || ''),
+    version: String(item.version || ''),
+    publishedAt: Number(item.publishedAt) || Number(item.createdAt) || 0
+  }
+}
+
+/** 最新一条已发布公告（发布时旧公告自动停用，保证全局唯一） */
+function latestPublishedUpdate(items) {
+  return items
+    .filter((item) => item && item.enabled)
+    .sort((a, b) => (Number(b.publishedAt) || 0) - (Number(a.publishedAt) || 0))[0] || null
+}
+
+function sortUpdates(items) {
+  return items.sort((a, b) =>
+    (Number(b.publishedAt) || Number(b.createdAt) || 0) -
+    (Number(a.publishedAt) || Number(a.createdAt) || 0))
 }
 
 // —— 站长信箱：用户来信 + 后台回信 ——
@@ -2798,6 +2847,14 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, isMember, site, member, time: stamp })
     }
 
+    // —— 更新公告弹窗：返回最新一条已发布公告（无则 null） ——
+    if (pathname === '/api/updates' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const items = await readUpdates()
+      const latest = latestPublishedUpdate(items)
+      return send(res, 200, { ok: true, update: latest ? publicUpdate(latest) : null, time: Date.now() })
+    }
+
     // —— 站长信箱：用户来信 ——
     if (pathname === '/api/inbox/send' && req.method === 'POST') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
@@ -3121,6 +3178,88 @@ const server = http.createServer(async (req, res) => {
       await writeNotices(items)
       items.sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))
       return send(res, 200, { ok: true, items })
+    }
+
+    // —— 后台：更新公告弹窗管理 ——
+    if (pathname === '/api/admin/updates' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const items = (await readUpdates()).sort(
+        (a, b) => (Number(b.publishedAt) || Number(b.createdAt) || 0) -
+                  (Number(a.publishedAt) || Number(a.createdAt) || 0)
+      )
+      return send(res, 200, { ok: true, items, time: Date.now() })
+    }
+
+    if (pathname === '/api/admin/updates' && req.method === 'POST') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const raw = await readBody(req)
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+
+      const items = await readUpdates()
+      const action = String(body?.action || 'save')
+      const id = String(body?.id || '')
+      const target = id ? items.find((item) => item.id === id) : null
+      if (id && !target && action !== 'delete') {
+        return send(res, 404, { ok: false, error: '更新公告不存在' })
+      }
+
+      if (action === 'delete') {
+        const left = items.filter((item) => item.id !== id)
+        await writeUpdates(left)
+        return send(res, 200, { ok: true, items: sortUpdates(left) })
+      }
+
+      if (action === 'publish' || action === 'unpublish') {
+        if (!target) return send(res, 404, { ok: false, error: '更新公告不存在' })
+        if (action === 'publish') {
+          // 全局仅保留一条已发布：旧公告自动停用
+          for (const item of items) item.enabled = false
+          target.enabled = true
+          if (!target.publishedAt) target.publishedAt = Date.now()
+          target.updatedAt = Date.now()
+        } else {
+          target.enabled = false
+          target.updatedAt = Date.now()
+        }
+        await writeUpdates(items)
+        return send(res, 200, { ok: true, items: sortUpdates(items) })
+      }
+
+      // save：新建或更新草稿 / 已发布内容
+      const title = String(body?.title || '').trim()
+      const content = String(body?.content || '').trim()
+      const version = String(body?.version || '').trim()
+      if (!title) return send(res, 400, { ok: false, error: '公告标题不能为空' })
+      if (title.length > UPDATE_TITLE_MAX) return send(res, 400, { ok: false, error: `标题最多 ${UPDATE_TITLE_MAX} 字` })
+      if (!content) return send(res, 400, { ok: false, error: '公告内容不能为空' })
+      if (content.length > UPDATE_CONTENT_MAX) return send(res, 400, { ok: false, error: `内容最多 ${UPDATE_CONTENT_MAX} 字` })
+      if (version.length > UPDATE_VERSION_MAX) return send(res, 400, { ok: false, error: `版本标签最多 ${UPDATE_VERSION_MAX} 字` })
+
+      let saved
+      if (target) {
+        Object.assign(target, { title, content, version, updatedAt: Date.now() })
+        saved = target
+      } else {
+        const now = Date.now()
+        saved = {
+          id: 'U' + randomBytes(5).toString('hex').toUpperCase(),
+          title,
+          content,
+          version,
+          enabled: false,
+          publishedAt: 0,
+          createdAt: now,
+          updatedAt: now
+        }
+        items.push(saved)
+      }
+      await writeUpdates(items)
+      return send(res, 200, { ok: true, items: sortUpdates(items), item: saved })
     }
 
     // —— 后台：站长信箱 ——

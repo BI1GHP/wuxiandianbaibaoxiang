@@ -339,6 +339,23 @@
       <div id="noticeList" class="stack"></div>
 
       <div class="divider"></div>
+      <div class="section-title">更新公告弹窗 UPDATE POPUP</div>
+      <label for="updVersion">版本标签 VERSION（可留空，如 V3.6.1）</label>
+      <input id="updVersion" maxlength="30" placeholder="V3.6.1" />
+      <label for="updTitle">公告标题 TITLE（最多 100 字）</label>
+      <input id="updTitle" maxlength="100" placeholder="例如：HF 传播预测上线（VOACAP 级）" />
+      <label for="updContent">弹窗内容 CONTENT（最多 3000 字，空行分段）</label>
+      <textarea id="updContent" maxlength="3000" rows="9" placeholder="填写本次更新内容，支持换行分段。发布后所有访客首次打开网站时弹窗一次，关闭后直到下一条发布前不再显示。"></textarea>
+      <div class="row">
+        <button id="updSave" class="primary">保存草稿</button>
+        <button id="updPublish">发布并弹窗</button>
+        <button id="updReset">清空编辑</button>
+      </div>
+      <div id="updStatus" class="status"></div>
+      <div id="updList" class="stack"></div>
+      <div class="meta">同一时间仅一条公告处于发布状态；发布新公告会自动停用旧公告。访客按公告编号记忆关闭状态。</div>
+
+      <div class="divider"></div>
       <div class="section-title">站长信箱 INBOX</div>
       <div class="meta" id="inboxMeta">—</div>
       <div class="row">
@@ -445,6 +462,7 @@ document.getElementById('login').addEventListener('click', async () => {
     await loadOps()
     await loadUsers()
     await loadNotices().catch((error) => setStatus(noticeStatus, error.message, 'err'))
+    await loadUpdates().catch((error) => setStatus(updStatus, error.message, 'err'))
     await loadInbox().catch((error) => setStatus(inboxStatus, error.message, 'err'))
   } catch (error) {
     setStatus(loginStatus, error.message, 'err')
@@ -747,6 +765,153 @@ noticeListEl.addEventListener('click', async (event) => {
   }
 })
 
+/* —— 更新公告弹窗 —— */
+const updListEl = document.getElementById('updList')
+const updStatus = document.getElementById('updStatus')
+let updates = []
+let editingUpdate = ''
+
+function updateStateText(item) {
+  return item.enabled ? '已发布' : '草稿'
+}
+
+function renderUpdates() {
+  if (!updates.length) {
+    updListEl.innerHTML = '<div class="meta">暂无更新公告</div>'
+    return
+  }
+  updListEl.innerHTML = updates
+    .map((item) => {
+      const id = esc(item.id)
+      return (
+        '<div class="item' + (item.enabled ? '' : ' item--off') + '">' +
+        '<div class="item__head"><b>' + esc(item.title) + '</b>' +
+        (item.version ? '<span>' + esc(item.version) + '</span>' : '') +
+        '<span>' + updateStateText(item) + '</span><span>' + fmtTime(item.publishedAt || item.createdAt) + '</span></div>' +
+        '<div class="item__text">' + esc(item.content) + '</div>' +
+        '<div class="item__ops">' +
+        '<button data-upd="edit" data-id="' + id + '">编辑</button>' +
+        (item.enabled
+          ? '<button data-upd="unpublish" data-id="' + id + '">撤回发布</button>'
+          : '<button class="primary" data-upd="publish" data-id="' + id + '">发布</button>') +
+        '<button class="danger" data-upd="delete" data-id="' + id + '">删除</button>' +
+        '</div></div>'
+      )
+    })
+    .join('')
+}
+
+function resetUpdateForm() {
+  editingUpdate = ''
+  document.getElementById('updVersion').value = ''
+  document.getElementById('updTitle').value = ''
+  document.getElementById('updContent').value = ''
+  document.getElementById('updSave').textContent = '保存草稿'
+  document.getElementById('updPublish').textContent = '发布并弹窗'
+}
+
+async function loadUpdates() {
+  setStatus(updStatus, '读取中…')
+  const res = await fetch('/cw-sync/api/admin/updates', { headers: headers() })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+  updates = data.items || []
+  renderUpdates()
+  setStatus(updStatus, '共 ' + updates.length + ' 条，已发布 ' + updates.filter((u) => u.enabled).length + ' 条', 'ok')
+}
+
+async function postUpdate(payload) {
+  const res = await fetch('/cw-sync/api/admin/updates', {
+    method: 'POST',
+    headers: headers({ 'content-type': 'application/json' }),
+    body: JSON.stringify(payload)
+  })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '操作失败')
+  updates = data.items || []
+  renderUpdates()
+  return data
+}
+
+function collectUpdateForm() {
+  const title = document.getElementById('updTitle').value.trim()
+  const content = document.getElementById('updContent').value.trim()
+  const version = document.getElementById('updVersion').value.trim()
+  if (!title) throw new Error('请填写公告标题')
+  if (!content) throw new Error('请填写弹窗内容')
+  return { action: 'save', id: editingUpdate, title, content, version }
+}
+
+document.getElementById('updSave').addEventListener('click', async () => {
+  setStatus(updStatus, '提交中…')
+  try {
+    const payload = collectUpdateForm()
+    await postUpdate(payload)
+    resetUpdateForm()
+    setStatus(updStatus, '草稿已保存（不会弹窗）', 'ok')
+  } catch (error) {
+    setStatus(updStatus, error.message, 'err')
+  }
+})
+
+document.getElementById('updPublish').addEventListener('click', async () => {
+  setStatus(updStatus, '保存并发布中…')
+  try {
+    const saved = await postUpdate(collectUpdateForm())
+    const id = saved.item && saved.item.id
+    if (!id) throw new Error('发布失败：服务器未返回公告编号')
+    await postUpdate({ action: 'publish', id })
+    resetUpdateForm()
+    setStatus(updStatus, '已发布：访客下次打开网站将弹出该公告', 'ok')
+  } catch (error) {
+    setStatus(updStatus, error.message, 'err')
+  }
+})
+
+document.getElementById('updReset').addEventListener('click', () => {
+  resetUpdateForm()
+  setStatus(updStatus, '')
+})
+
+updListEl.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-upd]')
+  if (!btn) return
+  const action = btn.getAttribute('data-upd')
+  const id = btn.getAttribute('data-id')
+  const item = updates.find((one) => one.id === id)
+  if (!item) return
+
+  if (action === 'edit') {
+    editingUpdate = id
+    document.getElementById('updVersion').value = item.version || ''
+    document.getElementById('updTitle').value = item.title || ''
+    document.getElementById('updContent').value = item.content || ''
+    document.getElementById('updSave').textContent = '保存修改'
+    setStatus(updStatus, '正在编辑 ' + id + '，改完请点「保存草稿」或「发布并弹窗」', 'ok')
+    document.getElementById('updTitle').focus()
+    return
+  }
+
+  try {
+    if (action === 'delete') {
+      if (!confirm('确认删除该更新公告？')) return
+      await postUpdate({ action: 'delete', id })
+      if (editingUpdate === id) resetUpdateForm()
+      setStatus(updStatus, '公告已删除', 'ok')
+    } else if (action === 'publish') {
+      await postUpdate({ action: 'publish', id })
+      setStatus(updStatus, '已发布，访客下次打开将弹窗（旧公告已自动停用）', 'ok')
+    } else if (action === 'unpublish') {
+      await postUpdate({ action: 'unpublish', id })
+      setStatus(updStatus, '已撤回发布，不再弹窗', 'ok')
+    }
+  } catch (error) {
+    setStatus(updStatus, error.message, 'err')
+  }
+})
+
 /* —— 站长信箱 —— */
 const inboxListEl = document.getElementById('inboxList')
 const inboxStatus = document.getElementById('inboxStatus')
@@ -864,6 +1029,7 @@ if (adminToken) {
     .then(() => loadOps())
     .then(() => loadUsers())
     .then(() => loadNotices().catch((error) => setStatus(noticeStatus, error.message, 'err')))
+    .then(() => loadUpdates().catch((error) => setStatus(updStatus, error.message, 'err')))
     .then(() => loadInbox().catch((error) => setStatus(inboxStatus, error.message, 'err')))
     .catch((error) => {
       setStatus(loginStatus, error.message, 'err')
