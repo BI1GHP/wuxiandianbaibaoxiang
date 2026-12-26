@@ -194,7 +194,7 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             ) { onOpen(AppScreen.ACCENT) }
         }
 
-        // ⑤ 工具网格：两行铺满，入口不再藏在横滑里
+        // ⑤ 工具网格：三列平分；卫星 / 太阳系 / HF 传播预测 同处一行
         Spacer(Modifier.height(14.dp))
         Text(text = "工具", color = TextDim, fontSize = 12.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
@@ -205,23 +205,26 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             ToolChip("翻译器", "SDR 解码", Cyan, Modifier.weight(1f)) {
                 onOpen(AppScreen.TRANSLATOR)
             }
-            ToolChip("卫星", "过境 · APRS", Amber, Modifier.weight(1f)) {
-                onOpen(AppScreen.SATELLITE)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
             ToolChip("手册", "Q 短语速查", Green, Modifier.weight(1f)) {
                 onOpen(AppScreen.HANDBOOK)
             }
             ToolChip("考试", "A/B/C 题库", Cyan, Modifier.weight(1f)) {
                 onOpen(AppScreen.EXAM)
             }
-            ToolChip("APRS", "信标 · 轨迹", Amber, Modifier.weight(1f)) {
-                onOpen(AppScreen.APRS)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ToolChip("卫星", "过境 · APRS", Amber, Modifier.weight(1f)) {
+                onOpen(AppScreen.SATELLITE)
+            }
+            ToolChip("星图", "太阳系 3D", Green, Modifier.weight(1f)) {
+                onOpen(AppScreen.SOLAR)
+            }
+            ToolChip("传播", "VOACAP 预报", Color(0xFF2DD4BF), Modifier.weight(1f)) {
+                onOpen(AppScreen.PROPAGATION)
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -229,12 +232,12 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ToolChip("传播", "VOACAP 预报", Color(0xFF2DD4BF), Modifier.weight(1f)) {
-                onOpen(AppScreen.PROPAGATION)
+            ToolChip("APRS", "信标 · 轨迹", Amber, Modifier.weight(1f)) {
+                onOpen(AppScreen.APRS)
             }
-            ToolChip("星图", "太阳系 3D", Green, Modifier.weight(1f)) {
-                onOpen(AppScreen.SOLAR)
-            }
+            // 网格占位，保持三列节奏对齐
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
         }
 
         // ⑥ 训练趋势：7 日柱状图 + 今日完成 + 最易混字符
