@@ -26,6 +26,8 @@
  *   POST /api/admin/accounts/action  { action: 'setMember'|'resetPassword'|'disable'|'enable'|'delete', id }
  *   GET  /api/notices            站点公告（网站公告公开；会员公告需会员 Bearer）
  *   GET  /api/updates            更新公告弹窗内容（公开，返回最新已发布一条）
+ *   GET  /api/logs               会员通联日志云端备份（需会员身份，x-account-token/Bearer）
+ *   POST /api/logs/sync          会员日志增量合并（records + deletedIds，按 updatedAt 合并）
  *   GET  /api/admin/notices      全部公告（需 x-admin-token）
  *   POST /api/admin/notices      { action: 'save'|'toggle'|'delete', id, text, scope, level, startAt, endAt }
  *   GET  /api/admin/updates      全部更新公告（需 x-admin-token）
@@ -659,6 +661,68 @@ function sortUpdates(items) {
     (Number(a.publishedAt) || Number(a.createdAt) || 0))
 }
 
+// —— 通联电子日志：会员云端备份（按账号隔离，按记录 updatedAt 合并） ——
+
+const LOGS_DIR = path.join(DATA_DIR, 'logs')
+const LOG_SYNC_BODY_MAX = 2 * 1024 * 1024
+const LOG_MAX_RECORDS = 5000
+const LOG_FIELD_MAX = 3000
+const LOG_TOMBSTONE_TTL = 30 * 24 * 3600 * 1000
+
+const LOG_STRING_FIELDS = [
+  'date', 'time', 'call', 'freq', 'mode', 'rstSent', 'rstRcvd',
+  'pwrSent', 'pwrRcvd', 'qth', 'rig', 'ant', 'wx', 'remark'
+]
+
+async function readLogBook(accountId) {
+  const file = path.join(LOGS_DIR, `${accountId}.json`)
+  try {
+    const raw = JSON.parse(await readFile(file, 'utf8'))
+    return {
+      items: Array.isArray(raw?.items) ? raw.items : [],
+      tombstones: Array.isArray(raw?.tombstones) ? raw.tombstones : [],
+      updatedAt: Number(raw?.updatedAt) || 0
+    }
+  } catch {
+    return { items: [], tombstones: [], updatedAt: 0 }
+  }
+}
+
+async function writeLogBook(accountId, book) {
+  await mkdir(LOGS_DIR, { recursive: true })
+  await writeFile(
+    path.join(LOGS_DIR, `${accountId}.json`),
+    JSON.stringify({
+      items: book.items,
+      tombstones: book.tombstones,
+      updatedAt: Date.now()
+    }),
+    { encoding: 'utf8', mode: 0o600 }
+  )
+}
+
+/** 清洗单条日志；非法 id 或呼号缺失返回 null */
+function sanitizeLogRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = String(raw.id || '').trim()
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) return null
+  const record = { id, updatedAt: Number(raw.updatedAt) || 0 }
+  for (const field of LOG_STRING_FIELDS) {
+    record[field] = String(raw[field] ?? '').slice(0, LOG_FIELD_MAX)
+  }
+  if (!record.call) return null
+  record.qslSent = Boolean(raw.qslSent)
+  record.qslRcvd = Boolean(raw.qslRcvd)
+  record.deleted = Boolean(raw.deleted)
+  return record
+}
+
+/** 墓碑仅保留 30 天 */
+function pruneTombstones(tombstones) {
+  const cutoff = Date.now() - LOG_TOMBSTONE_TTL
+  return tombstones.filter((t) => Number(t?.updatedAt) > cutoff)
+}
+
 // —— 站长信箱：用户来信 + 后台回信 ——
 
 const INBOX_FILE = path.join(DATA_DIR, 'inbox.json')
@@ -810,13 +874,13 @@ function send(res, status, body) {
   res.end(typeof body === 'string' ? body : JSON.stringify(body))
 }
 
-function readBody(req) {
+function readBody(req, maxBytes = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks = []
     req.on('data', (chunk) => {
       size += chunk.length
-      if (size > MAX_BODY) {
+      if (size > maxBytes) {
         reject(new Error('请求体过大'))
         req.destroy()
         return
@@ -3260,6 +3324,96 @@ const server = http.createServer(async (req, res) => {
       }
       await writeUpdates(items)
       return send(res, 200, { ok: true, items: sortUpdates(items), item: saved })
+    }
+
+    // —— 通联电子日志：会员云端备份与多端合并 ——
+    if (pathname === '/api/logs' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      if (!(Number(identity.memberUntil) > Date.now())) {
+        return send(res, 403, { ok: false, code: 'member_required', error: '通联日志云备份为会员功能，非会员可使用本地备份与导出' })
+      }
+      const book = await readLogBook(identity.id)
+      return send(res, 200, {
+        ok: true,
+        items: book.items.filter((item) => !item.deleted),
+        tombstones: pruneTombstones(book.tombstones),
+        updatedAt: book.updatedAt
+      })
+    }
+
+    if (pathname === '/api/logs/sync' && req.method === 'POST') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      if (!(Number(identity.memberUntil) > Date.now())) {
+        return send(res, 403, { ok: false, code: 'member_required', error: '通联日志云备份为会员功能，非会员可使用本地备份与导出' })
+      }
+
+      let raw
+      try {
+        raw = await readBody(req, LOG_SYNC_BODY_MAX)
+      } catch {
+        return send(res, 413, { ok: false, error: '日志数据过大，请分批同步（单次最多 5000 条）' })
+      }
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+
+      const incoming = Array.isArray(body?.records) ? body.records : []
+      if (incoming.length > LOG_MAX_RECORDS) {
+        return send(res, 400, { ok: false, error: `单次最多同步 ${LOG_MAX_RECORDS} 条日志` })
+      }
+
+      const book = await readLogBook(identity.id)
+      const itemMap = new Map(book.items.map((item) => [item.id, item]))
+      const tombMap = new Map(book.tombstones.map((t) => [t.id, t]))
+
+      for (const rawRecord of incoming) {
+        const record = sanitizeLogRecord(rawRecord)
+        if (!record) continue
+        const prev = itemMap.get(record.id)
+        const prevTomb = tombMap.get(record.id)
+        const prevAt = Math.max(Number(prev?.updatedAt) || 0, Number(prevTomb?.updatedAt) || 0)
+        if (record.updatedAt < prevAt) continue // 旧版本不覆盖新版本
+        if (record.deleted) {
+          tombMap.set(record.id, { id: record.id, updatedAt: record.updatedAt })
+          itemMap.delete(record.id)
+        } else {
+          record.deleted = false
+          itemMap.set(record.id, record)
+          tombMap.delete(record.id)
+        }
+      }
+
+      const deletedIds = Array.isArray(body?.deletedIds) ? body.deletedIds : []
+      for (const rawId of deletedIds) {
+        const id = String(rawId || '').trim()
+        if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) continue
+        const now = Date.now()
+        const prevTomb = tombMap.get(id)
+        if (!prevTomb || now > Number(prevTomb.updatedAt)) tombMap.set(id, { id, updatedAt: now })
+        itemMap.delete(id)
+      }
+
+      const items = [...itemMap.values()]
+      if (items.length > LOG_MAX_RECORDS) {
+        return send(res, 400, { ok: false, error: `云端日志超过 ${LOG_MAX_RECORDS} 条上限，请先导出备份后清理` })
+      }
+      book.items = items
+      book.tombstones = pruneTombstones([...tombMap.values()])
+      await writeLogBook(identity.id, book)
+
+      return send(res, 200, {
+        ok: true,
+        items: book.items.filter((item) => !item.deleted),
+        tombstones: book.tombstones,
+        updatedAt: book.updatedAt
+      })
     }
 
     // —— 后台：站长信箱 ——
