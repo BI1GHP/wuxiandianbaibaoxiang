@@ -208,9 +208,6 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             ToolChip("卫星", "过境 · APRS", Amber, Modifier.weight(1f)) {
                 onOpen(AppScreen.SATELLITE)
             }
-            ToolChip("星图", "太阳系 3D", Green, Modifier.weight(1f)) {
-                onOpen(AppScreen.SOLAR)
-            }
         }
         Spacer(Modifier.height(8.dp))
         Row(
@@ -225,6 +222,18 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             }
             ToolChip("APRS", "信标 · 轨迹", Amber, Modifier.weight(1f)) {
                 onOpen(AppScreen.APRS)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ToolChip("传播", "VOACAP 预报", Color(0xFF2DD4BF), Modifier.weight(1f)) {
+                onOpen(AppScreen.PROPAGATION)
+            }
+            ToolChip("星图", "太阳系 3D", Green, Modifier.weight(1f)) {
+                onOpen(AppScreen.SOLAR)
             }
         }
 

@@ -2,6 +2,13 @@
 
 ## APP
 
+### V3.6.0（versionCode 3600）
+
+**新增**
+- HF 电波传播预测：首页「工具」与「工具」Tab 新增入口，内嵌 `http://82.156.226.104/propagation/`
+- 服务端部署 DVOACAP 1.0.2（VOACAP / ITU-R P.533 谱系）引擎，支持任意收发点（城市 / 经纬度 / 梅登海德网格）、9 个业余波段 ×24 小时可靠性与 SNR、MUF/FOT/HPF、传播模式与跳数、大圆路径地图
+- 实时空间天气（NOAA SWPC：SFI/F10.7、SSN、Kp、A）每 3 小时刷新，Kp≥4 给出地磁预警；SSN 可手动覆盖
+
 ### V3.5.5（versionCode 3505）
 
 **新增**

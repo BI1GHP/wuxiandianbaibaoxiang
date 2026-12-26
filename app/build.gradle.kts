@@ -31,8 +31,8 @@ android {
         applicationId = "com.wc.cwtrainer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3505
-        versionName = "V3.5.5"
+        versionCode = 3600
+        versionName = "V3.6.0"
     }
 
     signingConfigs {

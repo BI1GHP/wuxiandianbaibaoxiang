@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HF 电波传播预测 · 蛤蟆HAM宝典</title>
+<style>
+:root{
+  --bg:#0b1220; --panel:#101a2c; --panel2:#0d1626; --card:#111d31;
+  --line:rgba(148,163,184,.16); --line2:rgba(148,163,184,.28);
+  --txt:#e6edf7; --dim:#93a4bb; --faint:#64748b;
+  --cyan:#38bdf8; --cyan2:#0ea5e9; --amber:#fbbf24; --green:#34d399;
+  --red:#f87171; --purple:#a78bfa;
+  --shadow:0 10px 30px rgba(0,0,0,.38);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;font-size:14px}
+body{min-height:100vh;padding-bottom:14px}
+a{color:var(--cyan);text-decoration:none}
+button{font-family:inherit}
+
+/* ---------- 顶栏 ---------- */
+.topbar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;
+  padding:10px 18px;background:linear-gradient(180deg,rgba(11,18,32,.97),rgba(11,18,32,.86));
+  border-bottom:1px solid var(--line);backdrop-filter:blur(10px)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand .logo{width:30px;height:30px;flex:none;border-radius:9px;
+  background:radial-gradient(circle at 30% 25%,#38bdf8,#1d4ed8 70%);
+  display:flex;align-items:center;justify-content:center;font-weight:800;color:#eaf6ff;
+  box-shadow:0 4px 14px rgba(56,189,248,.35)}
+.brand h1{font-size:16px;letter-spacing:1px;white-space:nowrap}
+.brand .sub{font-size:11px;color:var(--dim);letter-spacing:.5px}
+.topbar .sp{flex:1}
+.model-badge{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#bae6fd;
+  border:1px solid rgba(56,189,248,.35);background:rgba(14,165,233,.12);
+  padding:4px 10px;border-radius:999px;white-space:nowrap}
+.model-badge b{color:#fff;font-weight:600}
+.icon-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line2);
+  background:rgba(255,255,255,.03);color:var(--txt);border-radius:9px;padding:6px 11px;
+  font-size:12px;cursor:pointer;transition:.18s}
+.icon-btn:hover{border-color:var(--cyan);color:var(--cyan)}
+.icon-btn.active{background:rgba(251,191,36,.16);border-color:var(--amber);color:var(--amber)}
+
+/* ---------- 天气条 ---------- */
+.weatherbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 18px;
+  background:rgba(14,165,233,.07);border-bottom:1px solid var(--line);font-size:12px}
+.wchip{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.04);
+  border:1px solid var(--line);border-radius:8px;padding:3px 10px;color:var(--dim)}
+.wchip b{color:var(--txt);font-weight:700;font-variant-numeric:tabular-nums}
+.wchip.kp b{color:var(--green)}
+.wchip.kp.warn b{color:var(--amber)}
+.wchip.kp.storm b{color:var(--red)}
+.wsep{color:var(--faint)}
+.wnote{color:var(--faint);font-size:11px}
+.storm-alert{width:100%;display:none;align-items:center;gap:8px;color:#fecaca;
+  background:rgba(239,68,68,.14);border:1px solid rgba(248,113,113,.4);
+  border-radius:8px;padding:7px 12px;font-size:12px;margin-top:2px}
+.storm-alert.show{display:flex}
+.storm-alert.warn{color:#fde68a;background:rgba(245,158,11,.12);border-color:rgba(251,191,36,.4)}
+
+/* ---------- 布局 ---------- */
+.layout{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;padding:14px 18px;max-width:1560px;margin:0 auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  padding:14px;align-self:start;position:sticky;top:108px;max-height:calc(100vh - 124px);overflow:auto}
+.panel::-webkit-scrollbar{width:6px}.panel::-webkit-scrollbar-thumb{background:#26354d;border-radius:3px}
+.pgroup{margin-bottom:14px}
+.pgroup > h3{font-size:11px;color:var(--cyan);letter-spacing:2px;margin-bottom:9px;
+  display:flex;align-items:center;gap:7px;font-weight:700}
+.pgroup > h3::after{content:"";flex:1;height:1px;background:var(--line)}
+.field{margin-bottom:9px}
+.field label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);margin-bottom:5px}
+.field label b{color:var(--txt);font-weight:600;font-variant-numeric:tabular-nums}
+input[type=text],input[type=number],select{width:100%;background:var(--panel2);color:var(--txt);
+  border:1px solid var(--line2);border-radius:9px;padding:8px 10px;font-size:13px;outline:none;transition:.15s}
+input:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(56,189,248,.12)}
+select option{background:#0d1626}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+input[type=range]{width:100%;accent-color:var(--cyan)}
+.seg{display:flex;background:var(--panel2);border:1px solid var(--line2);border-radius:9px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;color:var(--dim);font-size:12px;
+  padding:6px 4px;border-radius:7px;cursor:pointer;transition:.15s}
+.seg button.on{background:rgba(56,189,248,.18);color:var(--cyan);font-weight:600}
+.grid-in{display:flex;gap:6px}
+.grid-in input{text-transform:uppercase;letter-spacing:1px}
+.mini-btn{flex:none;border:1px solid var(--line2);background:rgba(56,189,248,.1);color:var(--cyan);
+  border-radius:9px;padding:0 12px;font-size:12px;cursor:pointer}
+.mini-btn:hover{background:rgba(56,189,248,.2)}
+.checkline{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);cursor:pointer;user-select:none}
+.checkline input{accent-color:var(--cyan)}
+.run-btn{width:100%;border:0;cursor:pointer;border-radius:12px;padding:12px;font-size:14px;font-weight:700;
+  color:#04121f;background:linear-gradient(135deg,#38bdf8,#0ea5e9);
+  box-shadow:0 8px 22px rgba(14,165,233,.35);transition:.18s;letter-spacing:2px}
+.run-btn:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.run-btn:disabled{opacity:.6;cursor:wait;transform:none}
+.hint{font-size:10.5px;color:var(--faint);line-height:1.6;margin-top:6px}
+
+.main{min-width:0;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;
+  box-shadow:var(--shadow)}
+.card h2{font-size:13px;letter-spacing:1.5px;margin-bottom:12px;display:flex;align-items:center;gap:9px}
+.card h2 .tag{font-size:10px;color:var(--faint);font-weight:400;letter-spacing:0}
+.card h2 .sp{flex:1}
+
+/* ---------- 地图 ---------- */
+.map-card{padding:0;overflow:hidden;position:relative}
+.map-toolbar{position:absolute;top:10px;left:10px;z-index:20;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 20px)}
+.map-toolbar button{font-size:11.5px;padding:6px 11px;border-radius:999px;border:1px solid var(--line2);
+  background:rgba(13,22,38,.82);color:var(--dim);cursor:pointer;backdrop-filter:blur(6px)}
+.map-toolbar button.on{background:rgba(56,189,248,.2);border-color:var(--cyan);color:var(--cyan)}
+.map-toolbar .pick-rx.on{background:rgba(52,211,153,.18);border-color:var(--green);color:var(--green)}
+.map-toolbar .pick-tx.on{background:rgba(56,189,248,.18);border-color:var(--cyan);color:var(--cyan)}
+#amap{width:100%;height:52vh;min-height:380px;background:#0a1017}
+#amap.night-base{background:#0a1017}
+#amap.night-base .amap-container{background:#0a1017!important}
+#amap.night-base .amap-layers>canvas.amap-layer{
+  filter:invert(1) hue-rotate(180deg) brightness(.84) contrast(1.12) saturate(.78)}
+.map-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:var(--dim);font-size:13px;z-index:10;background:#0a1017;gap:10px}
+.map-loading.hide{display:none}
+.spinner{width:18px;height:18px;border:2px solid rgba(56,189,248,.25);border-top-color:var(--cyan);
+  border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.mk{position:relative;width:0;height:0}
+.mk .pin{position:absolute;left:0;top:0;transform:translate(-50%,-100%);
+  width:22px;height:22px;border-radius:50% 50% 50% 0;rotate:-45deg;
+  border:2px solid #fff;box-shadow:0 3px 10px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center}
+.mk .pin i{rotate:45deg;width:7px;height:7px;border-radius:50%;background:#fff}
+.mk.tx .pin{background:var(--cyan)}
+.mk.rx .pin{background:var(--green)}
+.mk .lab{position:absolute;left:0;top:-26px;transform:translateX(-50%);white-space:nowrap;
+  background:rgba(8,13,24,.88);border:1px solid var(--line2);color:#fff;font-size:11px;
+  padding:2px 8px;border-radius:7px;pointer-events:none}
+.mk.mid .dot{position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:9px;height:9px;
+  border-radius:50%;background:var(--amber);border:2px solid #1a1205;box-shadow:0 0 0 3px rgba(251,191,36,.25)}
+.mk.mid .lab{position:absolute;left:0;top:10px;transform:translateX(-50%);white-space:nowrap;
+  background:rgba(20,14,4,.85);border:1px solid rgba(251,191,36,.5);color:#fde68a;font-size:10.5px;
+  padding:1px 7px;border-radius:6px}
+
+/* ---------- 摘要卡片 ---------- */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 13px}
+.stat .k{font-size:11px;color:var(--dim);margin-bottom:4px}
+.stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+.stat .v small{font-size:11px;color:var(--dim);font-weight:400;margin-left:2px}
+.stat .v.cyan{color:var(--cyan)} .stat .v.amber{color:var(--amber)} .stat .v.green{color:var(--green)}
+.stat .sub{font-size:10.5px;color:var(--faint);margin-top:2px}
+.hour-now{color:var(--amber)}
+
+/* ---------- 热力图 ---------- */
+.heat-scroll{overflow-x:auto;padding-bottom:6px}
+table.heat{border-collapse:separate;border-spacing:3px;min-width:860px;width:100%}
+table.heat th{font-size:10.5px;color:var(--faint);font-weight:500;text-align:center;padding:2px 0;
+  font-variant-numeric:tabular-nums}
+table.heat th.rowh{text-align:right;padding-right:8px;color:var(--dim);white-space:nowrap}
+table.heat td.cell{width:34px;height:26px;border-radius:6px;cursor:pointer;position:relative;
+  font-size:9.5px;color:rgba(255,255,255,.85);text-align:center;line-height:26px;
+  font-variant-numeric:tabular-nums;transition:transform .1s}
+table.heat td.cell:hover{outline:2px solid rgba(255,255,255,.7);outline-offset:1px}
+table.heat td.cell.sel{outline:2px solid #fff;outline-offset:1px;z-index:2}
+table.heat td.cell.now::after{content:"";position:absolute;inset:-2px;border-radius:7px;
+  border:1.5px dashed var(--amber);pointer-events:none}
+.legend{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:11px;color:var(--dim)}
+.legend .bar{width:120px;height:8px;border-radius:4px;
+  background:linear-gradient(90deg,#263244,#7f1d1d,#b45309,#15803d,#34d399,#22d3ee)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+
+/* ---------- 图表 ---------- */
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.chart-card{min-width:0}
+.chart-box{position:relative;height:230px}
+.chart-box canvas{width:100%;height:100%;display:block}
+.band-legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.band-legend button{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dim);
+  background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:999px;
+  padding:3px 9px;cursor:pointer;transition:.15s}
+.band-legend button .d{width:8px;height:8px;border-radius:50%}
+.band-legend button.off{opacity:.35;text-decoration:line-through}
+
+/* ---------- 明细表 ---------- */
+table.detail{width:100%;border-collapse:collapse;font-size:12.5px}
+table.detail th{font-size:11px;color:var(--faint);font-weight:600;text-align:right;
+  padding:8px 10px;border-bottom:1px solid var(--line2);white-space:nowrap}
+table.detail th:first-child,table.detail td:first-child{text-align:left}
+table.detail td{padding:9px 10px;border-bottom:1px solid rgba(148,163,184,.08);text-align:right;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+table.detail tr:hover td{background:rgba(56,189,248,.05)}
+.band-name{font-weight:700}
+.band-name small{color:var(--faint);font-weight:400;margin-left:6px}
+.relbar{display:inline-block;width:90px;height:7px;background:rgba(148,163,184,.15);
+  border-radius:4px;vertical-align:middle;overflow:hidden;margin-right:7px}
+.relbar i{display:block;height:100%;border-radius:4px}
+.status{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
+.st-good{background:rgba(52,211,153,.16);color:#6ee7b7;border:1px solid rgba(52,211,153,.4)}
+.st-fair{background:rgba(251,191,36,.14);color:#fcd34d;border:1px solid rgba(251,191,36,.4)}
+.st-poor{background:rgba(248,113,113,.12);color:#fca5a5;border:1px solid rgba(248,113,113,.35)}
+.st-closed{background:rgba(100,116,139,.18);color:#94a3b8;border:1px solid rgba(100,116,139,.4)}
+.hour-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.hour-tabs button{font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid var(--line2);
+  background:var(--panel2);color:var(--dim);cursor:pointer;font-variant-numeric:tabular-nums}
+.hour-tabs button.on{background:rgba(56,189,248,.18);border-color:var(--cyan);color:var(--cyan);font-weight:700}
+.detail-meta{font-size:11.5px;color:var(--dim);margin-bottom:10px;display:flex;gap:14px;flex-wrap:wrap}
+.detail-meta b{color:var(--txt)}
+
+.notes{font-size:11.5px;color:var(--dim);line-height:1.9}
+.notes b{color:var(--txt)}
+.notes code{background:rgba(255,255,255,.07);padding:1px 6px;border-radius:5px;font-size:10.5px}
+.errbox{display:none;margin:12px 18px 0;background:rgba(239,68,68,.12);border:1px solid rgba(248,113,113,.4);
+  color:#fecaca;border-radius:12px;padding:11px 14px;font-size:12.5px}
+.errbox.show{display:block}
+
+/* ---------- 备案 ---------- */
+.beian-bar{display:flex;justify-content:center;padding:18px 12px 6px}
+.beian-bar__inner{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.beian-badge{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dim);
+  border:1px solid var(--line);border-radius:999px;padding:4px 12px 4px 6px;transition:.18s;background:rgba(255,255,255,.02)}
+.beian-badge:hover{color:#38bdf8;border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.08)}
+.beian-tag{background:#b91c1c;color:#fff;font-size:9.5px;border-radius:5px;padding:1px 5px;font-weight:700}
+.beian-tag--police{background:#1e40af}
+
+/* ---------- 移动端 ---------- */
+@media (max-width:980px){
+  .layout{grid-template-columns:1fr;padding:10px}
+  .panel{position:static;max-height:none}
+  .charts{grid-template-columns:1fr}
+  #amap{height:46vh;min-height:320px}
+  .brand .sub{display:none}
+  .model-badge{display:none}
+}
+@media (max-width:560px){
+  body{font-size:13px}
+  .topbar{padding:9px 12px}
+  .weatherbar{padding:8px 12px}
+  .layout{padding:8px}
+  .card{padding:12px 12px;border-radius:13px}
+  .stat .v{font-size:16px}
+  table.detail{font-size:11.5px}
+  .relbar{width:52px}
+  .beian-bar{padding-bottom:74px}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">哈</div>
+    <div>
+      <h1>HF 电波传播预测</h1>
+      <div class="sub">蛤蟆HAM宝典 · VOACAP 级电离层链路估算</div>
+    </div>
+  </div>
+  <div class="sp"></div>
+  <span class="model-badge">引擎 <b>DVOACAP 1.0.2</b> · ITU-R P.533</span>
+  <button class="icon-btn" id="btnNight" title="切换地图夜间底图">☾ 夜间</button>
+  <button class="icon-btn" id="btnRefreshWx" title="刷新空间天气">↻ 天气</button>
+</header>
+
+<div class="weatherbar" id="weatherBar">
+  <span class="wchip">SFI/F10.7 <b id="wxSfi">–</b></span>
+  <span class="wchip">太阳黑子 SSN <b id="wxSsn">–</b></span>
+  <span class="wchip kp" id="wxKpChip">Kp <b id="wxKp">–</b></span>
+  <span class="wchip">A 指数 <b id="wxA">–</b></span>
+  <span class="wsep">|</span>
+  <span class="wnote" id="wxUpdated">空间天气加载中…</span>
+  <div class="storm-alert" id="stormAlert"></div>
+</div>
+
+<div class="errbox" id="errBox"></div>
+
+<div class="layout">
+  <!-- ================= 控制区 ================= -->
+  <aside class="panel">
+    <div class="pgroup">
+      <h3>① 发射点 TX（本站）</h3>
+      <div class="field">
+        <label>台站 / 城市</label>
+        <select id="txCity"></select>
+      </div>
+      <div class="row2">
+        <div class="field"><label>纬度</label><input type="number" id="txLat" step="0.0001" min="-90" max="90"></div>
+        <div class="field"><label>经度</label><input type="number" id="txLon" step="0.0001" min="-180" max="180"></div>
+      </div>
+      <div class="field">
+        <label>梅登海德网格 <span class="hint" style="margin:0">如 OM89</span></label>
+        <div class="grid-in">
+          <input type="text" id="txGrid" maxlength="6" placeholder="OM89aa">
+          <button class="mini-btn" data-grid="tx">解析</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pgroup">
+      <h3>② 接收点 RX（目标）</h3>
+      <div class="seg" id="pickSeg">
+        <button data-pick="rx" class="on">点地图设接收点</button>
+        <button data-pick="tx">设发射点</button>
+      </div>
+      <div class="field" style="margin-top:9px">
+        <label>目标城市</label>
+        <select id="rxCity"></select>
+      </div>
+      <div class="row2">
+        <div class="field"><label>纬度</label><input type="number" id="rxLat" step="0.0001" min="-90" max="90"></div>
+        <div class="field"><label>经度</label><input type="number" id="rxLon" step="0.0001" min="-180" max="180"></div>
+      </div>
+      <div class="field">
+        <label>梅登海德网格</label>
+        <div class="grid-in">
+          <input type="text" id="rxGrid" maxlength="6" placeholder="PM95">
+          <button class="mini-btn" data-grid="rx">解析</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pgroup">
+      <h3>③ 模型参数</h3>
+      <div class="field">
+        <label>月份（季节）</label>
+        <select id="pMonth"></select>
+      </div>
+      <div class="field">
+        <label>太阳黑子数 SSN（模型输入）<b id="ssnVal">–</b></label>
+        <input type="range" id="pSsn" min="0" max="200" step="1" value="100">
+        <label class="checkline" style="margin-top:6px">
+          <input type="checkbox" id="useLiveSsn" checked> 使用实时空间天气 SSN（取消可手动覆盖）
+        </label>
+      </div>
+      <div class="row3">
+        <div class="field"><label>功率 W</label><input type="number" id="pPower" value="100" min="1" max="1000000" step="10"></div>
+        <div class="field"><label>所需 SNR dB</label><input type="number" id="pSnr" value="10" min="-20" max="60" step="1"></div>
+        <div class="field"><label>仰角°</label><input type="number" id="pAngle" value="3" min="0" max="30" step="0.5"></div>
+      </div>
+    </div>
+
+    <button class="run-btn" id="btnRun">开 始 预 测</button>
+    <div class="hint">
+      模型采用月平滑 SSN 与 CCIR/URSI 电离层系数，输出的是<b style="color:var(--dim)">长期统计中位数</b>，
+      不代表某一时刻的实时信道；磁暴、耀斑与 Es 层会使实际结果明显偏离。
+    </div>
+  </aside>
+
+  <!-- ================= 主区域 ================= -->
+  <main class="main">
+    <section class="card map-card">
+      <div class="map-toolbar">
+        <button id="mapStd" class="on">标准底图</button>
+        <button id="mapSat">卫星影像</button>
+        <button id="mapNight">夜间反色</button>
+        <button class="pick-rx on" data-pick="rx">📍 点选接收点</button>
+        <button class="pick-tx" data-pick="tx">📌 点选发射点</button>
+      </div>
+      <div id="amap"></div>
+      <div class="map-loading" id="mapLoading"><div class="spinner"></div>正在加载地图…（预测数据不依赖地图）</div>
+    </section>
+
+    <section class="card">
+      <h2>链路概览 <span class="tag" id="summaryTag">当前 UTC 时刻</span></h2>
+      <div class="stats" id="stats">
+        <div class="stat"><div class="k">大圆距离</div><div class="v cyan" id="stDist">–</div><div class="sub" id="stPathType"></div></div>
+        <div class="stat"><div class="k">发射方位角</div><div class="v" id="stAzTx">–</div><div class="sub">本站 → 目标</div></div>
+        <div class="stat"><div class="k">接收方位角</div><div class="v" id="stAzRx">–</div><div class="sub">目标 → 本站</div></div>
+        <div class="stat"><div class="k">路径中点</div><div class="v" style="font-size:15px" id="stMid">–</div><div class="sub">地理经纬度</div></div>
+        <div class="stat"><div class="k">电路 MUF</div><div class="v amber" id="stMuf">–</div><div class="sub" id="stMufLayer">最高可用频率</div></div>
+        <div class="stat"><div class="k">FOT / HPF</div><div class="v green" id="stFot">–</div><div class="sub">最佳工作 / 高概率频率</div></div>
+        <div class="stat"><div class="k">当前最佳波段</div><div class="v green" id="stBest">–</div><div class="sub" id="stBestRel"></div></div>
+        <div class="stat"><div class="k">估算 LUF</div><div class="v" id="stLuf">–</div><div class="sub">可靠性 ≥50% 的最低频率</div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>24 小时 × 9 波段可靠性热力图
+        <span class="tag">颜色越亮越可靠；点击单元格查看详情</span>
+        <span class="sp"></span>
+        <span class="tag hour-now" id="nowTag"></span>
+      </h2>
+      <div class="heat-scroll">
+        <table class="heat" id="heatTable"></table>
+      </div>
+      <div class="legend">
+        <span>差</span><span class="bar"></span><span>好</span>
+        <span style="margin-left:10px">虚线框 = 当前 UTC 小时</span>
+      </div>
+    </section>
+
+    <section class="charts">
+      <div class="card chart-card">
+        <h2>MUF / FOT / HPF 全天曲线 <span class="tag">MHz（UTC）</span></h2>
+        <div class="chart-box"><canvas id="chartMuf"></canvas></div>
+      </div>
+      <div class="card chart-card">
+        <h2>各波段可靠性曲线 <span class="tag">%（UTC，点图例显隐）</span></h2>
+        <div class="chart-box"><canvas id="chartRel"></canvas></div>
+        <div class="band-legend" id="bandLegend"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>所选时刻波段明细
+        <span class="sp"></span>
+        <span class="tag" id="detailHour"></span>
+      </h2>
+      <div class="hour-tabs" id="hourTabs"></div>
+      <div class="detail-meta" id="detailMeta"></div>
+      <div style="overflow-x:auto">
+        <table class="detail">
+          <thead><tr>
+            <th>波段</th><th>可靠性</th><th>SNR(dB)</th><th>MUF概率</th><th>MUF占用</th>
+            <th>模式</th><th>跳数</th><th>仰角</th><th>状态</th>
+          </tr></thead>
+          <tbody id="detailBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card notes">
+      <h2 style="margin-bottom:8px">模型说明与使用提示</h2>
+      ① 本页由服务器端 <b>DVOACAP 1.0.2</b> 引擎计算（VOACAP 数字移植版，核心为 <b>ITU-R P.533</b> 短波预测方法），
+      采用 CCIR/URSI 电离层 Fourier 系数、月平滑太阳黑子数与路径几何/反射/噪声模型；数据每 3 小时从 NOAA SWPC 等源刷新。<br>
+      ② 可靠性与 SNR 基于默认 <b>100W、各向同性天线、SSB 2.7kHz</b> 假设；实际天线增益、馈线损耗、噪声环境与功率不同，结果会有差异，
+      可用左侧参数贴近你的台站。<br>
+      ③ <b>MUF</b> 为该路径最高可用频率，<b>FOT</b> 为最佳工作频率（通常约 0.85–0.9×MUF），<b>LUF</b> 由低频吸收决定；
+      「MUF 概率」表示统计上频率低于 MUF 的概率。<br>
+      ④ Kp≥5 表示地磁暴，低纬度路径可能出现短波衰退；X 射线耀斑（SID）会造成白天 D 层吸收骤增、高端频段短时中断，
+      此时预测模型无法体现实时效应。<br>
+      ⑤ 该移植版对 7000km 以上路径仍使用短路径模型估算，跨洋/对跖路径结果可能偏乐观；长路径需 VOACAP 原版引擎复核。
+      <b>结果仅供无线电爱好者参考，不构成通信保障。</b>
+    </section>
+  </main>
+</div>
+
+<div class="beian-bar">
+  <div class="beian-bar__inner">
+    <a class="beian-badge" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
+      <span class="beian-tag">ICP</span><span>京ICP备2026091985号-1</span>
+    </a>
+    <a class="beian-badge" href="https://beian.mps.gov.cn/#/query/webSearch?code=11011502041515" target="_blank" rel="noreferrer">
+      <img src="/icons/beian.png" alt="" style="width:15px;height:16px;vertical-align:-3px">
+      <span>京公网安备11011502041515号</span>
+    </a>
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+ * 常量与工具
+ * ========================================================================= */
+var API_BASE = (location.pathname.indexOf('/propagation') === 0) ? '/prop-api'
+  : 'http://82.156.226.104/prop-api';
+var AMAP_KEY = 'a1e0e4c58287b18e8f67f4126409003c';
+var AMAP_CODE = 'dff0f4bb095a75b34beff219964aa201';
+
+var CITIES = [
+  ['北京',39.9042,116.4074],['上海',31.2304,121.4737],['广州',23.1291,113.2644],
+  ['深圳',22.5431,114.0579],['成都',30.5728,104.0668],['重庆',29.5630,106.5516],
+  ['武汉',30.5928,114.3055],['西安',34.3416,108.9398],['哈尔滨',45.8038,126.5349],
+  ['沈阳',41.8057,123.4315],['乌鲁木齐',43.8256,87.6168],['拉萨',29.6520,91.1721],
+  ['昆明',25.0389,102.7183],['杭州',30.2741,120.1551],['南京',32.0603,118.7969],
+  ['郑州',34.7466,113.6254],['长沙',28.2282,112.9388],['厦门',24.4798,118.0894],
+  ['香港',22.3193,114.1694],['台北',25.0330,121.5654],['海口',20.0440,110.1999],
+  ['东京',35.6762,139.6503],['大阪',34.6937,135.5023],['首尔',37.5665,126.9780],
+  ['釜山',35.1796,129.0756],['新德里',28.6139,77.2090],['孟买',19.0760,72.8777],
+  ['曼谷',13.7563,100.5018],['新加坡',1.3521,103.8198],['雅加达',-6.2088,106.8456],
+  ['马尼拉',14.5995,120.9842],['吉隆坡',3.1390,101.6869],['河内',21.0278,105.8342],
+  ['悉尼',-33.8688,151.2093],['墨尔本',-37.8136,144.9631],['珀斯',-31.9505,115.8605],
+  ['奥克兰',-36.8485,174.7633],['莫斯科',55.7558,37.6173],['新西伯利亚',55.0302,82.9204],
+  ['伦敦',51.5074,-0.1278],['巴黎',48.8566,2.3522],['柏林',52.5200,13.4050],
+  ['法兰克福',50.1109,8.6821],['罗马',41.9028,12.4964],['马德里',40.4168,-3.7038],
+  ['斯德哥尔摩',59.3293,18.0686],['冰岛·雷克雅未克',64.1466,-21.9426],
+  ['开罗',30.0444,31.2357],['约翰内斯堡',-26.2041,28.0473],['内罗毕',-1.2921,36.8219],
+  ['纽约',40.7128,-74.0060],['芝加哥',41.8781,-87.6298],['洛杉矶',34.0522,-118.2437],
+  ['旧金山',37.7749,-122.4194],['西雅图',47.6062,-122.3321],['夏威夷',21.3069,-157.8583],
+  ['阿拉斯加·安克雷奇',61.2181,-149.9003],['多伦多',43.6532,-79.3832],
+  ['墨西哥城',19.4326,-99.1332],['圣保罗',-23.5505,-46.6333],['布宜诺斯艾利斯',-34.6037,-58.3816]
+];
+var BAND_COLORS = ['#f87171','#fb923c','#fbbf24','#a3e635','#34d399','#2dd4bf',
+  '#38bdf8','#818cf8','#e879f9'];
+
+var state = {
+  data:null, weather:null, selHour:null, pick:'rx',
+  map:null, layers:{sat:null,road:null}, satOn:false, night:false,
+  showBands:{}
+};
+
+function $(id){return document.getElementById(id)}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+function fmtCoord(v,pos,neg){return Math.abs(v).toFixed(3)+'°'+(v>=0?pos:neg)}
+function relColor(rel,status){
+  if(status==='关闭') return '#263244';
+  if(rel<10) return '#3a2330';
+  var hue = clamp(rel*1.25,0,140);
+  var light = 38 + rel*0.16;
+  return 'hsl('+hue.toFixed(0)+',82%,'+light.toFixed(0)+'%)';
+}
+function statusClass(s){
+  if(s==='良好'||s==='较好') return 'st-good';
+  if(s==='可用') return 'st-fair';
+  if(s==='微弱') return 'st-poor';
+  return 'st-closed';
+}
+
+/* 梅登海德网格 → 中心点经纬度 */
+function gridToLatLon(g){
+  g = String(g||'').toUpperCase().trim();
+  if(g.length<4 || !/^[A-R]{2}[0-9]{2}/.test(g)) return null;
+  var lon = (g.charCodeAt(0)-65)*20 - 180 + (g.charCodeAt(2)-48)*2;
+  var lat = (g.charCodeAt(1)-65)*10 - 90 + (g.charCodeAt(3)-48)*1;
+  if(g.length>=6){
+    if(!/^[A-X]{2}$/.test(g.slice(4,6))) return null;
+    lon += (g.charCodeAt(4)-65)*(2/24);
+    lat += (g.charCodeAt(5)-65)*(1/24);
+    lon += 1/48; lat += 1/48;
+  } else { lon += 1; lat += 0.5; }
+  return {lat:lat, lon:lon};
+}
+
+/* =========================================================================
+ * 城市下拉 / 参数初始化
+ * ========================================================================= */
+function fillCity(sel, withBlank){
+  var html = withBlank ? '<option value="">自定义坐标</option>' : '';
+  CITIES.forEach(function(c,i){
+    html += '<option value="'+i+'">'+c[0]+'</option>';
+  });
+  sel.innerHTML = html;
+}
+function applyCity(which, idx){
+  if(idx===''||idx===undefined||idx===null) return;
+  var c = CITIES[+idx]; if(!c) return;
+  if(which==='tx'){ $('txLat').value=c[1]; $('txLon').value=c[2]; }
+  else { $('rxLat').value=c[1]; $('rxLon').value=c[2]; }
+  syncMarkers(); scheduleRun();
+}
+function readPoint(which){
+  var lat = parseFloat($(which+'Lat').value), lon = parseFloat($(which+'Lon').value);
+  if(!isFinite(lat)||!isFinite(lon)) return null;
+  return {lat:clamp(lat,-90,90), lon:clamp(lon,-180,180)};
+}
+
+/* =========================================================================
+ * 空间天气
+ * ========================================================================= */
+function renderWeather(w){
+  state.weather = w;
+  $('wxSfi').textContent = (w.sfi!=null && w.sfi!==undefined) ? w.sfi : '–';
+  $('wxSsn').textContent = (w.ssn!=null) ? Math.round(w.ssn) : '–';
+  $('wxA').textContent = (w.a_index!=null) ? w.a_index : '–';
+  var kp = w.kp;
+  var kpChip = $('wxKpChip');
+  kpChip.classList.remove('warn','storm');
+  if(kp==null){ $('wxKp').textContent='–'; }
+  else {
+    $('wxKp').textContent = kp;
+    if(kp>=5) kpChip.classList.add('storm');
+    else if(kp>=4) kpChip.classList.add('warn');
+  }
+  var t = w.fetched_at ? new Date(w.fetched_at) : null;
+  $('wxUpdated').textContent = t
+    ? ('更新于 ' + t.toLocaleString('zh-CN',{hour12:false}) + (w.stale?'（缓存）':'') + ' · 来源：'+(w.source||'–'))
+    : ('暂无实时数据，使用默认 SSN（'+(w.ssn||100)+'）');
+  var alert = $('stormAlert');
+  alert.classList.remove('show','warn');
+  if(kp!=null && kp>=5){
+    alert.classList.add('show');
+    alert.textContent = '⚠ 地磁暴预警：Kp='+kp+'，高纬路径可能出现短波衰退，低仰角/跨极链路可能中断。';
+  } else if(kp!=null && kp>=4){
+    alert.classList.add('show','warn');
+    alert.textContent = '⚠ 地磁活跃：Kp='+kp+'，部分高纬路径稳定性下降，建议多波段备选。';
+  }
+  if($('useLiveSsn').checked && w.ssn!=null){
+    $('pSsn').value = Math.round(w.ssn);
+    $('ssnVal').textContent = Math.round(w.ssn);
+  }
+}
+function loadWeather(){
+  return fetch(API_BASE+'/weather',{cache:'no-store'}).then(function(r){return r.json()})
+    .then(function(j){ if(j.ok) renderWeather(j.weather); })
+    .catch(function(){ /* 静默，预测仍可手动 */ });
+}
+
+/* =========================================================================
+ * 预测请求
+ * ========================================================================= */
+var runTimer = null;
+function scheduleRun(){ clearTimeout(runTimer); runTimer=setTimeout(runPredict,280); }
+
+function showError(msg){
+  var b=$('errBox');
+  if(!msg){ b.classList.remove('show'); b.textContent=''; return; }
+  b.classList.add('show'); b.textContent = msg;
+}
+
+function buildPayload(){
+  var tx=readPoint('tx'), rx=readPoint('rx');
+  if(!tx||!rx) throw new Error('请填写有效的发射点与接收点经纬度');
+  var txSel=$('txCity').value, rxSel=$('rxCity').value;
+  var ssnManual = !$('useLiveSsn').checked;
+  var p = {
+    tx:{lat:tx.lat, lon:tx.lon, name:txSel===''?'自定义':CITIES[+txSel][0]},
+    rx:{lat:rx.lat, lon:rx.lon, name:rxSel===''?'自定义':CITIES[+rxSel][0]},
+    month: parseInt($('pMonth').value,10),
+    power_w: parseFloat($('pPower').value)||100,
+    snr_req: parseFloat($('pSnr').value)||10,
+    min_angle_deg: parseFloat($('pAngle').value)||3
+  };
+  if(ssnManual) p.ssn = parseInt($('pSsn').value,10);
+  return p;
+}
+
+function runPredict(){
+  var payload;
+  try{ payload = buildPayload(); }catch(e){ showError(e.message); return; }
+  showError('');
+  $('btnRun').disabled = true;
+  $('btnRun').textContent = '计 算 中 …';
+  fetch(API_BASE+'/predict',{
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(payload)
+  }).then(function(r){return r.json().then(function(j){return {code:r.status,j:j}})})
+    .then(function(res){
+      if(!res.j.ok) throw new Error(res.j.error||('HTTP '+res.code));
+      renderPrediction(res.j.data);
+    })
+    .catch(function(e){ showError('预测请求失败：'+e.message); })
+    .finally(function(){
+      $('btnRun').disabled=false; $('btnRun').textContent='开 始 预 测';
+    });
+}
+
+/* =========================================================================
+ * 结果渲染
+ * ========================================================================= */
+function bandColor(name){
+  var names = ['160m','80m','40m','30m','20m','17m','15m','12m','10m'];
+  var i = names.indexOf(name);
+  return i>=0 ? BAND_COLORS[i] : '#94a3b8';
+}
+
+function renderPrediction(d){
+  state.data = d;
+  if(state.selHour==null || !d.hours_data.some(function(h){return h.hour===state.selHour;})){
+    var now = new Date();
+    state.selHour = now.getUTCHours();
+  }
+  renderStats(d, state.selHour);
+  renderHeatmap(d);
+  renderHourTabs(d);
+  renderDetail(d, state.selHour);
+  drawCharts(d);
+  updateMapPath(d);
+}
+
+function hourData(d,h){
+  return d.hours_data.filter(function(x){return x.hour===h;})[0] || d.hours_data[0];
+}
+
+function renderStats(d,h){
+  var hd = hourData(d,h);
+  var p = d.path;
+  $('stDist').innerHTML = p.distance_km.toLocaleString('zh-CN')+'<small>km</small>';
+  $('stPathType').textContent = p.long_path ? '跨洋路径（按短路径模型估算）' : '短路径（大圆）';
+  $('stAzTx').textContent = p.azimuth_tx_deg.toFixed(1)+'°';
+  $('stAzRx').textContent = p.azimuth_rx_deg!=null ? p.azimuth_rx_deg.toFixed(1)+'°' : '–';
+  $('stMid').textContent = Math.abs(p.midpoint.lat).toFixed(2)+(p.midpoint.lat>=0?'N':'S')
+    +' '+Math.abs(p.midpoint.lon).toFixed(2)+(p.midpoint.lon>=0?'E':'W');
+  $('stMuf').innerHTML = hd.muf!=null ? hd.muf.toFixed(2)+'<small>MHz</small>' : '–';
+  $('stMufLayer').textContent = hd.layer ? ('控制层 '+hd.layer.toUpperCase()+' · 仰角 '+(hd.takeoff_angle_deg!=null?hd.takeoff_angle_deg.toFixed(1):'–')+'°') : '最高可用频率';
+  $('stFot').innerHTML = (hd.fot!=null?hd.fot.toFixed(2):'–')+' / '+(hd.hpf!=null?hd.hpf.toFixed(2):'–')+'<small>MHz</small>';
+  $('stBest').textContent = hd.best_band || '无';
+  $('stBestRel').textContent = hd.best_reliability!=null ? ('可靠性 '+hd.best_reliability.toFixed(0)+'% · '+hd.best_freq+' MHz') : '无可用模式';
+  $('stLuf').innerHTML = hd.luf_mhz!=null ? hd.luf_mhz.toFixed(2)+'<small>MHz</small>' : '> 28.4';
+  $('summaryTag').textContent = 'UTC '+String(h).padStart(2,'0')+':00';
+}
+
+function renderHeatmap(d){
+  var names = ['160m','80m','40m','30m','20m','17m','15m','12m','10m'];
+  var nowH = new Date().getUTCHours();
+  var html = '<thead><tr><th class="rowh">波段 \\ UTC</th>';
+  for(var h=0;h<24;h++) html += '<th>'+String(h).padStart(2,'0')+'</th>';
+  html += '</tr></thead><tbody>';
+  names.forEach(function(name){
+    html += '<tr><th class="rowh">'+name+'</th>';
+    for(var h=0;h<24;h++){
+      var hd = hourData(d,h);
+      var b = hd.bands.filter(function(x){return x.band===name;})[0];
+      var rel = b?b.reliability:0, st = b?b.status:'关闭';
+      var cls = 'cell' + (h===state.selHour?' sel':'') + (h===nowH?' now':'');
+      var tip = name+' '+String(h).padStart(2,'0')+':00 UTC · 可靠性 '+rel.toFixed(0)+'% · '
+        + (b?b.snr_db.toFixed(1)+' dB · '+b.mode+' · '+st:'');
+      html += '<td class="'+cls+'" data-h="'+h+'" title="'+tip+'" style="background:'+relColor(rel,st)+'">'
+        + (rel>=50?Math.round(rel):'') + '</td>';
+    }
+    html += '</tr>';
+  });
+  html += '</tbody>';
+  var tbl=$('heatTable'); tbl.innerHTML=html;
+  tbl.querySelectorAll('td.cell').forEach(function(td){
+    td.addEventListener('click',function(){
+      state.selHour = parseInt(td.getAttribute('data-h'),10);
+      selectHour(state.selHour);
+    });
+  });
+  $('nowTag').textContent = '当前 UTC '+String(nowH).padStart(2,'0')+':00';
+}
+
+function renderHourTabs(d){
+  var html='';
+  for(var h=0;h<24;h++){
+    html += '<button data-h="'+h+'" class="'+(h===state.selHour?'on':'')+'">'
+      +String(h).padStart(2,'0')+'</button>';
+  }
+  var box=$('hourTabs'); box.innerHTML=html;
+  box.querySelectorAll('button').forEach(function(b){
+    b.addEventListener('click',function(){ selectHour(parseInt(b.getAttribute('data-h'),10)); });
+  });
+}
+
+function selectHour(h){
+  state.selHour=h;
+  renderStats(state.data,h);
+  renderDetail(state.data,h);
+  renderHeatmap(state.data);
+  renderHourTabs(state.data);
+}
+
+function renderDetail(d,h){
+  var hd = hourData(d,h);
+  $('detailHour').textContent = 'UTC '+String(h).padStart(2,'0')+':00（北京 '
+    + String((h+8)%24).padStart(2,'0')+':00）';
+  $('detailMeta').innerHTML =
+    '<span>电路 MUF <b>'+(hd.muf!=null?hd.muf.toFixed(2)+' MHz':'–')+'</b></span>'
+    + '<span>FOT <b>'+(hd.fot!=null?hd.fot.toFixed(2):'–')+'</b></span>'
+    + '<span>HPF <b>'+(hd.hpf!=null?hd.hpf.toFixed(2):'–')+'</b></span>'
+    + '<span>控制层 <b>'+(hd.layer||'–').toUpperCase()+'</b></span>'
+    + '<span>SSN <b>'+d.inputs.ssn+'</b> · 月份 <b>'+d.inputs.month+'</b></span>';
+  var html='';
+  hd.bands.forEach(function(b){
+    var c = bandColor(b.band);
+    var w = clamp(b.reliability,0,100);
+    html += '<tr>'
+      + '<td class="band-name">'+b.band+'<small>'+b.freq.toFixed(3)+' MHz</small></td>'
+      + '<td><span class="relbar"><i style="width:'+w+'%;background:'+c+'"></i></span>'+b.reliability.toFixed(0)+'%</td>'
+      + '<td style="color:'+(b.snr_db>=10?'#6ee7b7':b.snr_db>=0?'#fcd34d':'#fca5a5')+'">'+b.snr_db.toFixed(1)+'</td>'
+      + '<td>'+b.muf_prob.toFixed(0)+'%</td>'
+      + '<td>'+(b.muf_usage_pct!=null?b.muf_usage_pct.toFixed(0)+'%':'–')+'</td>'
+      + '<td>'+b.mode+'</td>'
+      + '<td>'+b.hops+'</td>'
+      + '<td>'+b.elevation_deg.toFixed(1)+'°</td>'
+      + '<td><span class="status '+statusClass(b.status)+'">'+b.status+'</span></td>'
+      + '</tr>';
+  });
+  $('detailBody').innerHTML = html;
+}
+
+/* =========================================================================
+ * 图表（Canvas，自绘）
+ * ========================================================================= */
+function setupCanvas(cv){
+  var dpr = window.devicePixelRatio||1;
+  var w = cv.clientWidth, h = cv.clientHeight;
+  if(cv.width!==w*dpr || cv.height!==h*dpr){ cv.width=w*dpr; cv.height=h*dpr; }
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  return {ctx:ctx,w:w,h:h};
+}
+function drawAxes(ctx,w,h,pad,ymax,ylab){
+  ctx.strokeStyle='rgba(148,163,184,.14)'; ctx.fillStyle='#64748b';
+  ctx.lineWidth=1; ctx.font='10px sans-serif'; ctx.textAlign='right'; ctx.textBaseline='middle';
+  for(var i=0;i<=4;i++){
+    var y = pad.t + (h-pad.t-pad.b)*i/4;
+    ctx.beginPath(); ctx.moveTo(pad.l,y); ctx.lineTo(w-pad.r,y); ctx.stroke();
+    var val = ymax*(1-i/4);
+    ctx.fillText(val.toFixed(ymax>40?0:1), pad.l-6, y);
+  }
+  ctx.textAlign='center'; ctx.textBaseline='top';
+  for(var hh=0;hh<24;hh+=3){
+    var x = pad.l + (w-pad.l-pad.r)*hh/23;
+    ctx.fillText(String(hh).padStart(2,'0'), x, h-pad.b+6);
+  }
+  ctx.textAlign='left'; ctx.fillText(ylab, pad.l, 2);
+}
+function drawMufChart(d){
+  var cv=$('chartMuf'); var s=setupCanvas(cv), ctx=s.ctx, w=s.w,h=s.h;
+  var pad={l:34,r:12,t:14,b:22};
+  var hours=d.hours_data;
+  var maxV=5;
+  hours.forEach(function(x){ if(x.muf!=null) maxV=Math.max(maxV,x.muf,x.hpf||0); });
+  maxV = Math.ceil(maxV/5)*5;
+  drawAxes(ctx,w,h,pad,maxV,'MHz');
+  function plot(key,color){
+    ctx.strokeStyle=color; ctx.lineWidth=2; ctx.beginPath();
+    var started=false;
+    hours.forEach(function(x){
+      var v=x[key]; if(v==null) return;
+      var px=pad.l+(w-pad.l-pad.r)*x.hour/23;
+      var py=pad.t+(h-pad.t-pad.b)*(1-v/maxV);
+      if(!started){ctx.moveTo(px,py);started=true;}else ctx.lineTo(px,py);
+    });
+    ctx.stroke();
+  }
+  plot('muf','#fbbf24'); plot('fot','#38bdf8'); plot('hpf','#a78bfa');
+  // 当前小时竖线
+  var nowH=new Date().getUTCHours();
+  var nx=pad.l+(w-pad.l-pad.r)*nowH/23;
+  ctx.strokeStyle='rgba(251,191,36,.5)'; ctx.setLineDash([4,4]); ctx.beginPath();
+  ctx.moveTo(nx,pad.t); ctx.lineTo(nx,h-pad.b); ctx.stroke(); ctx.setLineDash([]);
+  // 图例
+  ctx.font='11px sans-serif'; ctx.textBaseline='middle';
+  [['MUF','#fbbf24',0],['FOT','#38bdf8',52],['HPF','#a78bfa',104]].forEach(function(l){
+    ctx.fillStyle=l[1]; ctx.fillRect(pad.l+l[2], 3, 14,3);
+    ctx.fillStyle='#93a4bb'; ctx.fillText(l[0], pad.l+l[2]+18, 5);
+  });
+}
+function drawRelChart(d){
+  var cv=$('chartRel'); var s=setupCanvas(cv), ctx=s.ctx,w=s.w,h=s.h;
+  var pad={l:34,r:12,t:14,b:22};
+  drawAxes(ctx,w,h,pad,100,'%');
+  var names=['160m','80m','40m','30m','20m','17m','15m','12m','10m'];
+  names.forEach(function(name,bi){
+    if(state.showBands[name]===false) return;
+    var color=BAND_COLORS[bi];
+    ctx.strokeStyle=color; ctx.lineWidth=1.8; ctx.beginPath();
+    var started=false;
+    d.hours_data.forEach(function(x){
+      var b=x.bands.filter(function(q){return q.band===name;})[0]; if(!b) return;
+      var px=pad.l+(w-pad.l-pad.r)*x.hour/23;
+      var py=pad.t+(h-pad.t-pad.b)*(1-b.reliability/100);
+      if(!started){ctx.moveTo(px,py);started=true;}else ctx.lineTo(px,py);
+    });
+    ctx.stroke();
+  });
+  var nowH=new Date().getUTCHours();
+  var nx=pad.l+(w-pad.l-pad.r)*nowH/23;
+  ctx.strokeStyle='rgba(255,255,255,.25)'; ctx.setLineDash([4,4]); ctx.beginPath();
+  ctx.moveTo(nx,pad.t); ctx.lineTo(nx,h-pad.b); ctx.stroke(); ctx.setLineDash([]);
+}
+function drawCharts(d){ drawMufChart(d); drawRelChart(d); }
+
+function renderBandLegend(){
+  var names=['160m','80m','40m','30m','20m','17m','15m','12m','10m'];
+  var box=$('bandLegend'); box.innerHTML='';
+  names.forEach(function(name,i){
+    if(state.showBands[name]===undefined) state.showBands[name]=true;
+    var b=document.createElement('button');
+    if(!state.showBands[name]) b.className='off';
+    b.innerHTML='<span class="d" style="background:'+BAND_COLORS[i]+'"></span>'+name;
+    b.onclick=function(){
+      state.showBands[name]=!state.showBands[name];
+      renderBandLegend();
+      if(state.data) drawRelChart(state.data);
+    };
+    box.appendChild(b);
+  });
+}
+
+/* =========================================================================
+ * 高德地图
+ * ========================================================================= */
+function loadAMap(){
+  return new Promise(function(resolve,reject){
+    if(window.AMap && window.AMap.Map){ resolve(); return; }
+    window._AMapSecurityConfig = window._AMapSecurityConfig||{};
+    window._AMapSecurityConfig.securityJsCode = AMAP_CODE;
+    var sc=document.createElement('script');
+    var timer=setTimeout(function(){reject(new Error('地图加载超时'));},12000);
+    sc.src='https://webapi.amap.com/maps?v=2.0&key='+AMAP_KEY;
+    sc.onload=function(){clearTimeout(timer); window.AMap?resolve():reject(new Error('AMap 未就绪'));};
+    sc.onerror=function(){clearTimeout(timer);reject(new Error('地图脚本加载失败'));};
+    document.head.appendChild(sc);
+  });
+}
+function initMap(){
+  loadAMap().then(function(){
+    var map=new AMap.Map('amap',{zoom:3.2,center:[110,32],zooms:[2,18],viewMode:'2D'});
+    state.map=map;
+    try{
+      state.layers.sat=new AMap.TileLayer.Satellite({zIndex:10});
+      state.layers.road=new AMap.TileLayer.RoadNet({zIndex:11});
+      map.add([state.layers.sat,state.layers.road]);
+      state.layers.sat.hide(); state.layers.road.hide();
+    }catch(e){}
+    map.on('click',function(ev){
+      var ll=ev.lnglat;
+      if(state.pick==='rx'){
+        $('rxLat').value=ll.getLat().toFixed(5); $('rxLon').value=ll.getLng().toFixed(5);
+        $('rxCity').value='';
+      }else{
+        $('txLat').value=ll.getLat().toFixed(5); $('txLon').value=ll.getLng().toFixed(5);
+        $('txCity').value='';
+      }
+      syncMarkers(); scheduleRun();
+    });
+    $('mapLoading').classList.add('hide');
+    try{ syncMarkers(); }catch(e){ console.warn('initial syncMarkers failed:',e); }
+  }).catch(function(e){
+    $('mapLoading').innerHTML='⚠ 地图加载失败（'+e.message+'），预测与表格仍可正常使用';
+  });
+}
+
+var markerTx=null, markerRx=null, markerMid=null, polyline=null;
+function makeMarker(kind,label){
+  var el=document.createElement('div');
+  el.className='mk '+kind;
+  el.innerHTML='<div class="pin"><i></i></div><div class="lab">'+label+'</div>';
+  return new AMap.Marker({content:el, offset:new AMap.Pixel(0,0), zIndex:120, map:state.map});
+}
+function syncMarkers(){
+  if(!state.map) return;
+  var tx=readPoint('tx'), rx=readPoint('rx');
+  var txSel=$('txCity').value, rxSel=$('rxCity').value;
+  var txName=txSel===''?'发射点':CITIES[+txSel][0];
+  var rxName=rxSel===''?'接收点':CITIES[+rxSel][0];
+  if(tx){
+    if(!markerTx) markerTx=makeMarker('tx',txName);
+    markerTx.setPosition([tx.lon,tx.lat]);
+    markerTx.getContent().querySelector('.lab').textContent=txName;
+  }
+  if(rx){
+    if(!markerRx) markerRx=makeMarker('rx',rxName);
+    markerRx.setPosition([rx.lon,rx.lat]);
+    markerRx.getContent().querySelector('.lab').textContent=rxName;
+  }
+  if(tx&&rx){
+    var pts=gcPoints(tx,rx,80);
+    if(polyline){ state.map.remove(polyline); }
+    polyline=new AMap.Polyline({
+      path:pts, strokeColor:'#38bdf8', strokeWeight:3, strokeOpacity:.95,
+      strokeStyle:'dashed', strokeDasharray:[8,6], lineJoin:'round', zIndex:100
+    });
+    state.map.add(polyline);
+    var mid=gcMid(tx,rx);
+    if(!markerMid){
+      var el=document.createElement('div'); el.className='mk mid';
+      el.innerHTML='<div class="dot"></div><div class="lab"></div>';
+      markerMid=new AMap.Marker({content:el,offset:new AMap.Pixel(0,0),zIndex:110,map:state.map});
+    }
+    markerMid.setPosition([mid.lon,mid.lat]);
+    markerMid.getContent().querySelector('.lab').textContent=
+      Math.abs(mid.lat).toFixed(1)+(mid.lat>=0?'N':'S')+' '+Math.abs(mid.lon).toFixed(1)+(mid.lon>=0?'E':'W');
+    fitPathView(tx,rx,mid);
+  }
+}
+/* 按两点经差估算缩放级别（setZoomAndCenter 比 setBounds 在部分版本更稳） */
+function fitPathView(tx,rx,mid){
+  try{
+    var spanLon=Math.abs(tx.lon-rx.lon);
+    if(spanLon>180) spanLon=360-spanLon;
+    var w=Math.max(320,state.map.getSize().width||900);
+    var z=6;
+    if(spanLon>1){
+      z=Math.log2(360*w/(256*spanLon));
+      z=clamp(z,2.2,13.5);
+    }
+    state.map.setZoomAndCenter(z,[mid.lon,mid.lat],true);
+  }catch(e){ if(window&&window.console) console.warn('fitPathView failed:',e); }
+}
+/* 大圆插值（经纬度点序列） */
+function gcPoints(a,b,n){
+  var φ1=a.lat*Math.PI/180, λ1=a.lon*Math.PI/180;
+  var φ2=b.lat*Math.PI/180, λ2=b.lon*Math.PI/180;
+  var d=Math.acos(clamp(Math.sin(φ1)*Math.sin(φ2)+Math.cos(φ1)*Math.cos(φ2)*Math.cos(λ2-λ1),-1,1));
+  var out=[];
+  for(var i=0;i<=n;i++){
+    var f=i/n;
+    var A=Math.sin((1-f)*d)/Math.sin(d), B=Math.sin(f*d)/Math.sin(d);
+    var x=A*Math.cos(φ1)*Math.cos(λ1)+B*Math.cos(φ2)*Math.cos(λ2);
+    var y=A*Math.cos(φ1)*Math.sin(λ1)+B*Math.cos(φ2)*Math.sin(λ2);
+    var z=A*Math.sin(φ1)+B*Math.sin(φ2);
+    var φ=Math.atan2(z,Math.sqrt(x*x+y*y)), λ=Math.atan2(y,x);
+    out.push([λ*180/Math.PI, φ*180/Math.PI]);
+  }
+  return out;
+}
+function gcMid(a,b){ var p=gcPoints(a,b,20)[10]; return {lon:p[0],lat:p[1]}; }
+function updateMapPath(d){ /* 地图异常不应影响预测结果展示 */ try{ syncMarkers(); }catch(e){ console.warn('syncMarkers failed:',e); } }
+
+/* =========================================================================
+ * 交互绑定
+ * ========================================================================= */
+function bindUI(){
+  fillCity($('txCity')); fillCity($('rxCity'));
+  // 默认：北京 → 东京
+  $('txCity').value='0'; applyCity('tx','0');
+  $('rxCity').value='21'; applyCity('rx','21');
+  for(var m=1;m<=12;m++){
+    var o=document.createElement('option'); o.value=m; o.textContent=m+' 月'; $('pMonth').appendChild(o);
+  }
+  $('pMonth').value=new Date().getUTCMonth()+1;
+
+  $('txCity').addEventListener('change',function(){ applyCity('tx',this.value); });
+  $('rxCity').addEventListener('change',function(){ applyCity('rx',this.value); });
+  ['tx','rx'].forEach(function(w){
+    $(w+'Lat').addEventListener('change',function(){ $(w+'City').value=''; syncMarkers(); scheduleRun(); });
+    $(w+'Lon').addEventListener('change',function(){ $(w+'City').value=''; syncMarkers(); scheduleRun(); });
+  });
+  document.querySelectorAll('[data-grid]').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var w=btn.getAttribute('data-grid');
+      var p=gridToLatLon($(w+'Grid').value);
+      if(!p){ showError('梅登海德网格格式不正确（4 或 6 位，如 OM89 / OM89aa）'); return; }
+      showError('');
+      $(w+'Lat').value=p.lat.toFixed(4); $(w+'Lon').value=p.lon.toFixed(4);
+      $(w+'City').value=''; syncMarkers(); scheduleRun();
+    });
+  });
+
+  $('pSsn').addEventListener('input',function(){
+    $('ssnVal').textContent=this.value;
+    if($('useLiveSsn').checked) $('useLiveSsn').checked=false;
+  });
+  $('useLiveSsn').addEventListener('change',function(){
+    if(this.checked && state.weather && state.weather.ssn!=null){
+      $('pSsn').value=Math.round(state.weather.ssn); $('ssnVal').textContent=$('pSsn').value;
+    }
+  });
+  $('btnRun').addEventListener('click',runPredict);
+  $('btnRefreshWx').addEventListener('click',function(){
+    this.textContent='↻ 刷新中';
+    loadWeather().finally(function(){ $('btnRefreshWx').textContent='↻ 天气'; });
+  });
+
+  // 点选模式
+  document.querySelectorAll('#pickSeg button').forEach(function(b){
+    b.addEventListener('click',function(){ setPick(b.getAttribute('data-pick')); });
+  });
+  document.querySelectorAll('.map-toolbar .pick-rx,.map-toolbar .pick-tx').forEach(function(b){
+    b.addEventListener('click',function(){ setPick(b.getAttribute('data-pick')); });
+  });
+  function setPick(kind){
+    state.pick=kind;
+    document.querySelectorAll('#pickSeg button').forEach(function(b){
+      b.classList.toggle('on', b.getAttribute('data-pick')===kind);
+    });
+    document.querySelectorAll('.map-toolbar .pick-rx').forEach(function(b){
+      b.classList.toggle('on', kind==='rx');
+    });
+    document.querySelectorAll('.map-toolbar .pick-tx').forEach(function(b){
+      b.classList.toggle('on', kind==='tx');
+    });
+  }
+
+  // 底图切换
+  $('mapStd').addEventListener('click',function(){
+    state.satOn=false;
+    if(state.layers.sat){state.layers.sat.hide();state.layers.road.hide();}
+    $('mapSat').classList.remove('on'); $('mapStd').classList.add('on');
+  });
+  $('mapSat').addEventListener('click',function(){
+    state.satOn=!state.satOn;
+    if(state.layers.sat){
+      if(state.satOn){state.layers.sat.show();state.layers.road.show();}
+      else {state.layers.sat.hide();state.layers.road.hide();}
+    }
+    $('mapSat').classList.toggle('on',state.satOn);
+    $('mapStd').classList.toggle('on',!state.satOn);
+  });
+  $('mapNight').addEventListener('click',function(){
+    state.night=!state.night;
+    $('amap').classList.toggle('night-base',state.night);
+    $('mapNight').classList.toggle('on',state.night);
+    $('btnNight').classList.toggle('active',state.night);
+  });
+  $('btnNight').addEventListener('click',function(){ $('mapNight').click(); });
+
+  window.addEventListener('resize',function(){
+    if(state.data){ drawCharts(state.data); }
+  });
+}
+
+/* =========================================================================
+ * 启动
+ * ========================================================================= */
+bindUI();
+renderBandLegend();
+loadWeather().then(function(){ runPredict(); });
+initMap();
+</script>
+</body>
+</html>

@@ -2038,6 +2038,43 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, service: 'cw-sync', time: Date.now() })
     }
 
+    // ---------- APP 官网更新清单：读取下载站 latest.json，映射为 UpdateManager 约定字段 ----------
+    if (pathname === '/api/app/latest' && req.method === 'GET') {
+      const candidates = [
+        process.env.LATEST_JSON,
+        '/opt/hma-web/web/download/latest.json',
+        path.join(HERE, '..', 'hma-web', 'web', 'download', 'latest.json')
+      ].filter(Boolean)
+      let raw = null
+      for (const file of candidates) {
+        try { raw = await readFile(file, 'utf8'); break } catch { /* 尝试下一个路径 */ }
+      }
+      if (raw === null) return send(res, 404, { ok: false, error: 'latest.json 不存在' })
+      let meta
+      try { meta = JSON.parse(raw) } catch { return send(res, 500, { ok: false, error: 'latest.json 解析失败' }) }
+      const tag = String(meta.tag || meta.version || '').trim()
+      if (!tag) return send(res, 500, { ok: false, error: 'latest.json 缺少版本号' })
+      const nums = (tag.match(/\d+/g) || []).map(Number)
+      const versionCode = nums.length >= 3
+        ? nums[0] * 1000 + nums[1] * 100 + Math.min(nums[2], 99)
+        : nums.length === 2 ? nums[0] * 100 + Math.min(nums[1], 99) : (nums[0] || 0)
+      const host = req.headers.host || '82.156.226.104'
+      const apkPath = String(meta.url || '/download/latest.apk')
+      const apkUrl = /^https?:\/\//i.test(apkPath) ? apkPath : `http://${host}${apkPath}`
+      return send(res, 200, {
+        ok: true,
+        versionName: tag,
+        versionCode,
+        apkUrl,
+        size: Number(meta.size) || 0,
+        sha256: String(meta.sha256 || ''),
+        notes: String(meta.notes || ''),
+        title: String(meta.title || ''),
+        updatedAt: meta.updatedAtText || '',
+        htmlUrl: `http://${host}/download/`
+      })
+    }
+
     // ---------- APP 下载入口：先记一条下载记录，再 302 到真实 APK ----------
     if (pathname === '/download/latest' && (req.method === 'GET' || req.method === 'HEAD')) {
       const ver = String(url.searchParams.get('v') || '').slice(0, 24)
