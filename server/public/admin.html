@@ -378,9 +378,11 @@
           <option value="withdrawn">已撤回</option>
           <option value="all">全部</option>
         </select>
+        <button id="refreshAudit">查看审计日志</button>
       </div>
       <div id="licStatus" class="status"></div>
       <div id="licList" class="stack"></div>
+      <div id="auditBox" class="stack" hidden style="margin-top:12px"></div>
       <div class="meta">对照 CRAC 操作证查询或省工信厅公示核验；通过后用户资料显示认证徽章。原图仅审核可见，通过/驳回后保留 30 天自动删除，审计日志见 data/qsl/license-audit.log。</div>
 
       <div class="divider"></div>
@@ -1070,7 +1072,8 @@ function licCard(it) {
     '<span>' + fmtTime(it.submittedAt) + '</span>' +
     (it.name ? '<span>' + esc(it.name) + '</span>' : '') + '</div>' +
     '<div class="meta">证号 ' + esc(it.licenseNo) + ' · 类型 ' + esc(it.licenseType || 'other') +
-    (it.issuedBy ? ' · ' + esc(it.issuedBy) : '') + '</div>' + img
+    (it.issuedBy ? ' · ' + esc(it.issuedBy) : '') + '</div>' +
+    '<div class="meta mono">UID ' + esc(it.uid || '—') + '</div>' + img
   let ops = ''
   if (it.status === 'pending') {
     ops =
@@ -1116,7 +1119,9 @@ licList.addEventListener('click', async (event) => {
   const noteEl = licList.querySelector('[data-licnote="' + id + '"]')
   const typeEl = licList.querySelector('[data-lictype="' + id + '"]')
   const note = noteEl ? noteEl.value.trim() : ''
-  if (decision === 'rejected' && !note) return setStatus(licStatus, '驳回时请填写原因（用户可见）', 'err')
+  if ((decision === 'rejected' || decision === 'needs_more') && !note) {
+    return setStatus(licStatus, decision === 'rejected' ? '驳回时请填写原因（用户可见）' : '要求补充材料时请填写说明（用户可见）', 'err')
+  }
   if (decision === 'revoke' && !confirm('确认撤销该用户的认证徽章？')) return
   try {
     const res = await fetch('/cw-sync/api/admin/qsl/licenses/' + encodeURIComponent(id) + '/review', {
@@ -1139,6 +1144,38 @@ document.getElementById('refreshLic').addEventListener('click', () => {
 })
 licFilter.addEventListener('change', () => {
   loadLicenses().catch((error) => setStatus(licStatus, error.message, 'err'))
+})
+
+// 审计日志（只读，最近 200 条）
+const auditBox = document.getElementById('auditBox')
+const AUDIT_ACTION = {
+  submit: '用户提交', resubmit: '重新提交', withdraw: '用户撤回',
+  approved: '审核通过', rejected: '审核驳回', needs_more: '要求补材料',
+  revoke: '撤销认证', image_purged: '原图到期删除'
+}
+async function loadAudit() {
+  auditBox.hidden = false
+  auditBox.innerHTML = '<div class="meta">读取中…</div>'
+  const res = await fetch('/cw-sync/api/admin/qsl/audit?limit=200', { headers: headers() })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+  if (!data.items.length) {
+    auditBox.innerHTML = '<div class="meta">暂无审计记录</div>'
+    return
+  }
+  auditBox.innerHTML =
+    '<div class="meta">最近 ' + data.items.length + ' 条（新→旧，文件 data/qsl/license-audit.log）</div>' +
+    data.items.map((it) => {
+      const t = new Date(it.at).toLocaleString('zh-CN', { hour12: false })
+      return '<div class="item"><div class="item__head"><b>' + esc(AUDIT_ACTION[it.action] || it.action || '?') + '</b>' +
+        '<span class="mono">' + esc(it.callsign || it.licenseId || '') + '</span><span>' + t + '</span></div>' +
+        (it.note ? '<div class="meta">备注：' + esc(it.note) + '</div>' : '') +
+        '<div class="meta mono">' + esc(it.uid || '') + (it.ip ? ' · IP ' + esc(it.ip) : '') + '</div></div>'
+    }).join('')
+}
+document.getElementById('refreshAudit').addEventListener('click', () => {
+  loadAudit().catch((error) => setStatus(licStatus, error.message, 'err'))
 })
 
 document.getElementById('logout').addEventListener('click', () => {

@@ -1114,7 +1114,39 @@ async function findLicenseById(id) {
   return null
 }
 
-function qslLicenseView(rec, { includeImageMeta = false } = {}) {
+/** 证号归一化用于唯一性比对（去空格/连字符，大写） */
+function qslLicenseNoKey(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+/** 按证号查找其他用户的有效申请（pending/approved/needs_more），防止一证多号 */
+async function findLicenseByNo(licenseNo, exceptUid = '') {
+  const key = qslLicenseNoKey(licenseNo)
+  if (!key) return null
+  let names = []
+  try {
+    names = await readdir(QSL_LICENSE_DIR)
+  } catch {
+    return null
+  }
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue
+    const rec = await qslReadJson(path.join(QSL_LICENSE_DIR, name), null)
+    if (!rec || rec.uid === exceptUid) continue
+    if (!['pending', 'approved', 'needs_more'].includes(rec.status)) continue
+    if (qslLicenseNoKey(rec.licenseNo) === key) return rec
+  }
+  return null
+}
+
+function licenseMimeOf(file) {
+  const ext = path.extname(String(file || '')).toLowerCase()
+  if (ext === '.png') return 'image/png'
+  if (ext === '.webp') return 'image/webp'
+  return 'image/jpeg'
+}
+
+function qslLicenseView(rec, { includeImageMeta = false, includeUid = false } = {}) {
   if (!rec) return null
   const out = {
     id: rec.id,
@@ -1133,12 +1165,31 @@ function qslLicenseView(rec, { includeImageMeta = false } = {}) {
     history: rec.history || []
   }
   if (includeImageMeta) out.image = rec.image
+  if (includeUid) out.uid = rec.uid
   return out
 }
 
 function appendLicenseAudit(entry) {
   const line = JSON.stringify({ at: Date.now(), ...entry })
   return appendFile(path.join(QSL_DIR, 'license-audit.log'), line + '\n', { mode: 0o600 }).catch(() => {})
+}
+
+/** 读取审计日志最后 N 行（管理员查询；日志只追加，读尾部即可） */
+async function readLicenseAudit(limit = 200) {
+  let raw
+  try {
+    raw = await readFile(path.join(QSL_DIR, 'license-audit.log'), 'utf8')
+  } catch {
+    return []
+  }
+  const lines = raw.split('\n').filter(Boolean).slice(-limit)
+  return lines.map((line) => {
+    try {
+      return JSON.parse(line)
+    } catch {
+      return { raw: line }
+    }
+  }).reverse()
 }
 
 /** 审核结论 → 资料认证徽章（后端唯一门禁点） */
@@ -4533,6 +4584,15 @@ const server = http.createServer(async (req, res) => {
       if (!QSL_LICENSE_RE.test(licenseNo)) {
         return send(res, 400, { ok: false, error: '请填写正确的执照/操作证编号（4–24 位字母数字）' })
       }
+      // 一证一号：同一证号已被其他呼号有效登记（待审/待补/通过）时拒绝
+      const clash = await findLicenseByNo(licenseNo, identity.id)
+      if (clash) {
+        return send(res, 409, {
+          ok: false,
+          code: 'license_taken',
+          error: `该操作证编号已被呼号 ${clash.callsign} 登记，如信息有误请联系站长`
+        })
+      }
       const imageId = String(body?.imageId || '')
       if (!/^qlicimg_[a-f0-9]{24}$/.test(imageId)) {
         return send(res, 400, { ok: false, error: '请上传执照照片' })
@@ -4589,7 +4649,7 @@ const server = http.createServer(async (req, res) => {
       let data
       try { data = await readFile(file) } catch { return send(res, 404, { ok: false, error: '图片不存在' }) }
       res.writeHead(200, {
-        'content-type': 'image/jpeg',
+        'content-type': licenseMimeOf(rec.image),
         'x-content-type-options': 'nosniff',
         'cache-control': 'private, no-store',
         ...CORS
@@ -4633,7 +4693,7 @@ const server = http.createServer(async (req, res) => {
         if (!rec) continue
         if (status !== 'all' && rec.status !== status) continue
         if (q && !(qslNormCall(rec.callsign).includes(q) || String(rec.licenseNo || '').toUpperCase().includes(q))) continue
-        items.push(qslLicenseView(rec))
+        items.push(qslLicenseView(rec, { includeUid: true }))
       }
       items.sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
       const counts = { pending: 0, approved: 0, rejected: 0, needs_more: 0, withdrawn: 0 }
@@ -4654,12 +4714,19 @@ const server = http.createServer(async (req, res) => {
       let data
       try { data = await readFile(file) } catch { return send(res, 404, { ok: false, error: '图片不存在' }) }
       res.writeHead(200, {
-        'content-type': 'image/jpeg',
+        'content-type': licenseMimeOf(rec.image),
         'x-content-type-options': 'nosniff',
         'cache-control': 'private, no-store',
         ...CORS
       })
       return res.end(data)
+    }
+
+    if (pathname === '/api/admin/qsl/audit' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const limit = Math.min(500, Math.max(10, Number(url.searchParams.get('limit')) || 200))
+      const items = await readLicenseAudit(limit)
+      return send(res, 200, { ok: true, items })
     }
 
     if (pathname.startsWith('/api/admin/qsl/licenses/') && req.method === 'POST' && pathname.endsWith('/review')) {
@@ -4682,7 +4749,7 @@ const server = http.createServer(async (req, res) => {
         await writeLicense(rec)
         await applyLicenseVerdict(rec.uid, false, '')
         await appendLicenseAudit({ action: 'revoke', licenseId: id, uid: rec.uid, ip, note: rec.note })
-        return send(res, 200, { ok: true, license: qslLicenseView(rec) })
+        return send(res, 200, { ok: true, license: qslLicenseView(rec, { includeUid: true }) })
       }
 
       if (!['approved', 'rejected', 'needs_more'].includes(decision)) {
@@ -4691,18 +4758,34 @@ const server = http.createServer(async (req, res) => {
       if (rec.status !== 'pending') {
         return send(res, 409, { ok: false, error: `该申请当前状态为 ${rec.status}，不能重复审核` })
       }
+      const note = qslStr(body?.note, 200)
+      // 业务规则后端强制：驳回/要求补材料必须给用户可见原因
+      if ((decision === 'rejected' || decision === 'needs_more') && !note) {
+        return send(res, 400, { ok: false, code: 'note_required', error: '驳回或要求补充材料时必须填写审核备注' })
+      }
+      // 通过前再次确认一证一号（防止两人同时待审同一证号）
+      if (decision === 'approved') {
+        const clash = await findLicenseByNo(rec.licenseNo, rec.uid)
+        if (clash) {
+          return send(res, 409, {
+            ok: false,
+            code: 'license_taken',
+            error: `该证号已认证给 ${clash.callsign}，不能重复通过`
+          })
+        }
+      }
       const licenseType = QSL_LICENSE_TYPES.has(body?.licenseType) ? body.licenseType : rec.licenseType
       rec.status = decision
       rec.licenseType = decision === 'approved' ? licenseType : rec.licenseType
-      rec.note = qslStr(body?.note, 200)
+      rec.note = note
       rec.reviewedAt = now
       rec.reviewedByName = 'admin'
       rec.imageDeleteAt = now + QSL_LICENSE_IMAGE_KEEP_MS
       rec.history.push({ at: now, action: decision })
       await writeLicense(rec)
       await applyLicenseVerdict(rec.uid, decision === 'approved', licenseType)
-      await appendLicenseAudit({ action: decision, licenseId: id, uid: rec.uid, callsign: rec.callsign, ip, note: rec.note })
-      return send(res, 200, { ok: true, license: qslLicenseView(rec) })
+      await appendLicenseAudit({ action: decision, licenseId: id, uid: rec.uid, callsign: rec.callsign, ip, note })
+      return send(res, 200, { ok: true, license: qslLicenseView(rec, { includeUid: true }) })
     }
 
     if (pathname.startsWith('/api/')) {
