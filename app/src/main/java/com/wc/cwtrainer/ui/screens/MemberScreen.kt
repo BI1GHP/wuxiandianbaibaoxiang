@@ -78,7 +78,12 @@ private fun safeServerMessage(error: Throwable): String =
  * 默认暂未开放；开放后开通入口调用服务端下单接口（支付渠道接入前只返回提示）。
  */
 @Composable
-fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
+fun MemberScreen(
+    app: AppState,
+    onBack: () -> Unit,
+    onOpenAccount: () -> Unit,
+    onOpenProfile: () -> Unit
+) {
     val context = LocalContext.current
     val accountSp = remember { context.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE) }
     // 旧服务器地址读取时自动迁移；地址不在界面展示
@@ -195,7 +200,8 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("刷新状态", false) { if (!busy) refresh() }
-                    Pill("账号云同步", false) { onOpenAccount() }
+                    Pill("个人中心", false) { onOpenProfile() }
+                    Pill("云同步", false) { onOpenAccount() }
                 }
             }
 
@@ -269,12 +275,12 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             SectionCard {
                 SectionTitle("权益对比")
-                BenefitRow("基础训练", "听抄 / 背码 / 发码 / 考试", true)
-                BenefitRow("本地备份", "导出与导入全部记录", true)
-                BenefitRow("云端多设备同步", "账号云同步不限次数", false)
-                BenefitRow("赛事复盘导出", "ADIF 批量导出与失误分析", false)
-                BenefitRow("全部皮肤", "训练积分商店全部解锁", false)
-                BenefitRow("教练周报", "AI 教练每周计划导出", false)
+                BenefitRow("全部训练", "听抄 / 背码 / 发码 / 考试", true)
+                BenefitRow("题库与错题", "A / B / C 题库 · 模拟考", true)
+                BenefitRow("本机日志", "QSO 记录 · CSV 导出", true)
+                BenefitRow("日志云同步", "App + 网页多设备同步", false)
+                BenefitRow("QSL 卡片交换", "电子卡片设计与通联交换", false)
+                BenefitRow("跨端会员权益", "会员标识与权益 App/网页一致", false)
                 Text(
                     text = "· 会员权益在支付渠道接入后正式生效，当前不会限制任何已有功能。",
                     color = TextDim,

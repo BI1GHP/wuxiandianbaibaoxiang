@@ -6,7 +6,7 @@
  * - /api 请求一律不缓存、不拦截，避免把账号数据写入磁盘。
  */
 
-const VERSION = 'hma-v10'
+const VERSION = 'hma-v11'
 const SHELL_CACHE = `${VERSION}-shell`
 const RUNTIME_CACHE = `${VERSION}-runtime`
 

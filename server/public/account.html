@@ -206,6 +206,58 @@
     box-shadow: 2px 2px 0 var(--hard-shadow, #e08a2c);
   }
   .security-link:hover { transform: translate(-1px,-1px); box-shadow: 3px 3px 0 var(--hard-shadow, #e08a2c); }
+
+  /* ===== 邮箱验证：加载遮罩 + 成功弹窗 ===== */
+  .modal-mask {
+    position: fixed; inset: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px;
+    background: rgba(43, 27, 15, .48);
+    animation: maskIn .18s ease;
+  }
+  .modal-mask[hidden] { display: none; }
+  @keyframes maskIn { from { opacity: 0; } to { opacity: 1; } }
+  .modal-card {
+    width: 100%; max-width: 380px;
+    background: var(--surface);
+    border: 2px solid var(--line);
+    border-radius: 18px;
+    padding: 30px 24px 24px;
+    text-align: center;
+    box-shadow: 6px 6px 0 rgba(43,27,15,.28);
+    animation: modalPop .24s cubic-bezier(.2,.9,.3,1.25);
+  }
+  @keyframes modalPop { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: none; } }
+  .modal-spinner {
+    width: 48px; height: 48px; margin: 0 auto 16px;
+    border: 4px solid var(--surface2);
+    border-top-color: var(--amber);
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .modal-check {
+    width: 66px; height: 66px; margin: 0 auto 14px;
+    border-radius: 50%;
+    background: rgba(76,122,52,.14);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .modal-check svg { width: 36px; height: 36px; }
+  .modal-check .tick {
+    stroke: var(--green); stroke-width: 3.2; fill: none;
+    stroke-linecap: round; stroke-linejoin: round;
+    stroke-dasharray: 30; stroke-dashoffset: 30;
+    animation: drawTick .35s .12s ease forwards;
+  }
+  @keyframes drawTick { to { stroke-dashoffset: 0; } }
+  .modal-card h2 { margin: 0 0 8px; font-size: 20px; letter-spacing: 2px; }
+  .modal-card p { margin: 0 0 20px; color: var(--dim); font-size: 13px; line-height: 1.8; }
+  .modal-card .modal-btns { display: flex; gap: 10px; }
+  .modal-card .modal-btns button { flex: 1; min-width: 0; }
+  .modal-card .modal-sub {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px;
+    color: var(--amber); margin-bottom: 10px;
+  }
 </style>
 </head>
 <body data-page="account">
@@ -283,6 +335,9 @@
         <button id="redeemBtn">兑换开通</button>
       </div>
       <div id="memberStatus" class="status"></div>
+      <div class="row" style="margin-top:10px">
+        <a class="security-link" href="/member">权益对比 · 会员中心 ›</a>
+      </div>
     </section>
   </header>
   <div class="foot">·−·−  蛤蟆HAM宝典 · LOCAL FIRST · 73  ·−·−·<br />
@@ -296,7 +351,32 @@
   </div>
 </div>
 
-<script src="/cw-sync/shared/site-nav.js?v=20261228d" defer></script>
+<!-- 邮件链接落地：自动验证中 -->
+<div id="verifyLoading" class="modal-mask" hidden role="dialog" aria-modal="true" aria-label="正在验证邮箱">
+  <div class="modal-card">
+    <div class="modal-spinner"></div>
+    <div class="modal-sub">VERIFYING</div>
+    <h2>正在验证邮箱…</h2>
+    <p>请稍候，验证通过后将自动登录。</p>
+  </div>
+</div>
+
+<!-- 验证成功 + 自动登录完成 -->
+<div id="verifySuccess" class="modal-mask" hidden role="dialog" aria-modal="true" aria-label="邮箱验证成功">
+  <div class="modal-card">
+    <div class="modal-check">
+      <svg viewBox="0 0 52 52" aria-hidden="true"><path class="tick" d="M14 27 L23 36 L38 17"/></svg>
+    </div>
+    <div class="modal-sub">VERIFIED · AUTO LOGIN</div>
+    <h2>邮箱验证成功</h2>
+    <p>邮箱已通过验证，登录态已自动建立。<br />欢迎加入蛤蟆HAM宝典，73！</p>
+    <div class="modal-btns">
+      <button id="verifySuccessOk" class="primary" type="button">进入账号中心</button>
+    </div>
+  </div>
+</div>
+
+<script src="/cw-sync/shared/site-nav.js?v=20261228e" defer></script>
 <script src="/cw-sync/shared/auth-storage.js?v=20261228c"></script>
 <script>
 const $ = (id) => document.getElementById(id)
@@ -398,6 +478,21 @@ async function apiPost(path, body) {
 function showFlow(name) {
   $('verifyPanel').classList.toggle('on', name === 'verify')
 }
+
+/* 邮件链接落地验证：加载遮罩 + 成功弹窗 */
+const verifyLoading = $('verifyLoading')
+const verifySuccess = $('verifySuccess')
+function setVerifyLoading(on) {
+  verifyLoading.hidden = !on
+}
+function showVerifySuccess() {
+  verifySuccess.hidden = false
+  setStatus('邮箱验证成功，已自动登录', 'ok')
+}
+$('verifySuccessOk').addEventListener('click', () => {
+  verifySuccess.hidden = true
+  card.scrollIntoView({ behavior: 'smooth', block: 'start' })
+})
 
 function startResendCountdown(btn, seconds) {
   if (resendTimer) clearInterval(resendTimer)
@@ -533,7 +628,7 @@ $('verifyBtn').addEventListener('click', async () => {
     const data = await post('/cw-sync/api/auth/verify-email', { email, code })
     store(data)
     showFlow('auth')
-    setStatus('邮箱验证成功，已登录', 'ok')
+    showVerifySuccess()
   } catch (error) {
     setFlowStatus($('verifyStatus'), error.message, 'err')
   }
@@ -588,17 +683,20 @@ async function handleUrlTokens() {
   const resetToken = params.get('reset')
 
   if (verifyToken) {
-    setFlowStatus($('verifyStatus'), '正在通过邮件链接验证邮箱…')
+    // 落地即自动验证：先显示全屏加载态，不闪现验证码表单
     $('verifyEmail').value = ''
-    showFlow('verify')
+    setVerifyLoading(true)
     try {
       const data = await post('/cw-sync/api/auth/verify-email', { token: verifyToken })
-      store(data)
+      store(data) // 服务端验证成功即签发令牌，完成自动登录
       showFlow('auth')
       history.replaceState(null, '', location.pathname)
-      setStatus('邮箱验证成功，已登录', 'ok')
+      setVerifyLoading(false)
+      showVerifySuccess()
     } catch (error) {
+      setVerifyLoading(false)
       $('verifyCode').value = ''
+      showFlow('verify')
       setFlowStatus($('verifyStatus'), '链接验证失败：' + error.message + '。可输入邮箱和验证码完成验证。', 'err')
     }
     return

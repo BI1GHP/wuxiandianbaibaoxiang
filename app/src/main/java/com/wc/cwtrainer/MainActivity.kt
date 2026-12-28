@@ -416,7 +416,8 @@ class MainActivity : ComponentActivity() {
                                     AppScreen.MEMBER -> MemberScreen(
                                         app = app,
                                         onBack = { screen = AppScreen.MINE },
-                                        onOpenAccount = { screen = AppScreen.ACCOUNT }
+                                        onOpenAccount = { screen = AppScreen.ACCOUNT },
+                                        onOpenProfile = { screen = AppScreen.PROFILE }
                                     )
                                 }
                             }
