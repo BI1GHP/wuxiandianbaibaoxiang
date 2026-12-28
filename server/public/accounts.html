@@ -4,24 +4,25 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>蛤蟆HAM宝典 · 注册用户管理</title>
+<link rel="stylesheet" href="/cw-sync/shared/bi1ghp-theme.css?v=20261228c" />
 <style>
   :root {
-    --bg: #060A12;
-    --surface: #0D1422;
-    --surface2: #0A111E;
-    --line: #1E293B;
-    --amber: #38BDF8;
-    --green: #34D399;
-    --red: #F87171;
-    --text: #F8FAFC;
-    --dim: #94A3B8;
+    --bg: #F5E7C9;
+    --surface: #FBF2DE;
+    --surface2: #EFDDB8;
+    --line: #2B1B0F;
+    --amber: #D97A22;
+    --green: #4C7A34;
+    --red: #A63A24;
+    --text: #2B1B0F;
+    --dim: #7A6548;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     min-height: 100vh;
-    background: radial-gradient(1100px 520px at 50% -18%, rgba(56,189,248,.10), transparent 62%), radial-gradient(720px 420px at 100% 0%, rgba(129,140,248,.08), transparent 60%), var(--bg);
+    background: radial-gradient(1100px 520px at 50% -18%, rgba(217,122,34,.10), transparent 62%), radial-gradient(720px 420px at 100% 0%, rgba(62,107,90,.08), transparent 60%), var(--bg);
     color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     display: flex;
@@ -41,7 +42,7 @@
     position: absolute;
     width: 6px; height: 6px;
     border-radius: 50%;
-    background: #3a4350;
+    background: #CBB486;
     top: 10px;
   }
   .plate::before { left: 10px; }
@@ -55,7 +56,7 @@
     align-items: center;
     gap: 6px;
   }
-  .led { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(61,220,151,.8); }
+  .led { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(76,122,52,.8); }
   h1 { margin: 8px 0 2px; font-size: 22px; letter-spacing: 2px; }
   .sub { font-family: var(--mono); font-size: 10px; color: var(--amber); letter-spacing: 1px; }
   label {
@@ -88,7 +89,7 @@
     font-weight: 600;
     cursor: pointer;
   }
-  button.primary { background: var(--amber); border-color: var(--amber); color: #04121E; }
+  button.primary { background: var(--amber); border-color: var(--amber); color: #2B1B0F; }
   button:disabled { opacity: .45; cursor: not-allowed; }
   .status {
     margin-top: 12px;
@@ -115,7 +116,7 @@
     letter-spacing: 2px;
     color: var(--dim);
   }
-  .divider { border-top: 1px dashed #3a4350; margin: 16px 0; }
+  .divider { border-top: 1px dashed #CBB486; margin: 16px 0; }
   .topnav {
     display: flex; gap: 10px; justify-content: flex-end; align-items: center;
     flex-wrap: wrap; padding: 2px 0 10px;
@@ -124,14 +125,14 @@
   .topnav a {
     color: var(--amber); text-decoration: none;
     padding: 5px 11px; border-radius: 999px;
-    border: 1px solid var(--line); background: rgba(13, 20, 34, .72);
+    border: 1px solid var(--line); background: rgba(251,242,222, .72);
     transition: border-color .18s, background .18s;
   }
-  .topnav a:hover { border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); }
+  .topnav a:hover { border-color: rgba(217,122,34, .45); background: rgba(217,122,34, .08); }
   .ops { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 2px; }
   .ops__item {
     flex: 1 1 130px; padding: 10px 12px; border-radius: 12px;
-    border: 1px solid var(--line); background: rgba(13, 20, 34, .7);
+    border: 1px solid var(--line); background: rgba(251,242,222, .7);
   }
   .ops__num { display: block; font-family: var(--mono); font-size: 20px; font-weight: 700; color: var(--amber); }
   .ops__label { font-size: 10px; letter-spacing: 1px; color: var(--dim); }
@@ -142,10 +143,10 @@
   th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
   th {
     font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px;
-    color: var(--dim); font-weight: 600; background: rgba(13, 20, 34, .9);
+    color: var(--dim); font-weight: 600; background: rgba(251,242,222, .9);
     position: sticky; top: 0;
   }
-  tbody tr:hover { background: rgba(56, 189, 248, .05); }
+  tbody tr:hover { background: rgba(217,122,34, .05); }
   td.uname { white-space: normal; }
   .name { font-weight: 700; letter-spacing: .5px; cursor: pointer; }
   .name:hover { color: var(--amber); }
@@ -156,22 +157,22 @@
     font-family: var(--mono); font-size: 10px; letter-spacing: .5px;
     border: 1px solid var(--line); color: var(--dim);
   }
-  .chip.ok { color: var(--green); border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .08); }
-  .chip.bad { color: var(--red); border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .08); }
-  .chip.vip { color: #fbbf24; border-color: rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .08); }
-  .chip.warn { color: #fb923c; border-color: rgba(251, 146, 60, .45); background: rgba(251, 146, 60, .1); }
+  .chip.ok { color: var(--green); border-color: rgba(76,122,52, .4); background: rgba(76,122,52, .08); }
+  .chip.bad { color: var(--red); border-color: rgba(166,58,36, .4); background: rgba(166,58,36, .08); }
+  .chip.vip { color: #B45309; border-color: rgba(180,83,9, .4); background: rgba(180,83,9, .08); }
+  .chip.warn { color: #B45309; border-color: rgba(180,83,9, .45); background: rgba(180,83,9, .1); }
   .rowops { display: flex; gap: 6px; flex-wrap: wrap; }
   .rowops button {
     padding: 5px 9px; font-size: 11px; border-radius: 8px; font-weight: 500;
   }
-  .rowops button.danger { color: var(--red); border-color: #5c3030; }
+  .rowops button.danger { color: var(--red); border-color: #EAD7C2; }
   .pager {
     display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
     justify-content: flex-end; margin-top: 12px;
     font-family: var(--mono); font-size: 11px; color: var(--dim);
   }
   .detail-row td {
-    background: rgba(56, 189, 248, .04); white-space: normal;
+    background: rgba(217,122,34, .04); white-space: normal;
     font-family: var(--mono); font-size: 11px; color: var(--dim); line-height: 1.9;
   }
   .empty { padding: 26px; text-align: center; color: var(--dim); font-family: var(--mono); font-size: 11px; }
@@ -180,14 +181,14 @@
     text-align: center;
     font-family: var(--mono);
     font-size: 9px;
-    color: #4d5868;
+    color: #8A7656;
     letter-spacing: 1px;
     line-height: 1.8;
   }
   .foot a { color: var(--amber); text-decoration: none; }
 </style>
 </head>
-<body>
+<body data-page="accounts">
 <div class="wrap">
   <nav class="topnav" aria-label="站点导航">
     <a href="/cw-sync/admin.html">← 返回后台</a>
@@ -516,5 +517,6 @@ if (adminToken) {
   })
 }
 </script>
+<script src="/cw-sync/shared/site-nav.js?v=20261228d" defer></script>
 </body>
 </html>

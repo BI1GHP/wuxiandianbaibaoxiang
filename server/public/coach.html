@@ -4,25 +4,26 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>蛤蟆HAM宝典 · 教练看板</title>
+<link rel="stylesheet" href="/cw-sync/shared/bi1ghp-theme.css?v=20261228c" />
 <style>
   :root {
-    --bg: #060A12;
-    --surface: #0D1422;
-    --surface2: #0A111E;
-    --line: #1E293B;
-    --amber: #38BDF8;
-    --green: #34D399;
-    --cyan: #818CF8;
-    --red: #F87171;
-    --text: #F8FAFC;
-    --dim: #94A3B8;
+    --bg: #F5E7C9;
+    --surface: #FBF2DE;
+    --surface2: #EFDDB8;
+    --line: #2B1B0F;
+    --amber: #D97A22;
+    --green: #4C7A34;
+    --cyan: #3E6B5A;
+    --red: #A63A24;
+    --text: #2B1B0F;
+    --dim: #7A6548;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     min-height: 100vh;
-    background: radial-gradient(1100px 520px at 50% -18%, rgba(56,189,248,.10), transparent 62%), radial-gradient(720px 420px at 100% 0%, rgba(129,140,248,.08), transparent 60%), var(--bg);
+    background: radial-gradient(1100px 520px at 50% -18%, rgba(217,122,34,.10), transparent 62%), radial-gradient(720px 420px at 100% 0%, rgba(62,107,90,.08), transparent 60%), var(--bg);
     color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     display: flex;
@@ -42,7 +43,7 @@
     position: absolute;
     width: 6px; height: 6px;
     border-radius: 50%;
-    background: #3a4350;
+    background: #CBB486;
     top: 10px;
   }
   .plate::before { left: 10px; }
@@ -59,7 +60,7 @@
   .led {
     width: 6px; height: 6px; border-radius: 50%;
     background: var(--cyan);
-    box-shadow: 0 0 8px rgba(0, 212, 255, .8);
+    box-shadow: 0 0 8px rgba(62, 107, 90, .8);
   }
   h1 { margin: 8px 0 2px; font-size: 22px; letter-spacing: 2px; }
   .sub {
@@ -111,7 +112,7 @@
   button.primary {
     background: var(--amber);
     border-color: var(--amber);
-    color: #04121E;
+    color: #2B1B0F;
     font-weight: 700;
   }
   button:disabled { opacity: .55; cursor: default; }
@@ -125,7 +126,7 @@
     gap: 10px;
     margin: 16px 0 0;
     padding-top: 14px;
-    border-top: 1px dashed #3a4350;
+    border-top: 1px dashed #CBB486;
   }
   .stat { text-align: center; }
   .stat b { display: block; font-family: var(--mono); font-size: 22px; color: var(--amber); }
@@ -150,7 +151,7 @@
     padding: 14px;
     position: relative;
   }
-  .member.active { border-color: rgba(61, 220, 151, .55); }
+  .member.active { border-color: rgba(76,122,52, .55); }
   .member .head { display: flex; align-items: baseline; gap: 8px; }
   .member .call {
     font-family: var(--mono);
@@ -207,7 +208,7 @@
     min-height: 2px;
     display: block;
   }
-  .bars i.on { background: linear-gradient(180deg, var(--cyan), #0e6b62); }
+  .bars i.on { background: linear-gradient(180deg, var(--cyan), #3E6B5A); }
   .days {
     display: flex;
     gap: 4px;
@@ -226,9 +227,9 @@
     font-size: 10px;
     padding: 3px 7px;
     border-radius: 5px;
-    background: rgba(255, 85, 85, .1);
-    border: 1px solid rgba(255, 85, 85, .35);
-    color: #ff9a9a;
+    background: rgba(166, 58, 36, .1);
+    border: 1px solid rgba(166, 58, 36, .35);
+    color: #A63A24;
   }
   .empty {
     padding: 26px 12px;
@@ -239,13 +240,13 @@
     border: 1px dashed var(--line);
     border-radius: 14px;
   }
-  .missing { margin-top: 10px; font-size: 11px; color: #ff9a9a; line-height: 1.7; }
+  .missing { margin-top: 10px; font-size: 11px; color: #A63A24; line-height: 1.7; }
   .foot {
     margin-top: 26px;
     text-align: center;
     font-family: var(--mono);
     font-size: 9px;
-    color: #4d5868;
+    color: #8A7656;
     letter-spacing: 1px;
   }
   .foot a { color: var(--cyan); text-decoration: none; }
@@ -254,18 +255,18 @@
   .beian-badge {
     display: inline-flex; align-items: center; gap: 7px;
     padding: 6px 12px 6px 7px; border-radius: 999px;
-    border: 1px solid var(--line); background: rgba(13, 20, 34, .78);
-    color: #cbd5e1; font-family: var(--mono); font-size: 10.5px;
+    border: 1px solid var(--line); background: rgba(251,242,222, .78);
+    color: #7A6548; font-family: var(--mono); font-size: 10.5px;
     letter-spacing: .4px; text-decoration: none;
     transition: border-color .18s, color .18s, background .18s, transform .18s;
   }
-  .beian-badge:hover { color: var(--amber); border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); transform: translateY(-1px); }
+  .beian-badge:hover { color: var(--amber); border-color: rgba(217,122,34, .45); background: rgba(217,122,34, .08); transform: translateY(-1px); }
   .beian-tag {
     display: inline-flex; align-items: center; justify-content: center;
     min-width: 24px; height: 20px; padding: 0 5px; border-radius: 999px;
-    background: rgba(56, 189, 248, .14); color: #7dd3fc; font-size: 9px; letter-spacing: .6px;
+    background: rgba(217,122,34, .14); color: #B45309; font-size: 9px; letter-spacing: .6px;
   }
-  .beian-tag--police { background: rgba(248, 113, 113, .14); color: #fca5a5; }
+  .beian-tag--police { background: rgba(166,58,36, .14); color: #A63A24; }
   .topnav {
     display: flex; gap: 10px; justify-content: flex-end; align-items: center;
     flex-wrap: wrap; padding: 2px 0 10px;
@@ -274,16 +275,16 @@
   .topnav a {
     color: var(--amber); text-decoration: none;
     padding: 5px 11px; border-radius: 999px;
-    border: 1px solid var(--line); background: rgba(13, 20, 34, .72);
+    border: 1px solid var(--line); background: rgba(251,242,222, .72);
     transition: border-color .18s, background .18s;
   }
-  .topnav a:hover { border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); }
+  .topnav a:hover { border-color: rgba(217,122,34, .45); background: rgba(217,122,34, .08); }
   @media (max-width: 640px) {
     .stats { grid-template-columns: repeat(2, 1fr); }
   }
 </style>
 </head>
-<body>
+<body data-page="coach">
 <div class="wrap">
   <nav class="topnav" aria-label="站点导航">
     <a href="/">← 返回首页</a>
@@ -502,5 +503,6 @@ setInterval(() => {
   if (parseCodes($('codes').value).length && !$('refresh').disabled) refresh()
 }, 60_000)
 </script>
+<script src="/cw-sync/shared/site-nav.js?v=20261228d" defer></script>
 </body>
 </html>

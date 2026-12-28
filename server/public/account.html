@@ -4,23 +4,24 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>蛤蟆HAM宝典 · 账号云同步</title>
+<link rel="stylesheet" href="/cw-sync/shared/bi1ghp-theme.css?v=20261228c" />
 <style>
   :root {
-    --bg: #060A12;
-    --surface: #0D1422;
-    --surface2: #0A111E;
-    --line: #1E293B;
-    --amber: #38BDF8;
-    --green: #34D399;
-    --text: #F8FAFC;
-    --dim: #94A3B8;
+    --bg: #F5E7C9;
+    --surface: #FBF2DE;
+    --surface2: #EFDDB8;
+    --line: #2B1B0F;
+    --amber: #D97A22;
+    --green: #4C7A34;
+    --text: #2B1B0F;
+    --dim: #7A6548;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     min-height: 100vh;
-    background: radial-gradient(1100px 520px at 50% -18%, rgba(56,189,248,.10), transparent 62%), radial-gradient(720px 420px at 100% 0%, rgba(129,140,248,.08), transparent 60%), var(--bg);
+    background: radial-gradient(1100px 520px at 50% -18%, rgba(217,122,34,.10), transparent 62%), radial-gradient(720px 420px at 100% 0%, rgba(62,107,90,.08), transparent 60%), var(--bg);
     color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     display: flex;
@@ -40,7 +41,7 @@
     position: absolute;
     width: 6px; height: 6px;
     border-radius: 50%;
-    background: #3a4350;
+    background: #CBB486;
     top: 10px;
   }
   .plate::before { left: 10px; }
@@ -57,7 +58,7 @@
   .led {
     width: 6px; height: 6px; border-radius: 50%;
     background: var(--green);
-    box-shadow: 0 0 8px rgba(61, 220, 151, .8);
+    box-shadow: 0 0 8px rgba(76,122,52, .8);
   }
   h1 { margin: 8px 0 2px; font-size: 22px; letter-spacing: 2px; }
   .sub {
@@ -102,7 +103,7 @@
     font-weight: 600;
     cursor: pointer;
   }
-  button.primary { background: var(--amber); border-color: var(--amber); color: #04121E; }
+  button.primary { background: var(--amber); border-color: var(--amber); color: #2B1B0F; }
   button.ghost {
     flex: 0 0 auto;
     min-width: 0;
@@ -124,7 +125,7 @@
     white-space: pre-wrap;
   }
   .status.ok { color: var(--green); }
-  .status.err { color: #ff7b72; }
+  .status.err { color: #A63A24; }
   .card {
     margin-top: 18px;
     border: 1px solid var(--line);
@@ -136,7 +137,7 @@
   .card.on { display: block; }
   .card .hint { margin-top: 8px; }
   .user { font-family: var(--mono); font-size: 20px; font-weight: 800; letter-spacing: 2px; }
-  .divider { border-top: 1px dashed #3a4350; margin: 16px 0 4px; }
+  .divider { border-top: 1px dashed #CBB486; margin: 16px 0 4px; }
   .section-title {
     font-family: var(--mono);
     font-size: 10px;
@@ -157,7 +158,7 @@
     text-align: center;
     font-family: var(--mono);
     font-size: 9px;
-    color: #4d5868;
+    color: #8A7656;
     letter-spacing: 1px;
     line-height: 1.8;
   }
@@ -167,18 +168,18 @@
   .beian-badge {
     display: inline-flex; align-items: center; gap: 7px;
     padding: 6px 12px 6px 7px; border-radius: 999px;
-    border: 1px solid var(--line); background: rgba(13, 20, 34, .78);
-    color: #cbd5e1; font-family: var(--mono); font-size: 10.5px;
+    border: 1px solid var(--line); background: rgba(251,242,222, .78);
+    color: #7A6548; font-family: var(--mono); font-size: 10.5px;
     letter-spacing: .4px; text-decoration: none;
     transition: border-color .18s, color .18s, background .18s, transform .18s;
   }
-  .beian-badge:hover { color: var(--amber); border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); transform: translateY(-1px); }
+  .beian-badge:hover { color: var(--amber); border-color: rgba(217,122,34, .45); background: rgba(217,122,34, .08); transform: translateY(-1px); }
   .beian-tag {
     display: inline-flex; align-items: center; justify-content: center;
     min-width: 24px; height: 20px; padding: 0 5px; border-radius: 999px;
-    background: rgba(56, 189, 248, .14); color: #7dd3fc; font-size: 9px; letter-spacing: .6px;
+    background: rgba(217,122,34, .14); color: #B45309; font-size: 9px; letter-spacing: .6px;
   }
-  .beian-tag--police { background: rgba(248, 113, 113, .14); color: #fca5a5; }
+  .beian-tag--police { background: rgba(166,58,36, .14); color: #A63A24; }
   .topnav {
     display: flex; gap: 10px; justify-content: flex-end; align-items: center;
     flex-wrap: wrap; padding: 2px 0 10px;
@@ -187,19 +188,29 @@
   .topnav a {
     color: var(--amber); text-decoration: none;
     padding: 5px 11px; border-radius: 999px;
-    border: 1px solid var(--line); background: rgba(13, 20, 34, .72);
+    border: 1px solid var(--line); background: rgba(251,242,222, .72);
     transition: border-color .18s, background .18s;
   }
-  .topnav a:hover { border-color: rgba(56, 189, 248, .45); background: rgba(56, 189, 248, .08); }
+  .topnav a:hover { border-color: rgba(217,122,34, .45); background: rgba(217,122,34, .08); }
+  .security-link {
+    display: inline-block;
+    padding: 10px 16px;
+    border: 1.5px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface2);
+    color: var(--amber-deep, #b45309);
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 2px 2px 0 var(--hard-shadow, #e08a2c);
+  }
+  .security-link:hover { transform: translate(-1px,-1px); box-shadow: 3px 3px 0 var(--hard-shadow, #e08a2c); }
 </style>
 </head>
-<body>
+<body data-page="account">
 <div class="wrap">
-  <nav class="topnav" aria-label="站点导航">
-    <a href="/">← 返回首页</a>
-    <a href="/cw-sync/coach.html">教练看板</a>
-    <a href="/cw-sync/admin.html">管理后台</a>
-  </nav>
+  <nav class="topnav" aria-label="站点导航"></nav>
   <header class="plate">
     <div class="eyebrow"><span class="led"></span>MODEL WC-2025 · ACCOUNT STATION</div>
     <h1>蛤蟆HAM宝典</h1>
@@ -244,47 +255,6 @@
       <div id="verifyStatus" class="status"></div>
     </section>
 
-    <section id="forgotPanel" class="card" aria-label="找回密码">
-      <div class="section-title">找回密码 RESET PASSWORD</div>
-      <div id="forgotStep1">
-        <label for="forgotEmail">注册邮箱</label>
-        <input id="forgotEmail" type="email" maxlength="120" placeholder="输入注册时使用的邮箱" />
-        <div class="row">
-          <button id="forgotSend" class="primary">发送验证码</button>
-          <button id="forgotBack1" class="ghost">返回登录</button>
-        </div>
-      </div>
-      <div id="forgotStep2" style="display:none">
-        <p class="hint">验证码已发送至 <b id="forgotEmailText">你的邮箱</b>，20 分钟内有效。</p>
-        <label for="resetCode">邮箱验证码</label>
-        <input id="resetCode" class="code" inputmode="numeric" maxlength="6" placeholder="000000" />
-        <label for="resetPass">新密码（至少 8 位）</label>
-        <input id="resetPass" type="password" maxlength="64" placeholder="新密码" autocomplete="new-password" />
-        <label for="resetPass2">确认新密码</label>
-        <input id="resetPass2" type="password" maxlength="64" placeholder="再输一次" autocomplete="new-password" />
-        <div class="row">
-          <button id="resetBtn" class="primary">重置密码</button>
-          <button id="forgotResend">重新发送</button>
-        </div>
-        <div class="row"><button id="forgotBack2" class="ghost">返回登录</button></div>
-      </div>
-      <div id="forgotStatus" class="status"></div>
-    </section>
-
-    <section id="resetLinkPanel" class="card" aria-label="邮件链接重置密码">
-      <div class="section-title">设置新密码</div>
-      <p class="hint">来自邮件的密码重置链接。设置成功后，所有已登录设备都需要重新登录。</p>
-      <label for="linkPass">新密码（至少 8 位）</label>
-      <input id="linkPass" type="password" maxlength="64" placeholder="新密码" autocomplete="new-password" />
-      <label for="linkPass2">确认新密码</label>
-      <input id="linkPass2" type="password" maxlength="64" placeholder="再输一次" autocomplete="new-password" />
-      <div class="row">
-        <button id="linkResetBtn" class="primary">确认重置</button>
-        <button id="linkBack" class="ghost">返回登录</button>
-      </div>
-      <div id="linkStatus" class="status"></div>
-    </section>
-
     <section id="card" class="card">
       <div class="user" id="who">—</div>
       <div class="meta" id="meta">—</div>
@@ -299,15 +269,11 @@
       </div>
 
       <div class="divider"></div>
-      <div class="section-title">修改密码 CHANGE PASSWORD</div>
-      <div class="meta">先向绑定邮箱发送 6 位验证码，再设置新密码；修改后其他设备需重新登录。</div>
-      <input id="changeCode" class="code" inputmode="numeric" maxlength="6" placeholder="邮箱验证码" />
-      <input id="changePass" type="password" maxlength="64" placeholder="新密码（至少 8 位）" autocomplete="new-password" />
+      <div class="section-title">账号安全 SECURITY</div>
+      <div class="meta">修改密码需向绑定邮箱获取验证码。</div>
       <div class="row">
-        <button id="changeSend">发送验证码</button>
-        <button id="changeSubmit" class="primary">确认修改</button>
+        <a id="changeOpen" class="security-link" href="/cw-sync/change-password.html">修改密码 ›</a>
       </div>
-      <div id="changeStatus" class="status"></div>
 
       <div class="divider"></div>
       <div class="section-title">会员 MEMBERSHIP</div>
@@ -330,6 +296,8 @@
   </div>
 </div>
 
+<script src="/cw-sync/shared/site-nav.js?v=20261228d" defer></script>
+<script src="/cw-sync/shared/auth-storage.js?v=20261228c"></script>
 <script>
 const $ = (id) => document.getElementById(id)
 const userInput = $('user')
@@ -337,8 +305,10 @@ const emailInput = $('email')
 const passInput = $('pass')
 const statusEl = $('status')
 const card = $('card')
-let token = localStorage.getItem('cw_access') || ''
-let refreshToken = localStorage.getItem('cw_refresh') || ''
+const __auth0 = window.HmaAuth.load()
+let token = __auth0.access
+let refreshToken = __auth0.refresh
+let sourceKey = __auth0.sourceKey
 let current = null
 let resendTimer = 0
 
@@ -359,10 +329,9 @@ function headers(extra) {
 }
 
 function saveTokens(data) {
-  token = data.accessToken || ''
+  token = data.accessToken || token
   refreshToken = data.refreshToken || refreshToken
-  localStorage.setItem('cw_access', token)
-  localStorage.setItem('cw_refresh', refreshToken)
+  window.HmaAuth.save(token, refreshToken, sourceKey)
 }
 
 async function refreshAccess() {
@@ -428,8 +397,6 @@ async function apiPost(path, body) {
 
 function showFlow(name) {
   $('verifyPanel').classList.toggle('on', name === 'verify')
-  $('forgotPanel').classList.toggle('on', name === 'forgot')
-  $('resetLinkPanel').classList.toggle('on', name === 'resetlink')
 }
 
 function startResendCountdown(btn, seconds) {
@@ -606,67 +573,14 @@ $('login').addEventListener('click', async () => {
   }
 })
 
-/* ---------------- 忘记密码 ---------------- */
+/* ---------------- 忘记密码（独立专用页） ---------------- */
 
 $('forgotOpen').addEventListener('click', () => {
-  $('forgotStep1').style.display = ''
-  $('forgotStep2').style.display = 'none'
-  $('forgotEmail').value = emailInput.value.trim()
-  setFlowStatus($('forgotStatus'), '')
-  showFlow('forgot')
+  const email = emailInput.value.trim()
+  location.href = '/cw-sync/forgot-password.html' + (email ? '?email=' + encodeURIComponent(email) : '')
 })
 
-$('forgotBack1').addEventListener('click', () => { showFlow('auth'); setStatus('') })
-$('forgotBack2').addEventListener('click', () => { showFlow('auth'); setStatus('') })
-
-async function sendResetCode() {
-  const email = $('forgotEmail').value.trim()
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    setFlowStatus($('forgotStatus'), '请填写正确的邮箱', 'err')
-    return false
-  }
-  setFlowStatus($('forgotStatus'), '发送中…')
-  try {
-    await post('/cw-sync/api/auth/forgot-password', { email })
-    $('forgotEmailText').textContent = email
-    $('forgotStep1').style.display = 'none'
-    $('forgotStep2').style.display = ''
-    $('resetCode').value = ''
-    $('resetPass').value = ''
-    $('resetPass2').value = ''
-    setFlowStatus($('forgotStatus'), '若该邮箱已注册，验证码已发送（60 秒内请勿重复发送）。', 'ok')
-    startResendCountdown($('forgotResend'), 60)
-    return true
-  } catch (error) {
-    setFlowStatus($('forgotStatus'), error.message, 'err')
-    return false
-  }
-}
-
-$('forgotSend').addEventListener('click', sendResetCode)
-$('forgotResend').addEventListener('click', sendResetCode)
-
-$('resetBtn').addEventListener('click', async () => {
-  const email = $('forgotEmail').value.trim()
-  const code = $('resetCode').value.trim()
-  const p1 = $('resetPass').value
-  const p2 = $('resetPass2').value
-  if (!/^\d{6}$/.test(code)) return setFlowStatus($('forgotStatus'), '请输入 6 位验证码', 'err')
-  if (p1.length < 8) return setFlowStatus($('forgotStatus'), '新密码至少 8 位', 'err')
-  if (p1 !== p2) return setFlowStatus($('forgotStatus'), '两次输入的密码不一致', 'err')
-  setFlowStatus($('forgotStatus'), '提交中…')
-  try {
-    await post('/cw-sync/api/auth/reset-password', { email, code, password: p1 })
-    showFlow('auth')
-    userInput.value = email
-    passInput.value = ''
-    setStatus('密码已重置，请使用新密码登录。', 'ok')
-  } catch (error) {
-    setFlowStatus($('forgotStatus'), error.message, 'err')
-  }
-})
-
-/* ---------------- 邮件链接：?verify= / ?reset= ---------------- */
+/* ---------------- 邮件链接：?verify=（本页） / ?reset=（专用页） ---------------- */
 
 async function handleUrlTokens() {
   const params = new URLSearchParams(location.search)
@@ -690,67 +604,18 @@ async function handleUrlTokens() {
     return
   }
 
+  // 旧邮件重置链接：统一跳到独立专用页（兼容已发出的邮件）
   if (resetToken) {
-    showFlow('resetlink')
-    setFlowStatus($('linkStatus'), '请设置新密码。')
-    $('linkPass').focus()
-    $('linkResetBtn').addEventListener('click', async () => {
-      const p1 = $('linkPass').value
-      const p2 = $('linkPass2').value
-      if (p1.length < 8) return setFlowStatus($('linkStatus'), '新密码至少 8 位', 'err')
-      if (p1 !== p2) return setFlowStatus($('linkStatus'), '两次输入的密码不一致', 'err')
-      setFlowStatus($('linkStatus'), '提交中…')
-      try {
-        await post('/cw-sync/api/auth/reset-password', { token: resetToken, password: p1 })
-        showFlow('auth')
-        history.replaceState(null, '', location.pathname)
-        setStatus('密码已重置，请使用新密码登录。', 'ok')
-      } catch (error) {
-        setFlowStatus($('linkStatus'), error.message, 'err')
-      }
-    })
+    location.replace('/cw-sync/forgot-password.html?reset=' + encodeURIComponent(resetToken))
+    return
+  }
+
+  // 从 SPA 登录页“忘记密码？”入口跳入：直达专用页
+  if (params.get('forgot') === '1') {
+    const email = params.get('email')
+    location.replace('/cw-sync/forgot-password.html' + (email ? '?email=' + encodeURIComponent(email) : ''))
   }
 }
-
-$('linkBack').addEventListener('click', () => { showFlow('auth'); setStatus('') })
-
-/* ---------------- 登录后修改密码 ---------------- */
-
-$('changeSend').addEventListener('click', async () => {
-  if (!token) return setFlowStatus($('changeStatus'), '请先登录', 'err')
-  setFlowStatus($('changeStatus'), '发送中…')
-  try {
-    const data = await authPost('/cw-sync/api/auth/change-password/send-code', {})
-    const email = data.data?.email || ''
-    setFlowStatus($('changeStatus'), email ? '验证码已发送至 ' + email : '验证码已发送至绑定邮箱', 'ok')
-    startResendCountdown($('changeSend'), 60)
-  } catch (error) {
-    setFlowStatus($('changeStatus'), error.message, 'err')
-  }
-})
-
-$('changeSubmit').addEventListener('click', async () => {
-  if (!token) return setFlowStatus($('changeStatus'), '请先登录', 'err')
-  const code = $('changeCode').value.trim()
-  const p1 = $('changePass').value
-  if (!/^\d{6}$/.test(code)) return setFlowStatus($('changeStatus'), '请输入 6 位邮箱验证码', 'err')
-  if (p1.length < 8) return setFlowStatus($('changeStatus'), '新密码至少 8 位', 'err')
-  setFlowStatus($('changeStatus'), '提交中…')
-  try {
-    const data = await authPost('/cw-sync/api/auth/change-password', {
-      code,
-      newPassword: p1,
-      refreshToken
-    })
-    saveTokens(data.data || {})
-    $('changeCode').value = ''
-    $('changePass').value = ''
-    setFlowStatus($('changeStatus'), '密码已修改，其他设备已退出登录。', 'ok')
-    loadMember()
-  } catch (error) {
-    setFlowStatus($('changeStatus'), error.message, 'err')
-  }
-})
 
 /* ---------------- 同步备份 ---------------- */
 
@@ -816,6 +681,7 @@ $('logout').addEventListener('click', () => {
   localStorage.removeItem('cw_access')
   localStorage.removeItem('cw_refresh')
   localStorage.removeItem('cw_user')
+  if (sourceKey) localStorage.removeItem(sourceKey)
   card.classList.remove('on')
   if (rt) {
     fetch('/cw-sync/api/auth/logout', {
@@ -830,7 +696,8 @@ $('logout').addEventListener('click', () => {
 /* ---------------- 启动 ---------------- */
 
 if (token) {
-  document.getElementById('who').textContent = localStorage.getItem('cw_user') || '—'
+  document.getElementById('who').textContent =
+    localStorage.getItem('cw_user') || (__auth0.user && __auth0.user.username) || '已登录账号'
   card.classList.add('on')
   loadMember()
   loadProfile()
