@@ -88,6 +88,7 @@
     outline: none;
   }
   input:focus { border-color: var(--amber); }
+  input.code { letter-spacing: 8px; font-size: 19px; text-align: center; }
   .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
   button {
     flex: 1;
@@ -102,6 +103,17 @@
     cursor: pointer;
   }
   button.primary { background: var(--amber); border-color: var(--amber); color: #04121E; }
+  button.ghost {
+    flex: 0 0 auto;
+    min-width: 0;
+    padding: 6px 10px;
+    background: transparent;
+    border-color: transparent;
+    color: var(--dim);
+    font-size: 12px;
+    font-weight: 400;
+    text-decoration: underline;
+  }
   button:disabled { opacity: .45; cursor: not-allowed; }
   .status {
     margin-top: 14px;
@@ -122,6 +134,7 @@
     display: none;
   }
   .card.on { display: block; }
+  .card .hint { margin-top: 8px; }
   .user { font-family: var(--mono); font-size: 20px; font-weight: 800; letter-spacing: 2px; }
   .divider { border-top: 1px dashed #3a4350; margin: 16px 0 4px; }
   .section-title {
@@ -193,23 +206,84 @@
     <div class="sub">ACCOUNT SYNC · 账号云同步</div>
     <p class="hint">
       使用 HMA 研习社账号登录，即可在 App 与网页之间同步进度；CW 只验证令牌，不保存密码。
-      手机端在「设置 → 账号云同步」使用同一账号。
+      注册需验证邮箱；手机端在「设置 → 账号云同步」使用同一账号。
     </p>
 
-    <label for="user">用户名 / 邮箱 ACCOUNT</label>
-    <input id="user" type="text" maxlength="120" placeholder="用户名或邮箱" autocomplete="username" />
+    <div id="authPanel">
+      <label for="user">用户名 / 邮箱 ACCOUNT</label>
+      <input id="user" type="text" maxlength="120" placeholder="用户名或邮箱" autocomplete="username" />
 
-    <label for="email">邮箱 EMAIL（注册必填）</label>
-    <input id="email" type="email" maxlength="120" placeholder="用于注册，登录时可留空" autocomplete="email" />
+      <label for="email">邮箱 EMAIL（注册必填）</label>
+      <input id="email" type="email" maxlength="120" placeholder="用于注册，登录时可留空" autocomplete="email" />
 
-    <label for="pass">密码 PASSWORD</label>
-    <input id="pass" type="password" maxlength="64" placeholder="至少 8 位" autocomplete="current-password" />
+      <label for="pass">密码 PASSWORD</label>
+      <input id="pass" type="password" maxlength="64" placeholder="至少 8 位" autocomplete="current-password" />
 
-    <div class="row">
-      <button id="login" class="primary">登录</button>
-      <button id="register">注册新账号</button>
+      <div class="row">
+        <button id="login" class="primary">登录</button>
+        <button id="register">注册新账号</button>
+      </div>
+      <div class="row" style="margin-top:4px">
+        <button id="forgotOpen" class="ghost">忘记密码？</button>
+      </div>
+      <div id="status" class="status"></div>
     </div>
-    <div id="status" class="status"></div>
+
+    <section id="verifyPanel" class="card" aria-label="邮箱验证">
+      <div class="section-title">邮箱验证 EMAIL VERIFY</div>
+      <p class="hint">验证邮件已发送至 <b id="verifyEmailText">你的邮箱</b>，20 分钟内有效。请输入邮件中的 6 位验证码，或直接点击邮件里的验证链接。</p>
+      <label for="verifyEmail">邮箱（如与发送地址不一致可修改）</label>
+      <input id="verifyEmail" type="email" maxlength="120" placeholder="注册时填写的邮箱" />
+      <label for="verifyCode">验证码 CODE</label>
+      <input id="verifyCode" class="code" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
+      <div class="row">
+        <button id="verifyBtn" class="primary">验证并登录</button>
+        <button id="resendBtn">重新发送</button>
+      </div>
+      <div class="row"><button id="verifyBack" class="ghost">返回登录</button></div>
+      <div id="verifyStatus" class="status"></div>
+    </section>
+
+    <section id="forgotPanel" class="card" aria-label="找回密码">
+      <div class="section-title">找回密码 RESET PASSWORD</div>
+      <div id="forgotStep1">
+        <label for="forgotEmail">注册邮箱</label>
+        <input id="forgotEmail" type="email" maxlength="120" placeholder="输入注册时使用的邮箱" />
+        <div class="row">
+          <button id="forgotSend" class="primary">发送验证码</button>
+          <button id="forgotBack1" class="ghost">返回登录</button>
+        </div>
+      </div>
+      <div id="forgotStep2" style="display:none">
+        <p class="hint">验证码已发送至 <b id="forgotEmailText">你的邮箱</b>，20 分钟内有效。</p>
+        <label for="resetCode">邮箱验证码</label>
+        <input id="resetCode" class="code" inputmode="numeric" maxlength="6" placeholder="000000" />
+        <label for="resetPass">新密码（至少 8 位）</label>
+        <input id="resetPass" type="password" maxlength="64" placeholder="新密码" autocomplete="new-password" />
+        <label for="resetPass2">确认新密码</label>
+        <input id="resetPass2" type="password" maxlength="64" placeholder="再输一次" autocomplete="new-password" />
+        <div class="row">
+          <button id="resetBtn" class="primary">重置密码</button>
+          <button id="forgotResend">重新发送</button>
+        </div>
+        <div class="row"><button id="forgotBack2" class="ghost">返回登录</button></div>
+      </div>
+      <div id="forgotStatus" class="status"></div>
+    </section>
+
+    <section id="resetLinkPanel" class="card" aria-label="邮件链接重置密码">
+      <div class="section-title">设置新密码</div>
+      <p class="hint">来自邮件的密码重置链接。设置成功后，所有已登录设备都需要重新登录。</p>
+      <label for="linkPass">新密码（至少 8 位）</label>
+      <input id="linkPass" type="password" maxlength="64" placeholder="新密码" autocomplete="new-password" />
+      <label for="linkPass2">确认新密码</label>
+      <input id="linkPass2" type="password" maxlength="64" placeholder="再输一次" autocomplete="new-password" />
+      <div class="row">
+        <button id="linkResetBtn" class="primary">确认重置</button>
+        <button id="linkBack" class="ghost">返回登录</button>
+      </div>
+      <div id="linkStatus" class="status"></div>
+    </section>
 
     <section id="card" class="card">
       <div class="user" id="who">—</div>
@@ -223,6 +297,17 @@
         <button id="download" disabled>下载备份 JSON</button>
         <button id="logout">退出登录</button>
       </div>
+
+      <div class="divider"></div>
+      <div class="section-title">修改密码 CHANGE PASSWORD</div>
+      <div class="meta">先向绑定邮箱发送 6 位验证码，再设置新密码；修改后其他设备需重新登录。</div>
+      <input id="changeCode" class="code" inputmode="numeric" maxlength="6" placeholder="邮箱验证码" />
+      <input id="changePass" type="password" maxlength="64" placeholder="新密码（至少 8 位）" autocomplete="new-password" />
+      <div class="row">
+        <button id="changeSend">发送验证码</button>
+        <button id="changeSubmit" class="primary">确认修改</button>
+      </div>
+      <div id="changeStatus" class="status"></div>
 
       <div class="divider"></div>
       <div class="section-title">会员 MEMBERSHIP</div>
@@ -246,18 +331,25 @@
 </div>
 
 <script>
-const userInput = document.getElementById('user')
-const emailInput = document.getElementById('email')
-const passInput = document.getElementById('pass')
-const statusEl = document.getElementById('status')
-const card = document.getElementById('card')
+const $ = (id) => document.getElementById(id)
+const userInput = $('user')
+const emailInput = $('email')
+const passInput = $('pass')
+const statusEl = $('status')
+const card = $('card')
 let token = localStorage.getItem('cw_access') || ''
 let refreshToken = localStorage.getItem('cw_refresh') || ''
 let current = null
+let resendTimer = 0
 
 function setStatus(text, kind) {
   statusEl.textContent = text
   statusEl.className = 'status' + (kind ? ' ' + kind : '')
+}
+
+function setFlowStatus(el, text, kind) {
+  el.textContent = text || ''
+  el.className = 'status' + (kind ? ' ' + kind : '')
 }
 
 function headers(extra) {
@@ -295,8 +387,23 @@ async function apiFetch(path, options) {
   return res
 }
 
+/** 公开鉴权接口（无需登录态） */
 async function post(path, body) {
   const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body || {})
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || (typeof data.code === 'number' && data.code !== 0)) {
+    throw new Error(data.message || data.error || '请求失败')
+  }
+  return data
+}
+
+/** 登录态接口（自动带 Bearer，401 自动续期一次） */
+async function authPost(path, body) {
+  const res = await apiFetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body || {})
@@ -317,6 +424,30 @@ async function apiPost(path, body) {
   const data = await res.json().catch(() => ({}))
   if (!res.ok || !data.ok) throw new Error(data.message || data.error || '请求失败')
   return data
+}
+
+function showFlow(name) {
+  $('verifyPanel').classList.toggle('on', name === 'verify')
+  $('forgotPanel').classList.toggle('on', name === 'forgot')
+  $('resetLinkPanel').classList.toggle('on', name === 'resetlink')
+}
+
+function startResendCountdown(btn, seconds) {
+  if (resendTimer) clearInterval(resendTimer)
+  let left = seconds || 60
+  btn.disabled = true
+  btn.textContent = left + ' 秒后可重发'
+  resendTimer = setInterval(() => {
+    left -= 1
+    if (left <= 0) {
+      clearInterval(resendTimer)
+      resendTimer = 0
+      btn.disabled = false
+      btn.textContent = '重新发送'
+    } else {
+      btn.textContent = left + ' 秒后可重发'
+    }
+  }, 1000)
 }
 
 function render(data) {
@@ -393,22 +524,75 @@ document.getElementById('redeemBtn').addEventListener('click', async () => {
   }
 })
 
-document.getElementById('register').addEventListener('click', async () => {
+/* ---------------- 注册 + 邮箱验证 ---------------- */
+
+$('register').addEventListener('click', async () => {
+  const username = userInput.value.trim()
+  const email = emailInput.value.trim()
+  const password = passInput.value
+  if (!username || !email || !password) {
+    return setStatus('请填写用户名、邮箱和密码（至少 8 位）', 'err')
+  }
   setStatus('注册中…')
   try {
-    const data = await post('/cw-sync/api/auth/register', {
-      username: userInput.value.trim(),
-      email: emailInput.value.trim(),
-      password: passInput.value
-    })
-    store(data)
-    setStatus('注册成功，已自动登录', 'ok')
+    const data = await post('/cw-sync/api/auth/register', { username, email, password })
+    const info = data.data || {}
+    if (info.needVerify) {
+      $('verifyEmail').value = info.email || email
+      $('verifyEmailText').textContent = info.email || email
+      $('verifyCode').value = ''
+      setFlowStatus($('verifyStatus'), info.mailFailed
+        ? '账号已创建，但验证邮件发送失败，请稍后点“重新发送”。'
+        : '验证邮件已发送，请查收（也请看一下垃圾邮件）。', info.mailFailed ? 'err' : 'ok')
+      showFlow('verify')
+      startResendCountdown($('resendBtn'), 60)
+      setStatus('')
+    } else {
+      store(data)
+      setStatus('注册成功，已自动登录', 'ok')
+    }
   } catch (error) {
     setStatus(error.message, 'err')
   }
 })
 
-document.getElementById('login').addEventListener('click', async () => {
+$('verifyBtn').addEventListener('click', async () => {
+  const email = $('verifyEmail').value.trim()
+  const code = $('verifyCode').value.trim()
+  if (!email) return setFlowStatus($('verifyStatus'), '请填写注册邮箱', 'err')
+  if (!/^\d{6}$/.test(code)) return setFlowStatus($('verifyStatus'), '请输入 6 位数字验证码', 'err')
+  setFlowStatus($('verifyStatus'), '验证中…')
+  try {
+    const data = await post('/cw-sync/api/auth/verify-email', { email, code })
+    store(data)
+    showFlow('auth')
+    setStatus('邮箱验证成功，已登录', 'ok')
+  } catch (error) {
+    setFlowStatus($('verifyStatus'), error.message, 'err')
+  }
+})
+
+$('resendBtn').addEventListener('click', async () => {
+  const email = $('verifyEmail').value.trim()
+  if (!email) return setFlowStatus($('verifyStatus'), '请填写注册邮箱', 'err')
+  setFlowStatus($('verifyStatus'), '发送中…')
+  try {
+    await post('/cw-sync/api/auth/resend-verification', { email })
+    setFlowStatus($('verifyStatus'), '验证邮件已重新发送，请查收。', 'ok')
+    startResendCountdown($('resendBtn'), 60)
+  } catch (error) {
+    setFlowStatus($('verifyStatus'), error.message, 'err')
+  }
+})
+
+$('verifyBack').addEventListener('click', () => {
+  showFlow('auth')
+  setStatus('可稍后在登录页重新登录并完成验证')
+})
+
+/* ---------------- 登录 ---------------- */
+
+$('login').addEventListener('click', async () => {
   setStatus('登录中…')
   try {
     const data = await post('/cw-sync/api/auth/login', {
@@ -422,7 +606,155 @@ document.getElementById('login').addEventListener('click', async () => {
   }
 })
 
-document.getElementById('pull').addEventListener('click', async () => {
+/* ---------------- 忘记密码 ---------------- */
+
+$('forgotOpen').addEventListener('click', () => {
+  $('forgotStep1').style.display = ''
+  $('forgotStep2').style.display = 'none'
+  $('forgotEmail').value = emailInput.value.trim()
+  setFlowStatus($('forgotStatus'), '')
+  showFlow('forgot')
+})
+
+$('forgotBack1').addEventListener('click', () => { showFlow('auth'); setStatus('') })
+$('forgotBack2').addEventListener('click', () => { showFlow('auth'); setStatus('') })
+
+async function sendResetCode() {
+  const email = $('forgotEmail').value.trim()
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setFlowStatus($('forgotStatus'), '请填写正确的邮箱', 'err')
+    return false
+  }
+  setFlowStatus($('forgotStatus'), '发送中…')
+  try {
+    await post('/cw-sync/api/auth/forgot-password', { email })
+    $('forgotEmailText').textContent = email
+    $('forgotStep1').style.display = 'none'
+    $('forgotStep2').style.display = ''
+    $('resetCode').value = ''
+    $('resetPass').value = ''
+    $('resetPass2').value = ''
+    setFlowStatus($('forgotStatus'), '若该邮箱已注册，验证码已发送（60 秒内请勿重复发送）。', 'ok')
+    startResendCountdown($('forgotResend'), 60)
+    return true
+  } catch (error) {
+    setFlowStatus($('forgotStatus'), error.message, 'err')
+    return false
+  }
+}
+
+$('forgotSend').addEventListener('click', sendResetCode)
+$('forgotResend').addEventListener('click', sendResetCode)
+
+$('resetBtn').addEventListener('click', async () => {
+  const email = $('forgotEmail').value.trim()
+  const code = $('resetCode').value.trim()
+  const p1 = $('resetPass').value
+  const p2 = $('resetPass2').value
+  if (!/^\d{6}$/.test(code)) return setFlowStatus($('forgotStatus'), '请输入 6 位验证码', 'err')
+  if (p1.length < 8) return setFlowStatus($('forgotStatus'), '新密码至少 8 位', 'err')
+  if (p1 !== p2) return setFlowStatus($('forgotStatus'), '两次输入的密码不一致', 'err')
+  setFlowStatus($('forgotStatus'), '提交中…')
+  try {
+    await post('/cw-sync/api/auth/reset-password', { email, code, password: p1 })
+    showFlow('auth')
+    userInput.value = email
+    passInput.value = ''
+    setStatus('密码已重置，请使用新密码登录。', 'ok')
+  } catch (error) {
+    setFlowStatus($('forgotStatus'), error.message, 'err')
+  }
+})
+
+/* ---------------- 邮件链接：?verify= / ?reset= ---------------- */
+
+async function handleUrlTokens() {
+  const params = new URLSearchParams(location.search)
+  const verifyToken = params.get('verify')
+  const resetToken = params.get('reset')
+
+  if (verifyToken) {
+    setFlowStatus($('verifyStatus'), '正在通过邮件链接验证邮箱…')
+    $('verifyEmail').value = ''
+    showFlow('verify')
+    try {
+      const data = await post('/cw-sync/api/auth/verify-email', { token: verifyToken })
+      store(data)
+      showFlow('auth')
+      history.replaceState(null, '', location.pathname)
+      setStatus('邮箱验证成功，已登录', 'ok')
+    } catch (error) {
+      $('verifyCode').value = ''
+      setFlowStatus($('verifyStatus'), '链接验证失败：' + error.message + '。可输入邮箱和验证码完成验证。', 'err')
+    }
+    return
+  }
+
+  if (resetToken) {
+    showFlow('resetlink')
+    setFlowStatus($('linkStatus'), '请设置新密码。')
+    $('linkPass').focus()
+    $('linkResetBtn').addEventListener('click', async () => {
+      const p1 = $('linkPass').value
+      const p2 = $('linkPass2').value
+      if (p1.length < 8) return setFlowStatus($('linkStatus'), '新密码至少 8 位', 'err')
+      if (p1 !== p2) return setFlowStatus($('linkStatus'), '两次输入的密码不一致', 'err')
+      setFlowStatus($('linkStatus'), '提交中…')
+      try {
+        await post('/cw-sync/api/auth/reset-password', { token: resetToken, password: p1 })
+        showFlow('auth')
+        history.replaceState(null, '', location.pathname)
+        setStatus('密码已重置，请使用新密码登录。', 'ok')
+      } catch (error) {
+        setFlowStatus($('linkStatus'), error.message, 'err')
+      }
+    })
+  }
+}
+
+$('linkBack').addEventListener('click', () => { showFlow('auth'); setStatus('') })
+
+/* ---------------- 登录后修改密码 ---------------- */
+
+$('changeSend').addEventListener('click', async () => {
+  if (!token) return setFlowStatus($('changeStatus'), '请先登录', 'err')
+  setFlowStatus($('changeStatus'), '发送中…')
+  try {
+    const data = await authPost('/cw-sync/api/auth/change-password/send-code', {})
+    const email = data.data?.email || ''
+    setFlowStatus($('changeStatus'), email ? '验证码已发送至 ' + email : '验证码已发送至绑定邮箱', 'ok')
+    startResendCountdown($('changeSend'), 60)
+  } catch (error) {
+    setFlowStatus($('changeStatus'), error.message, 'err')
+  }
+})
+
+$('changeSubmit').addEventListener('click', async () => {
+  if (!token) return setFlowStatus($('changeStatus'), '请先登录', 'err')
+  const code = $('changeCode').value.trim()
+  const p1 = $('changePass').value
+  if (!/^\d{6}$/.test(code)) return setFlowStatus($('changeStatus'), '请输入 6 位邮箱验证码', 'err')
+  if (p1.length < 8) return setFlowStatus($('changeStatus'), '新密码至少 8 位', 'err')
+  setFlowStatus($('changeStatus'), '提交中…')
+  try {
+    const data = await authPost('/cw-sync/api/auth/change-password', {
+      code,
+      newPassword: p1,
+      refreshToken
+    })
+    saveTokens(data.data || {})
+    $('changeCode').value = ''
+    $('changePass').value = ''
+    setFlowStatus($('changeStatus'), '密码已修改，其他设备已退出登录。', 'ok')
+    loadMember()
+  } catch (error) {
+    setFlowStatus($('changeStatus'), error.message, 'err')
+  }
+})
+
+/* ---------------- 同步备份 ---------------- */
+
+$('pull').addEventListener('click', async () => {
   if (!token) return setStatus('请先登录', 'err')
   setStatus('读取中…')
   try {
@@ -436,12 +768,12 @@ document.getElementById('pull').addEventListener('click', async () => {
   }
 })
 
-document.getElementById('choose').addEventListener('click', () => {
+$('choose').addEventListener('click', () => {
   if (!token) return setStatus('请先登录，再上传备份', 'err')
   document.getElementById('file').click()
 })
 
-document.getElementById('file').addEventListener('change', async (event) => {
+$('file').addEventListener('change', async (event) => {
   const file = event.target.files?.[0]
   event.target.value = ''
   if (!file) return
@@ -464,7 +796,7 @@ document.getElementById('file').addEventListener('change', async (event) => {
   }
 })
 
-document.getElementById('download').addEventListener('click', () => {
+$('download').addEventListener('click', () => {
   if (!current?.payload) return
   const blob = new Blob([JSON.stringify(current.payload, null, 2)], {
     type: 'application/json'
@@ -476,7 +808,7 @@ document.getElementById('download').addEventListener('click', () => {
   URL.revokeObjectURL(a.href)
 })
 
-document.getElementById('logout').addEventListener('click', () => {
+$('logout').addEventListener('click', () => {
   const rt = refreshToken
   token = ''
   refreshToken = ''
@@ -495,12 +827,16 @@ document.getElementById('logout').addEventListener('click', () => {
   setStatus('已退出登录')
 })
 
+/* ---------------- 启动 ---------------- */
+
 if (token) {
   document.getElementById('who').textContent = localStorage.getItem('cw_user') || '—'
   card.classList.add('on')
   loadMember()
   loadProfile()
 }
+
+handleUrlTokens()
 </script>
 </body>
 </html>

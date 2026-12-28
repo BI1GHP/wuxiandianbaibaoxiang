@@ -3143,8 +3143,13 @@ const server = http.createServer(async (req, res) => {
       return send(res, resp.status, resp.data ?? { code: 50001, message: '账号服务暂时不可用', data: null })
     }
 
-    if ((pathname === '/api/auth/register' || pathname === '/api/auth/login' ||
-        pathname === '/api/auth/refresh' || pathname === '/api/auth/logout') && req.method === 'POST') {
+    const AUTH_PROXY_PATHS = new Set([
+      '/api/auth/register', '/api/auth/login', '/api/auth/refresh', '/api/auth/logout',
+      '/api/auth/verify-email', '/api/auth/resend-verification',
+      '/api/auth/forgot-password', '/api/auth/reset-password',
+      '/api/auth/change-password', '/api/auth/change-password/send-code'
+    ])
+    if (AUTH_PROXY_PATHS.has(pathname) && req.method === 'POST') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
       const raw = await readBody(req)
       let body
@@ -3153,7 +3158,8 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return send(res, 400, { ok: false, error: 'JSON 格式错误' })
       }
-      const resp = await hmaFetch(pathname, { method: 'POST', body })
+      // 改密等接口需要登录态：透传 Authorization（公开接口无令牌时不带头）
+      const resp = await hmaFetch(pathname, { method: 'POST', body, token: bearerOf(req) })
       return send(res, resp.status, resp.data ?? { code: 50001, message: '账号服务暂时不可用', data: null })
     }
 

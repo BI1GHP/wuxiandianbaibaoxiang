@@ -159,6 +159,7 @@
   .chip.ok { color: var(--green); border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .08); }
   .chip.bad { color: var(--red); border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .08); }
   .chip.vip { color: #fbbf24; border-color: rgba(251, 191, 36, .4); background: rgba(251, 191, 36, .08); }
+  .chip.warn { color: #fb923c; border-color: rgba(251, 146, 60, .45); background: rgba(251, 146, 60, .1); }
   .rowops { display: flex; gap: 6px; flex-wrap: wrap; }
   .rowops button {
     padding: 5px 9px; font-size: 11px; border-radius: 8px; font-weight: 500;
@@ -310,6 +311,7 @@ function renderStats(stats) {
     ['近 7 天新增', data.week],
     ['会员中', data.members],
     ['已禁用', data.disabled],
+    ['未验证邮箱', data.unverified],
     ['有云端数据', data.withData],
     ['在线会话账号', data.online]
   ]
@@ -328,6 +330,7 @@ function renderRows() {
     .map((item) => {
       const chips = []
       chips.push(item.disabled ? '<span class="chip bad">已禁用</span>' : '<span class="chip ok">正常</span>')
+      if (!item.emailVerified) chips.push('<span class="chip warn">未验证邮箱</span>')
       if (item.memberUntil > now) chips.push('<span class="chip vip">会员</span>')
       const id = esc(item.id)
       const main =
@@ -340,6 +343,7 @@ function renderRows() {
         '<td class="mono">' + fmtSize(item.dataSize) + '</td>' +
         '<td>' + chips.join(' ') + '</td>' +
         '<td><div class="rowops">' +
+        (item.emailVerified ? '' : '<button data-act="verifyEmail" data-id="' + id + '" data-name="' + esc(item.username) + '">验证邮箱</button>') +
         '<button data-act="member" data-id="' + id + '" data-name="' + esc(item.username) + '">会员</button>' +
         '<button data-act="password" data-id="' + id + '" data-name="' + esc(item.username) + '">改密</button>' +
         '<button data-act="' + (item.disabled ? 'enable' : 'disable') + '" data-id="' + id + '" data-name="' + esc(item.username) + '">' + (item.disabled ? '启用' : '禁用') + '</button>' +
@@ -426,6 +430,10 @@ rowsEl.addEventListener('click', async (event) => {
       if (password.length < 8 || password.length > 64) throw new Error('密码需为 8–64 位')
       await act({ action: 'resetPassword', id, password }, '重置密码中…')
       setStatus(statusEl, name + ' 密码已重置，已强制下线', 'ok')
+    } else if (action === 'verifyEmail') {
+      if (!confirm('确认将「' + name + '」的邮箱标记为已验证？\n适用于用户收不到验证邮件时由管理员人工放行。')) return
+      await act({ action: 'verifyEmail', id }, '提交中…')
+      setStatus(statusEl, name + ' 邮箱已标记为已验证', 'ok')
     } else if (action === 'disable' || action === 'enable') {
       if (action === 'disable' && !confirm('确认禁用账号「' + name + '」？禁用后该账号无法登录。')) return
       await act({ action, id }, '提交中…')
