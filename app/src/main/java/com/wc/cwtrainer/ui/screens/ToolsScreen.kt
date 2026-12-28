@@ -105,6 +105,16 @@ fun ToolsScreen(onOpen: (AppScreen) -> Unit) {
                 ) { onOpen(AppScreen.SOLAR) }
             }
 
+            Spacer(Modifier.height(10.dp))
+
+            ToolTile(
+                glyph = "PROP",
+                title = "HF 传播预测",
+                desc = "VOACAP 级 MUF / 可靠性 · 24 小时波段预报\n实时空间天气（SFI / Kp）与大圆路径",
+                accent = Color(0xFF2DD4BF),
+                modifier = Modifier.fillMaxWidth()
+            ) { onOpen(AppScreen.PROPAGATION) }
+
             Spacer(Modifier.height(18.dp))
 
             SectionCard {

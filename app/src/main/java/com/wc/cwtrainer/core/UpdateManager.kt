@@ -154,9 +154,10 @@ object UpdateManager {
 
     /** 后台 /api/app/latest 返回：{ok,versionCode,versionName,apkUrl,size,notes,force} */
     private fun fetchOwnServer(): Parsed? {
-        val base = appContext?.getSharedPreferences("wc_account", Context.MODE_PRIVATE)
-            ?.getString("server", null)?.takeIf { it.isNotBlank() }
-            ?: DEFAULT_SYNC_SERVER
+        val base = normalizeSyncEndpoint(
+            appContext?.getSharedPreferences("wc_account", Context.MODE_PRIVATE)
+                ?.getString("server", null)
+        )
         val json = httpGet(base.trimEnd('/') + "/api/app/latest", accept = "application/json", timeout = 3000)
         val root = JSONObject(json)
         if (!root.optBoolean("ok", true)) return null

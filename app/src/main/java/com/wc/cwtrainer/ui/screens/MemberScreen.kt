@@ -42,10 +42,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wc.cwtrainer.AppState
-import com.wc.cwtrainer.core.DEFAULT_SYNC_SERVER
 import com.wc.cwtrainer.core.AccountStore
 import com.wc.cwtrainer.core.MemberClient
 import com.wc.cwtrainer.core.ReferralClient
+import com.wc.cwtrainer.core.normalizeSyncEndpoint
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.Green
@@ -68,6 +68,11 @@ private const val ACCOUNT_PREFS = "wc_account"
 private fun formatDate(ms: Long): String =
     SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date(ms))
 
+/** 网络异常消息可能包含服务器地址，统一脱敏；服务端业务提示（IllegalStateException）保留 */
+private fun safeServerMessage(error: Throwable): String =
+    if (error is java.io.IOException) "网络连接失败，请检查网络后重试"
+    else error.message ?: "请稍后再试"
+
 /**
  * 会员与支付：展示权益、功能开关与账号会员状态。
  * 默认暂未开放；开放后开通入口调用服务端下单接口（支付渠道接入前只返回提示）。
@@ -76,7 +81,8 @@ private fun formatDate(ms: Long): String =
 fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
     val context = LocalContext.current
     val accountSp = remember { context.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE) }
-    val server = accountSp.getString("server", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_SYNC_SERVER
+    // 旧服务器地址读取时自动迁移；地址不在界面展示
+    val server = normalizeSyncEndpoint(accountSp.getString("server", null))
     var token by remember { mutableStateOf(accountSp.getString("token", "") ?: "") }
     var status by remember { mutableStateOf<String?>(null) }
     var statusOk by remember { mutableStateOf(false) }
@@ -88,7 +94,7 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
 
     fun refresh() {
         if (server.isBlank()) {
-            status = "尚未配置服务器：请先在「账号云同步」填写服务器地址"
+            status = "会员服务暂不可用，请稍后再试"
             statusOk = false
             loaded = true
             return
@@ -113,7 +119,7 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                                 statusOk = st.active
                             }
                             .onFailure {
-                                status = "会员状态读取失败：${it.message}"
+                                status = "会员状态读取失败：${safeServerMessage(it)}"
                                 statusOk = false
                             }
                     } else {
@@ -123,7 +129,7 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                     member.save(cfg.enabled, cfg.price, until)
                 }
                 .onFailure {
-                    status = "无法连接服务器：${it.message}"
+                    status = "无法连接服务，请检查网络后重试"
                     statusOk = false
                 }
             busy = false
@@ -233,7 +239,7 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                             scope.launch {
                                 busy = true
                                 val fresh = AccountStore.ensureFresh(context, server).getOrElse {
-                                    status = "登录已过期：${it.message}"
+                                    status = "登录已过期，请重新登录"
                                     statusOk = false
                                     busy = false
                                     return@launch
@@ -247,7 +253,7 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                                         statusOk = true
                                     }
                                     .onFailure {
-                                        status = "兑换失败：${it.message}"
+                                        status = "兑换失败：${safeServerMessage(it)}"
                                         statusOk = false
                                     }
                                 busy = false
@@ -297,7 +303,7 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                     scope.launch {
                         busy = true
                         val fresh = AccountStore.ensureFresh(context, server).getOrElse {
-                            status = "登录已过期：${it.message}"
+                            status = "登录已过期，请重新登录"
                             statusOk = false
                             busy = false
                             return@launch
@@ -309,7 +315,7 @@ fun MemberScreen(app: AppState, onBack: () -> Unit, onOpenAccount: () -> Unit) {
                                 statusOk = true
                             }
                             .onFailure {
-                                status = "开通失败：${it.message}"
+                                status = "开通失败：${safeServerMessage(it)}"
                                 statusOk = false
                             }
                         busy = false
@@ -516,7 +522,7 @@ private fun InviteCard() {
             scope.launch {
                 ReferralClient.redeem(ctx, code)
                     .onSuccess { message = it }
-                    .onFailure { message = it.message ?: "兑换失败" }
+                    .onFailure { message = safeServerMessage(it) }
             }
         }
     }

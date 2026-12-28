@@ -23,8 +23,8 @@ object AprsUploader {
     fun serverCandidates(ctx: Context): List<String> {
         val out = ArrayList<String>()
         fun add(v: String?) {
-            val s = v?.trim()?.trimEnd('/')
-            if (!s.isNullOrEmpty() && !out.contains(s)) out.add(s)
+            val s = normalizeSyncEndpoint(v).trimEnd('/')
+            if (s.isNotBlank() && !out.contains(s)) out.add(s)
         }
         val aprs = ctx.getSharedPreferences("wc_aprs", Context.MODE_PRIVATE)
         val acc = ctx.getSharedPreferences("wc_account", Context.MODE_PRIVATE)

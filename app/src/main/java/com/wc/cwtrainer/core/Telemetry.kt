@@ -92,8 +92,9 @@ object Telemetry {
         event: String,
         fill: JSONObject.() -> Unit
     ) {
-        val base = ctx.getSharedPreferences("wc_account", Context.MODE_PRIVATE)
-            .getString("server", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_SYNC_SERVER
+        val base = normalizeSyncEndpoint(
+            ctx.getSharedPreferences("wc_account", Context.MODE_PRIVATE).getString("server", null)
+        )
         val payload = JSONObject().apply {
             put("installId", installId)
             put("event", event)

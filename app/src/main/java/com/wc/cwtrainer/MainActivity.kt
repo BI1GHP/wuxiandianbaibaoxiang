@@ -77,6 +77,7 @@ import com.wc.cwtrainer.ui.screens.AprsScreen
 import com.wc.cwtrainer.ui.screens.RadioAprsScreen
 import com.wc.cwtrainer.ui.screens.SatelliteScreen
 import com.wc.cwtrainer.ui.screens.SolarScreen
+import com.wc.cwtrainer.ui.screens.PropagationScreen
 import com.wc.cwtrainer.ui.screens.SettingsScreen
 import com.wc.cwtrainer.ui.screens.SkinStoreScreen
 import com.wc.cwtrainer.ui.screens.SyncScreen
@@ -334,6 +335,7 @@ class MainActivity : ComponentActivity() {
                                     AppScreen.EXAM -> ExamScreen(app) { screen = AppScreen.TOOLS }
                                     AppScreen.SATELLITE -> SatelliteScreen { screen = AppScreen.TOOLS }
                                     AppScreen.SOLAR -> SolarScreen { screen = AppScreen.TOOLS }
+                                    AppScreen.PROPAGATION -> PropagationScreen { screen = AppScreen.TOOLS }
                                     AppScreen.APRS -> AprsScreen(
                                         onBack = { screen = AppScreen.TOOLS },
                                         onOpenRadio = { screen = AppScreen.RADIO_APRS }
@@ -438,7 +440,7 @@ class AppState(context: Context) {
 
 enum class AppScreen {
     HOME, COPY, LEARN, CONTEST, ACCENT, COACH, TRANSLATOR, HANDBOOK, EXAM, SETTINGS, THEME_PREVIEW, SKIN_STORE,
-    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, SOLAR, APRS, RADIO_APRS, TOOLS, MINE, HELP
+    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, SOLAR, PROPAGATION, APRS, RADIO_APRS, TOOLS, MINE, HELP
 }
 
 /** 底部导航的三个一级页面 */
@@ -457,7 +459,7 @@ private fun parentOf(screen: AppScreen): AppScreen = when (screen) {
     AppScreen.COPY, AppScreen.LEARN, AppScreen.CONTEST,
     AppScreen.ACCENT, AppScreen.COACH -> AppScreen.HOME
     AppScreen.TRANSLATOR, AppScreen.HANDBOOK,
-    AppScreen.EXAM, AppScreen.SATELLITE, AppScreen.SOLAR, AppScreen.APRS, AppScreen.RADIO_APRS -> AppScreen.TOOLS
+    AppScreen.EXAM, AppScreen.SATELLITE, AppScreen.SOLAR, AppScreen.PROPAGATION, AppScreen.APRS, AppScreen.RADIO_APRS -> AppScreen.TOOLS
     AppScreen.THEME_PREVIEW, AppScreen.SKIN_STORE, AppScreen.HELP -> AppScreen.SETTINGS
     else -> AppScreen.MINE
 }
