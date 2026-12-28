@@ -1,0 +1,11 @@
+﻿# bi1ghp.com 邮件系统 DNS 记录（DNSPod 添加）
+# 1) MX
+bi1ghp.com  MX  10  mail.bi1ghp.com
+# 2) A 记录（MX 依赖）
+mail        A   82.156.226.104
+# 3) SPF
+bi1ghp.com  TXT "v=spf1 mx a:mail.bi1ghp.com ~all"
+# 4) DKIM（完整值，DNS 里粘贴为一条 TXT）
+mail._domainkey  TXT "v=DKIM1; h=sha256; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAld+y3iNRn44S/aav32pgUeJooUoTeCaZle6Zfc0R2zAXQSLI4iAQMQaIFZ3HeqF1r298NAzYVihSOelfJcUrKTNXXoqH3aCvT4ANvfbEJBBYkdiKgczjND6O8h61ndhDMZoCoD5xmmPjK2FV0NHBx/LD9X1qUO7GRkdxtQW64Jrnh5BwtqtkKkzPk2TM8IV+Qvh+ahbc1XpZ+wd6QHo/92GkEZSFeqdKISGKKq2SosqWsJl3b+ZJNxmitaJGDrXuXlMLHTlCQhUoJOyKaHjRCKJhgb8BRb9wOBT3ylynnAKj6cusvIDNx3o+WtUQqlpn2VAptbvZ7l7sPs9pHkXUvQIDAQAB"
+# 5) DMARC
+_dmarc      TXT "v=DMARC1; p=quarantine; rua=mailto:admin@bi1ghp.com"
