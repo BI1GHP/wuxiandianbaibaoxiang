@@ -86,7 +86,12 @@ private fun friendlySyncError(error: Throwable, action: String): String =
  * 与「进度同步」的同步码模式并存，离线训练不受影响。
  */
 @Composable
-fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}) {
+fun AccountScreen(
+    app: AppState,
+    onBack: () -> Unit,
+    onLoggedIn: () -> Unit = {},
+    onOpenForgot: () -> Unit = {}
+) {
     val context = LocalContext.current
     val sp = remember { context.getSharedPreferences(ACCOUNT_PREFS, Context.MODE_PRIVATE) }
     // 服务器地址沿用进度同步配置；旧服务器地址读取时自动迁移，界面不展示地址
@@ -262,6 +267,21 @@ fun AccountScreen(app: AppState, onBack: () -> Unit, onLoggedIn: () -> Unit = {}
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AccountAction("登录", true, busy, Modifier.weight(1f)) { submit(false) }
                 AccountAction("注册并登录", false, busy, Modifier.weight(1f)) { submit(true) }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Text(
+                    text = "忘记密码？",
+                    color = Amber,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onOpenForgot() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
 
             status?.let {

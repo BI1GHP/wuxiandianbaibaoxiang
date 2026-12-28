@@ -47,5 +47,30 @@
     }
   }
 
+  /**
+   * APP WebView 令牌引导：change-password.html?at=ACCESS&rt=REFRESH&u=USERNAME
+   * 写入 hma.auth 后立即从地址栏移除令牌参数，避免留在历史记录/分享链接中。
+   */
+  function bootstrapFromUrl() {
+    try {
+      var params = new URLSearchParams(location.search)
+      var at = params.get('at')
+      var rt = params.get('rt')
+      var un = params.get('u')
+      if (!at && !rt) return
+      var key = 'hma.auth'
+      var v = {}
+      try { v = JSON.parse(localStorage.getItem(key) || '{}') || {} } catch (e) { v = {} }
+      if (at) v.accessToken = at
+      if (rt) v.refreshToken = rt
+      if (un) v.user = Object.assign({}, v.user, { username: un })
+      localStorage.setItem(key, JSON.stringify(v))
+      params.delete('at'); params.delete('rt'); params.delete('u')
+      var qs = params.toString()
+      history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash)
+    } catch (e) { /* 参数解析失败时忽略，走正常登录态读取 */ }
+  }
+  bootstrapFromUrl()
+
   window.HmaAuth = { load: load, save: save }
 })()

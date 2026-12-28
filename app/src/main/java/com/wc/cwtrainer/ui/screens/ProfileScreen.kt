@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +28,8 @@ import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.core.AccountStore
 import com.wc.cwtrainer.core.MemberClient
 import com.wc.cwtrainer.core.normalizeSyncEndpoint
+import kotlinx.coroutines.launch
+import java.net.URLEncoder
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Bg
 import com.wc.cwtrainer.ui.Green
@@ -49,9 +52,11 @@ fun ProfileScreen(
     app: AppState,
     onBack: () -> Unit,
     onOpenMember: () -> Unit,
-    onLoggedOut: () -> Unit
+    onLoggedOut: () -> Unit,
+    onOpenChangePassword: (String) -> Unit
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sp = ctx.getSharedPreferences(AccountStore.PREFS, Context.MODE_PRIVATE)
     val username = sp.getString("username", "") ?: ""
     val email = sp.getString("email", "") ?: ""
@@ -145,10 +150,29 @@ fun ProfileScreen(
 
             SectionCard {
                 SectionTitle("账号操作")
-                Pill("退出登录", false) {
-                    AccountStore.clear(ctx)
-                    sp.edit().remove("username").remove("email").apply()
-                    onLoggedOut()
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("修改密码", false) {
+                        // 先确保令牌有效，再把令牌引导进网页专用改密页；失败则以未登录态打开
+                        scope.launch {
+                            val server = normalizeSyncEndpoint(sp.getString("server", null))
+                            val fallback = "https://bi1ghp.com/cw-sync/change-password.html"
+                            AccountStore.ensureFresh(ctx, server)
+                                .onSuccess { tokens ->
+                                    val user = tokens.username.ifBlank { username }
+                                    val url = fallback +
+                                        "?at=" + URLEncoder.encode(tokens.accessToken, "UTF-8") +
+                                        "&rt=" + URLEncoder.encode(tokens.refreshToken, "UTF-8") +
+                                        "&u=" + URLEncoder.encode(user, "UTF-8")
+                                    onOpenChangePassword(url)
+                                }
+                                .onFailure { onOpenChangePassword(fallback) }
+                        }
+                    }
+                    Pill("退出登录", false) {
+                        AccountStore.clear(ctx)
+                        sp.edit().remove("username").remove("email").apply()
+                        onLoggedOut()
+                    }
                 }
             }
 

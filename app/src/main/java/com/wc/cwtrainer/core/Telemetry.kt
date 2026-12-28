@@ -69,6 +69,18 @@ object Telemetry {
         send(ctx, installId, "feature_open") { put("feature", feature) }
     }
 
+    /** 离开功能时上报停留时长与有效时长（ms） */
+    fun featureClose(context: Context, feature: String, durationMs: Long, activeMs: Long) {
+        val ctx = context.applicationContext
+        val installId = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("installId", null) ?: return
+        send(ctx, installId, "feature_close") {
+            put("feature", feature)
+            put("durationMs", durationMs)
+            put("activeMs", activeMs)
+        }
+    }
+
     /** 更新包下载完成时上报 */
     fun updateDownloaded(context: Context, versionName: String) {
         val ctx = context.applicationContext
@@ -77,13 +89,16 @@ object Telemetry {
         send(ctx, installId, "update_downloaded") { put("toVersion", versionName) }
     }
 
-    /** 退到后台时上报本次使用时长 */
-    fun sessionEnd(context: Context, durationMs: Long) {
+    /** 退到后台时上报本次使用时长（activeMs 为有交互的有效时长） */
+    fun sessionEnd(context: Context, durationMs: Long, activeMs: Long = 0L) {
         if (durationMs < 3000L) return
         val ctx = context.applicationContext
         val installId = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString("installId", null) ?: return
-        send(ctx, installId, "session_end") { put("durationMs", durationMs) }
+        send(ctx, installId, "session_end") {
+            put("durationMs", durationMs)
+            put("activeMs", activeMs)
+        }
     }
 
     private fun send(

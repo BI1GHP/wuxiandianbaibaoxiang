@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -53,6 +52,7 @@ import com.wc.cwtrainer.core.ExamManager
 import com.wc.cwtrainer.core.MemberStore
 import com.wc.cwtrainer.core.StatsStore
 import com.wc.cwtrainer.core.Telemetry
+import com.wc.cwtrainer.core.UsageTracker
 import com.wc.cwtrainer.core.UpdateManager
 import com.wc.cwtrainer.widget.CwWidgetProvider
 import com.wc.cwtrainer.ui.BottomNav
@@ -62,6 +62,7 @@ import com.wc.cwtrainer.ui.TextMain
 import com.wc.cwtrainer.ui.WcTheme
 import com.wc.cwtrainer.ui.screens.AccentScreen
 import com.wc.cwtrainer.ui.screens.AccountScreen
+import com.wc.cwtrainer.ui.screens.AccountWebScreen
 import com.wc.cwtrainer.ui.screens.ContestScreen
 import com.wc.cwtrainer.ui.screens.CallsignScreen
 import com.wc.cwtrainer.ui.screens.CoachScreen
@@ -90,20 +91,24 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
-    private var sessionStartAt = 0L
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            UsageTracker.touch()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onResume() {
         super.onResume()
         // 回到前台时刷新小组件上的码速与最高正确率
         CwWidgetProvider.refresh(this)
-        if (sessionStartAt == 0L) sessionStartAt = SystemClock.elapsedRealtime()
+        UsageTracker.startSession()
     }
 
     override fun onStop() {
         super.onStop()
-        val start = sessionStartAt
-        sessionStartAt = 0L
-        if (start > 0L) Telemetry.sessionEnd(this, SystemClock.elapsedRealtime() - start)
+        // 结算本次会话（含功能停留与有效时长）
+        UsageTracker.endSession(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,6 +116,7 @@ class MainActivity : ComponentActivity() {
         UpdateManager.init(this)
         SatelliteReminder.reschedule(this)
         Telemetry.onAppStart(this)
+        UsageTracker.startTicker(this)
         // Android 13+ 通知权限：拒绝时仍可前台播放，只是通知栏不显示控制
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -126,8 +132,12 @@ class MainActivity : ComponentActivity() {
             WcTheme(app.prefs.data.theme, app.prefs.data.fontScale) {
                 // 小组件可带 screen 参数直达最近科目，冷启动时读取一次
                 var screen by remember { mutableStateOf(screenFromIntent(intent)) }
+                // 账号网页（修改密码 / 忘记密码）的参数与返回页
+                var webTitle by remember { mutableStateOf("账号") }
+                var webUrl by remember { mutableStateOf("") }
+                var webReturn by remember { mutableStateOf(AppScreen.PROFILE) }
 
-                // 功能使用埋点：进入训练科目时上报一次（不含任何训练内容）
+                // 功能使用埋点：进入/离开功能时上报打开、停留与有效时长（不含训练内容）
                 LaunchedEffect(screen) {
                     val feature = when (screen) {
                         AppScreen.COPY -> "copy"
@@ -138,9 +148,19 @@ class MainActivity : ComponentActivity() {
                         AppScreen.TRANSLATOR -> "translator"
                         AppScreen.HANDBOOK -> "handbook"
                         AppScreen.EXAM -> "exam"
+                        AppScreen.SATELLITE -> "satellite"
+                        AppScreen.SOLAR -> "solar"
+                        AppScreen.PROPAGATION -> "propagation"
+                        AppScreen.APRS, AppScreen.RADIO_APRS -> "aprs"
+                        AppScreen.CALLSIGN -> "callsign"
+                        AppScreen.MEMBER -> "member"
+                        AppScreen.PROFILE -> "profile"
+                        AppScreen.ACCOUNT -> "account"
+                        AppScreen.SETTINGS -> "settings"
+                        AppScreen.SYNC -> "sync"
                         else -> null
                     }
-                    if (feature != null) Telemetry.featureOpen(this@MainActivity, feature)
+                    UsageTracker.openFeature(this@MainActivity, feature)
                 }
 
                 // 动态启动页已由 SplashActivity 播放，进入首页后直接处理首启引导
@@ -368,13 +388,30 @@ class MainActivity : ComponentActivity() {
                                     AppScreen.ACCOUNT -> AccountScreen(
                                         app = app,
                                         onBack = { screen = AppScreen.MINE },
-                                        onLoggedIn = { screen = AppScreen.PROFILE }
+                                        onLoggedIn = { screen = AppScreen.PROFILE },
+                                        onOpenForgot = {
+                                            webTitle = "忘记密码"
+                                            webUrl = "https://bi1ghp.com/cw-sync/forgot-password.html"
+                                            webReturn = AppScreen.ACCOUNT
+                                            screen = AppScreen.ACCOUNT_WEB
+                                        }
                                     )
                                     AppScreen.PROFILE -> ProfileScreen(
                                         app = app,
                                         onBack = { screen = AppScreen.MINE },
                                         onOpenMember = { screen = AppScreen.MEMBER },
-                                        onLoggedOut = { screen = AppScreen.MINE }
+                                        onLoggedOut = { screen = AppScreen.MINE },
+                                        onOpenChangePassword = { url ->
+                                            webTitle = "修改密码"
+                                            webUrl = url
+                                            webReturn = AppScreen.PROFILE
+                                            screen = AppScreen.ACCOUNT_WEB
+                                        }
+                                    )
+                                    AppScreen.ACCOUNT_WEB -> AccountWebScreen(
+                                        title = webTitle,
+                                        url = webUrl,
+                                        onBack = { screen = webReturn }
                                     )
                                     AppScreen.MEMBER -> MemberScreen(
                                         app = app,
@@ -440,7 +477,8 @@ class AppState(context: Context) {
 
 enum class AppScreen {
     HOME, COPY, LEARN, CONTEST, ACCENT, COACH, TRANSLATOR, HANDBOOK, EXAM, SETTINGS, THEME_PREVIEW, SKIN_STORE,
-    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, SOLAR, PROPAGATION, APRS, RADIO_APRS, TOOLS, MINE, HELP
+    CALLSIGN, SYNC, ACCOUNT, PROFILE, MEMBER, SATELLITE, SOLAR, PROPAGATION, APRS, RADIO_APRS, TOOLS, MINE, HELP,
+    ACCOUNT_WEB
 }
 
 /** 底部导航的三个一级页面 */
@@ -461,6 +499,7 @@ private fun parentOf(screen: AppScreen): AppScreen = when (screen) {
     AppScreen.TRANSLATOR, AppScreen.HANDBOOK,
     AppScreen.EXAM, AppScreen.SATELLITE, AppScreen.SOLAR, AppScreen.PROPAGATION, AppScreen.APRS, AppScreen.RADIO_APRS -> AppScreen.TOOLS
     AppScreen.THEME_PREVIEW, AppScreen.SKIN_STORE, AppScreen.HELP -> AppScreen.SETTINGS
+    AppScreen.ACCOUNT_WEB -> AppScreen.PROFILE
     else -> AppScreen.MINE
 }
 

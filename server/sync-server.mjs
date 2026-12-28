@@ -169,6 +169,323 @@ async function readTelemetry() {
   return out
 }
 
+/** 功能目录：用于完整覆盖度分析与"零使用功能"缺口提示 */
+const FEATURE_CATALOG = [
+  { key: 'copy', label: '听抄练习', surfaces: ['app', 'web'] },
+  { key: 'learn', label: '背码训练', surfaces: ['app', 'web'] },
+  { key: 'contest', label: '赛事听抄/赛事日志', surfaces: ['app', 'web'] },
+  { key: 'accent', label: '口音适应', surfaces: ['app', 'web'] },
+  { key: 'coach', label: 'AI 教练', surfaces: ['app', 'web'] },
+  { key: 'translator', label: 'CW 翻译器', surfaces: ['app', 'web'] },
+  { key: 'handbook', label: '通联手册', surfaces: ['app'] },
+  { key: 'exam', label: '模拟考试', surfaces: ['app', 'web'] },
+  { key: 'log', label: '通联电子日志', surfaces: ['web'] },
+  { key: 'qsl', label: 'QSL 电子卡片', surfaces: ['web'] },
+  { key: 'member', label: '会员中心', surfaces: ['web'] },
+  { key: 'account', label: '个人中心', surfaces: ['web'] },
+  { key: 'settings', label: '设置', surfaces: ['app', 'web'] },
+  { key: 'callsign', label: '呼号查询', surfaces: ['app'] },
+  { key: 'aprs', label: 'APRS 追踪', surfaces: ['app'] },
+  { key: 'satellite', label: '卫星通联', surfaces: ['app'] },
+  { key: 'solar', label: '太阳预报', surfaces: ['app'] },
+  { key: 'propagation', label: '传播预测', surfaces: ['app'] }
+]
+
+/**
+ * 汇总运营分析：下载/新增/更新/DAU、版本渠道、
+ * 功能打开与停留/有效时长、会话时长、每日有效时长。
+ * 数据来源：downloads.jsonl + telemetry-*.jsonl（APP 与网页匿名埋点）。
+ */
+async function collectAnalytics(days) {
+  const now = Date.now()
+  const since = now - (days - 1) * 86_400_000 - 8 * 3_600_000
+  const records = await readDownloads(since)
+  const allRecords = await readDownloads(0)
+
+  const daily = new Map()
+  for (let i = days - 1; i >= 0; i--) {
+    const key = dayKey(now - i * 86_400_000)
+    daily.set(key, { date: key, downloads: 0, installs: 0, updates: 0, dau: 0, activeMs: 0, sessions: 0 })
+  }
+  const ips = new Set()
+  const channels = new Map()
+  for (const rec of records) {
+    const bucket = daily.get(dayKey(rec.t))
+    if (bucket) bucket.downloads += 1
+    const cip = String(rec.ip || '')
+    if (cip && cip !== 'unknown') ips.add(cip)
+    const ch = String(rec.channel || '直接') || '直接'
+    channels.set(ch, (channels.get(ch) || 0) + 1)
+  }
+
+  const tele = await readTelemetry()
+  const firstSeen = new Map()
+  for (const r of tele) {
+    const id = String(r.installId || r.vid || '')
+    if (!id) continue
+    const t = Number(r.t) || 0
+    const prev = firstSeen.get(id)
+    if (prev == null || t < prev) firstSeen.set(id, t)
+  }
+
+  const active = new Set()
+  const dayIds = new Map()
+  const versions = new Map()
+  const platforms = { app: new Set(), web: new Set() }
+  let updates = 0
+
+  const feat = new Map()
+  const ensureFeat = (name) => {
+    let s = feat.get(name)
+    if (!s) {
+      s = {
+        name, opens: 0, closes: 0, users: new Set(),
+        appOpens: 0, webOpens: 0,
+        dwell: 0, dwellN: 0, active: 0, activeN: 0
+      }
+      feat.set(name, s)
+    }
+    return s
+  }
+
+  let sessions = 0
+  let sessionDur = 0
+  let sessionActive = 0
+  let sessionActiveN = 0
+
+  for (const r of tele) {
+    const t = Number(r.t) || 0
+    if (t < since) continue
+    const id = String(r.installId || r.vid || '')
+    const ev = String(r.event || '')
+    const dk = dayKey(t)
+    const platform = r.platform === 'web' ? 'web' : 'app'
+
+    if (ev === 'update_downloaded') updates += 1
+    if (id) {
+      active.add(id)
+      platforms[platform].add(id)
+      if (!dayIds.has(dk)) dayIds.set(dk, new Set())
+      dayIds.get(dk).add(id)
+    }
+    if (ev === 'app_start') {
+      const v = String(r.versionName || '未知') || '未知'
+      versions.set(v, (versions.get(v) || 0) + 1)
+      if (firstSeen.get(id) === t) {
+        const bucket = daily.get(dk)
+        if (bucket) bucket.installs += 1
+      }
+    }
+    if (ev === 'feature_open' || ev === 'feature_close') {
+      const name = String(r.feature || '').slice(0, 40)
+      if (name && name !== '未知') {
+        const s = ensureFeat(name)
+        if (id) s.users.add(id)
+        if (ev === 'feature_open') {
+          s.opens += 1
+          if (platform === 'web') s.webOpens += 1; else s.appOpens += 1
+        } else {
+          s.closes += 1
+          const dwell = Math.max(0, Number(r.durationMs) || 0)
+          const act = Math.max(0, Number(r.activeMs) || 0)
+          if (dwell > 0) { s.dwell += dwell; s.dwellN += 1 }
+          if (act > 0) { s.active += act; s.activeN += 1 }
+        }
+      }
+    }
+    if (ev === 'session_end') {
+      sessions += 1
+      const dur = Math.max(0, Number(r.durationMs) || 0)
+      const act = Math.max(0, Number(r.activeMs) || 0)
+      sessionDur += dur
+      if (act > 0) { sessionActive += act; sessionActiveN += 1 }
+      const bucket = daily.get(dk)
+      if (bucket) {
+        bucket.sessions += 1
+        bucket.activeMs += act || dur
+      }
+    }
+  }
+
+  for (const [dk, set] of dayIds) {
+    const bucket = daily.get(dk)
+    if (bucket) bucket.dau = set.size
+  }
+
+  let newInstalls = 0
+  for (const t0 of firstSeen.values()) {
+    if (t0 >= since) newInstalls += 1
+  }
+
+  const featureStats = [...feat.values()]
+    .map((s) => ({
+      name: s.name,
+      opens: s.opens,
+      closes: s.closes,
+      users: s.users.size,
+      appOpens: s.appOpens,
+      webOpens: s.webOpens,
+      dwellTotalMs: s.dwell,
+      dwellAvgMs: s.dwellN ? Math.round(s.dwell / s.dwellN) : 0,
+      activeTotalMs: s.active,
+      activeAvgMs: s.activeN ? Math.round(s.active / s.activeN) : 0
+    }))
+    .sort((a, b) => b.opens - a.opens)
+
+  const catalog = FEATURE_CATALOG.map((c) => {
+    const hit = featureStats.find((f) => f.name === c.key)
+    return {
+      key: c.key,
+      label: c.label,
+      surfaces: c.surfaces,
+      opens: hit ? hit.opens : 0,
+      users: hit ? hit.users : 0
+    }
+  })
+
+  return {
+    ok: true,
+    days,
+    generatedAt: now,
+    totals: {
+      downloads: records.length,
+      downloadsAll: allRecords.length,
+      downloadIps: ips.size,
+      newInstalls,
+      updates,
+      activeUsers: active.size,
+      appUsers: platforms.app.size,
+      webUsers: platforms.web.size
+    },
+    daily: [...daily.values()],
+    sessions: {
+      count: sessions,
+      totalMs: sessionDur,
+      avgMs: sessions ? Math.round(sessionDur / sessions) : 0,
+      activeTotalMs: sessionActive,
+      avgActiveMs: sessionActiveN ? Math.round(sessionActive / sessionActiveN) : 0,
+      activeSampleN: sessionActiveN
+    },
+    features: featureStats.map((f) => ({ name: f.name, count: f.opens })),
+    featureStats,
+    catalog,
+    versions: [...versions.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count),
+    channels: [...channels.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count),
+    regions: []
+  }
+}
+
+/** 生成供 AI 分析的中文 Markdown 报告（规则化线索 + 原始数据，AI 可直接基于全文给改进方案） */
+function buildAnalyticsMarkdown(d) {
+  const fmtDur = (ms) => {
+    const s = Math.round((Number(ms) || 0) / 1000)
+    if (s < 60) return s + ' 秒'
+    const m = Math.floor(s / 60)
+    if (m < 60) return m + ' 分 ' + (s % 60) + ' 秒'
+    return Math.floor(m / 60) + ' 时 ' + (m % 60) + ' 分'
+  }
+  const lines = []
+  lines.push('# 蛤蟆HAM宝典 · 用户使用分析报告')
+  lines.push('')
+  lines.push(`- 统计窗口：最近 ${d.days} 天`)
+  lines.push(`- 生成时间：${new Date(d.generatedAt + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ')}（北京时间）`)
+  lines.push('- 数据口径：APP 匿名安装 ID + 网页匿名访客 ID；无账号身份关联；有效时长 = 前台且 30 秒内有交互的累计时间，停留时长 = 进入功能到离开的页面跨度。')
+  lines.push('')
+  lines.push('## 一、核心指标')
+  lines.push('')
+  lines.push('| 指标 | 数值 |')
+  lines.push('| --- | ---: |')
+  lines.push(`| 下载量（窗口内） | ${d.totals.downloads} |`)
+  lines.push(`| 新增安装 | ${d.totals.newInstalls} |`)
+  lines.push(`| 版本更新次数 | ${d.totals.updates} |`)
+  lines.push(`| 活跃用户（去重） | ${d.totals.activeUsers}（APP ${d.totals.appUsers} / 网页 ${d.totals.webUsers}） |`)
+  lines.push(`| 会话数 | ${d.sessions.count} |`)
+  lines.push(`| 平均会话时长 | ${fmtDur(d.sessions.avgMs)} |`)
+  lines.push(`| 平均有效时长 | ${fmtDur(d.sessions.avgActiveMs)}（样本 ${d.sessions.activeSampleN}） |`)
+  lines.push(`| 独立下载 IP | ${d.totals.downloadIps} |`)
+  lines.push('')
+
+  lines.push('## 二、每日趋势')
+  lines.push('')
+  lines.push('| 日期 | 下载 | 新增 | DAU | 会话 | 有效时长 |')
+  lines.push('| --- | ---: | ---: | ---: | ---: | ---: |')
+  for (const b of d.daily) {
+    lines.push(`| ${b.date} | ${b.downloads} | ${b.installs} | ${b.dau} | ${b.sessions} | ${fmtDur(b.activeMs)} |`)
+  }
+  lines.push('')
+
+  lines.push('## 三、功能使用分析（按打开次数排序）')
+  lines.push('')
+  if (!d.featureStats.length) {
+    lines.push('窗口内暂无功能埋点数据（旧版 APP 可能未上报功能事件）。')
+  } else {
+    lines.push('| 功能 | 打开 | 独立用户 | APP | 网页 | 平均停留 | 平均有效时长 |')
+    lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: |')
+    for (const f of d.featureStats) {
+      const label = FEATURE_CATALOG.find((c) => c.key === f.name)?.label || f.name
+      lines.push(`| ${label}（${f.name}） | ${f.opens} | ${f.users} | ${f.appOpens} | ${f.webOpens} | ${fmtDur(f.dwellAvgMs)} | ${fmtDur(f.activeAvgMs)} |`)
+    }
+  }
+  lines.push('')
+
+  lines.push('## 四、功能覆盖与缺口（页面布局优化参考）')
+  lines.push('')
+  const unused = d.catalog.filter((c) => c.opens === 0)
+  const low = d.catalog.filter((c) => c.opens > 0 && c.users <= 2)
+  if (!unused.length && !low.length) {
+    lines.push('窗口内目录中所有功能均有使用记录。')
+  }
+  if (unused.length) {
+    lines.push('**窗口内零使用功能**（重点检查入口可见性/布局/命名，或评估是否下线）：')
+    for (const c of unused) lines.push(`- ${c.label}（${c.key}，支持端：${c.surfaces.join('/')}）`)
+    lines.push('')
+  }
+  if (low.length) {
+    lines.push('**低渗透功能（独立用户 ≤ 2，建议关注引导与首屏布局）**：')
+    for (const c of low) lines.push(`- ${c.label}（${c.key}）：打开 ${c.opens} / 用户 ${c.users}`)
+    lines.push('')
+  }
+  const byDwell = [...d.featureStats].filter((f) => f.dwellAvgMs > 60_000).sort((a, b) => b.dwellAvgMs - a.dwellAvgMs).slice(0, 5)
+  if (byDwell.length) {
+    lines.push('**停留较久的功能（≥1 分钟，可能是高价值深度功能，也可能存在操作卡顿/找不到出口）**：')
+    for (const f of byDwell) {
+      const label = FEATURE_CATALOG.find((c) => c.key === f.name)?.label || f.name
+      lines.push(`- ${label}：平均停留 ${fmtDur(f.dwellAvgMs)}，平均有效 ${fmtDur(f.activeAvgMs)}`)
+    }
+    lines.push('')
+  }
+
+  lines.push('## 五、版本与渠道')
+  lines.push('')
+  lines.push('版本分布：')
+  for (const v of d.versions.slice(0, 10)) lines.push(`- ${v.name}：${v.count}`)
+  if (!d.versions.length) lines.push('- 暂无数据')
+  lines.push('')
+  lines.push('下载渠道：')
+  for (const c of d.channels.slice(0, 10)) lines.push(`- ${c.name}：${c.count}`)
+  if (!d.channels.length) lines.push('- 暂无数据')
+  lines.push('')
+
+  lines.push('## 六、数据质量与口径说明')
+  lines.push('')
+  lines.push('- 埋点来自 APP 原生（installId）与网页（vid），匿名聚合，不含账号与训练内容。')
+  lines.push('- 旧版 APP 仅上报 app_start/session_end，功能维度可能缺失；功能停留/有效时长需 V3.6.3 及以上版本。')
+  lines.push('- 有效时长依赖前台交互采样，音频/纯观看场景可能低估，属正常口径偏差。')
+  lines.push('')
+  lines.push('## 七、给 AI 的分析提示')
+  lines.push('')
+  lines.push('请基于以上数据：1）指出用户最常用与最少用的功能并结合页面布局（入口层级、首屏位置、命名）解释可能原因；')
+  lines.push('2）对比停留时长与有效时长，识别"挂着但未使用"或流程受阻的功能；3）给出可执行的信息架构/引导/交互改进清单（按影响面×实现成本排序）；')
+  lines.push('4）结合版本分布判断旧版本占比与升级策略；5）如数据样本不足，请明确标注不确定性并建议补充采集的事件。')
+  lines.push('')
+  lines.push('> 本报告由系统按规则生成线索，结论需结合产品与真实用户反馈复核。')
+  return lines.join('\n')
+}
+
 /** 网页版左下角「在线 / 累计访客」统计（按浏览器 vid 去重） */
 const WEB_STATS_FILE = path.join(DATA_DIR, 'web-visitors.json')
 /** 90 秒内有心跳视为在线（前端每 25 秒 ping 一次） */
@@ -512,6 +829,44 @@ async function readMemberConfig() {
 
 async function writeMemberConfig(cfg) {
   await writeFile(MEMBER_FILE, JSON.stringify(cfg), { encoding: 'utf8', mode: 0o600 })
+}
+
+/**
+ * 会员功能统一门控。
+ * - 总开关关闭（会员功能未正式开放）：登录用户全部免费；
+ * - 总开关开启：需有效会员。非会员在缓存未命中时向 HMA 实时复核一次，
+ *   避免兑换码开通后被 60s 身份缓存误拦；HMA 故障时沿用缓存结果。
+ * 返回 { blocked, cfg, identity, active, until }；blocked 时已写出响应。
+ */
+async function memberGate(req, res) {
+  const cfg = await readMemberConfig()
+  const identity = await identityFromRequest(req)
+  if (!identity) {
+    send(res, 401, { ok: false, code: 'unauthorized', error: '登录已失效，请重新登录' })
+    return { blocked: true, cfg, identity: null, active: false, until: 0 }
+  }
+  let until = Number(identity.memberUntil) || 0
+  let active = until > Date.now()
+  if (cfg.enabled && !active && identity.kind === 'hma') {
+    try {
+      const live = await hmaFetch('/api/member/status', { token: bearerOf(req) })
+      if (live.status === 200 && live.data?.code === 0) {
+        until = Number(live.data.data?.until) || 0
+        active = until > Date.now()
+      }
+    } catch {
+      // 实时复核失败时沿用 /api/me 缓存中的会员到期时间
+    }
+  }
+  if (cfg.enabled && !active) {
+    send(res, 403, {
+      ok: false,
+      code: 'member_required',
+      error: '该功能为会员功能，开通会员后即可使用'
+    })
+    return { blocked: true, cfg, identity, active: false, until }
+  }
+  return { blocked: false, cfg, identity, active, until }
 }
 
 /** 常量时间字符串比较，避免时序侧信道 */
@@ -2731,18 +3086,23 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return send(res, 400, { ok: false, error: 'JSON 格式错误' })
       }
-      const installId = String(body?.installId || '').slice(0, 64)
+      const installId = String(body?.installId || body?.vid || '').slice(0, 64)
       const event = String(body?.event || '').slice(0, 32)
       if (!installId || !event) return send(res, 400, { ok: false, error: '缺少 installId / event' })
+      const platform = body?.platform === 'web' ? 'web' : 'app'
       noteTelemetry({
         t: Number(body?.ts) || Date.now(),
         installId,
         event,
+        platform,
+        vid: String(body?.vid || (platform === 'web' ? installId : '')).slice(0, 80),
+        feature: String(body?.feature || '').slice(0, 40),
         versionCode: Number(body?.versionCode) || 0,
         versionName: String(body?.versionName || '').slice(0, 24),
         model: String(body?.model || '').slice(0, 48),
         os: String(body?.os || '').slice(0, 48),
-        durationMs: Number(body?.durationMs) || 0,
+        durationMs: Math.max(0, Number(body?.durationMs) || 0),
+        activeMs: Math.max(0, Number(body?.activeMs) || 0),
         toVersion: String(body?.toVersion || '').slice(0, 24),
         ip: clientIp(req)
       })
@@ -3526,97 +3886,24 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/admin/analytics' && req.method === 'GET') {
       if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
       const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days')) || 7))
-      const now = Date.now()
-      const since = now - (days - 1) * 86_400_000 - 8 * 3_600_000
-      const records = await readDownloads(since)
-      const allRecords = await readDownloads(0)
+      return send(res, 200, await collectAnalytics(days))
+    }
 
-      const daily = new Map()
-      for (let i = days - 1; i >= 0; i--) {
-        const key = dayKey(now - i * 86_400_000)
-        daily.set(key, { date: key, downloads: 0, installs: 0, updates: 0, dau: 0 })
+    // AI 分析报告：format=json 返回完整聚合数据；默认 markdown 返回可下载报告
+    if (pathname === '/api/admin/analytics/report' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days')) || 30))
+      const data = await collectAnalytics(days)
+      if (url.searchParams.get('format') === 'json') {
+        return send(res, 200, { ok: true, report: data })
       }
-      const ips = new Set()
-      const channels = new Map()
-      for (const rec of records) {
-        const bucket = daily.get(dayKey(rec.t))
-        if (bucket) bucket.downloads += 1
-        const cip = String(rec.ip || '')
-        if (cip && cip !== 'unknown') ips.add(cip)
-        const ch = String(rec.channel || '直接') || '直接'
-        channels.set(ch, (channels.get(ch) || 0) + 1)
-      }
-
-      // 埋点：首启安装（新增用户）/ 版本更新 / 活跃用户 / 版本分布
-      const tele = await readTelemetry()
-      const firstSeen = new Map()
-      for (const r of tele) {
-        const id = String(r.installId || '')
-        if (!id) continue
-        const t = Number(r.t) || 0
-        const prev = firstSeen.get(id)
-        if (prev == null || t < prev) firstSeen.set(id, t)
-      }
-      const active = new Set()
-      const dayIds = new Map()
-      const events = new Map()
-      const versions = new Map()
-      let updates = 0
-      for (const r of tele) {
-        const t = Number(r.t) || 0
-        if (t < since) continue
-        const id = String(r.installId || '')
-        const ev = String(r.event || '')
-        const dk = dayKey(t)
-        events.set(ev, (events.get(ev) || 0) + 1)
-        if (ev === 'update_downloaded') updates += 1
-        if (!id) continue
-        active.add(id)
-        if (!dayIds.has(dk)) dayIds.set(dk, new Set())
-        dayIds.get(dk).add(id)
-        if (ev === 'app_start') {
-          const v = String(r.versionName || '未知') || '未知'
-          versions.set(v, (versions.get(v) || 0) + 1)
-          if (firstSeen.get(id) === t) {
-            const bucket = daily.get(dk)
-            if (bucket) bucket.installs += 1
-          }
-        }
-      }
-      for (const [dk, set] of dayIds) {
-        const bucket = daily.get(dk)
-        if (bucket) bucket.dau = set.size
-      }
-      let newInstalls = 0
-      for (const t0 of firstSeen.values()) {
-        if (t0 >= since) newInstalls += 1
-      }
-
-      return send(res, 200, {
-        ok: true,
-        days,
-        totals: {
-          downloads: records.length,
-          downloadsAll: allRecords.length,
-          downloadIps: ips.size,
-          newInstalls,
-          updates,
-          activeUsers: active.size
-        },
-        daily: [...daily.values()],
-        features: [...events.entries()]
-          .filter(([name]) => name && name !== 'app_start')
-          .map(([name, count]) => ({ name, count }))
-          .sort((a, b) => b.count - a.count),
-        versions: [...versions.entries()]
-          .map(([name, count]) => ({ name, count }))
-          .sort((a, b) => b.count - a.count),
-        channels: [...channels.entries()]
-          .map(([name, count]) => ({ name, count }))
-          .sort((a, b) => b.count - a.count),
-        regions: [],
-        time: now
+      const md = buildAnalyticsMarkdown(data)
+      res.writeHead(200, {
+        'content-type': 'text/markdown; charset=utf-8',
+        'content-disposition': `attachment; filename="ham-analytics-${days}d-${dayKey(Date.now())}.md"`,
+        ...CORS
       })
+      return res.end(md)
     }
 
     if (pathname === '/api/admin/member' && req.method === 'POST') {
@@ -3852,11 +4139,10 @@ const server = http.createServer(async (req, res) => {
     // —— 通联电子日志：会员云端备份与多端合并 ——
     if (pathname === '/api/logs' && req.method === 'GET') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
-      if (!(Number(identity.memberUntil) > Date.now())) {
-        return send(res, 403, { ok: false, code: 'member_required', error: '通联日志云备份为会员功能，非会员可使用本地备份与导出' })
-      }
+      // 总开关关闭时云备份对所有登录用户开放；开启后仅会员（本地查看/导出不受影响）
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       const book = await readLogBook(identity.id)
       return send(res, 200, {
         ok: true,
@@ -3868,11 +4154,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/logs/sync' && req.method === 'POST') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
-      if (!(Number(identity.memberUntil) > Date.now())) {
-        return send(res, 403, { ok: false, code: 'member_required', error: '通联日志云备份为会员功能，非会员可使用本地备份与导出' })
-      }
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
 
       let raw
       try {
@@ -4166,8 +4450,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/profile' && req.method === 'GET') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       const profile = await readQslProfile(identity.id)
       const key = await readQrzKey(identity.id)
       return send(res, 200, { ok: true, profile, qrzConfigured: Boolean(key) })
@@ -4175,8 +4460,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/profile' && req.method === 'PUT') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       let body
       try {
         body = JSON.parse(await readBody(req, 64 * 1024))
@@ -4200,8 +4486,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/card' && req.method === 'POST') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       const profile = await readQslProfile(identity.id)
       if (!profile) return send(res, 400, { ok: false, error: '请先保存本台呼号资料' })
       let buf
@@ -4278,8 +4565,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/lookup' && req.method === 'GET') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       const call = qslNormCall(url.searchParams.get('call') || '')
       if (!QSL_CALL_RE.test(call)) return send(res, 400, { ok: false, error: '呼号格式不正确' })
       const local = await findQslProfileByCall(call)
@@ -4299,8 +4587,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/qrz-key' && req.method === 'PUT') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       let body
       try {
         body = JSON.parse(await readBody(req, 16 * 1024))
@@ -4321,8 +4610,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/send' && req.method === 'POST') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       const profile = await readQslProfile(identity.id)
       if (!profile?.callsign) return send(res, 400, { ok: false, error: '请先保存本台呼号资料' })
       let body
@@ -4411,9 +4701,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/inbox' && req.method === 'GET') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
-      return send(res, 200, { ok: true, ...(await listForUser(identity.id)) })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      return send(res, 200, { ok: true, ...(await listForUser(gate.identity.id)) })
     }
 
     if (pathname.startsWith('/api/qsl/') && req.method === 'POST' && !pathname.startsWith('/api/qsl/license')) {
@@ -4453,6 +4743,11 @@ const server = http.createServer(async (req, res) => {
         await writeExchange(ex)
         return send(res, 200, { ok: true, exchange: exchangeSummary(ex) })
       }
+
+      // 公开确认链接分支已在上方处理（无需登录、不受会员开关影响）；
+      // 以下为登录用户的交换操作，统一走会员门控。
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
 
       // /api/qsl/:id/link：发送者重新生成公开确认链接（旧链接立即失效）
       if (seg.length === 2 && seg[1] === 'link') {
@@ -4548,8 +4843,9 @@ const server = http.createServer(async (req, res) => {
     // —— 执照认证（用户侧）——
     if (pathname === '/api/qsl/license-media' && req.method === 'POST') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       const profile = await readQslProfile(identity.id)
       if (!profile?.callsign) return send(res, 400, { ok: false, error: '请先保存本台呼号资料' })
       let buf
@@ -4568,8 +4864,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/license' && req.method === 'POST') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       const profile = await readQslProfile(identity.id)
       if (!profile?.callsign) return send(res, 400, { ok: false, error: '请先保存本台呼号资料' })
       let body
@@ -4640,16 +4937,16 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/license' && req.method === 'GET') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
-      const rec = await readLicense(identity.id)
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const rec = await readLicense(gate.identity.id)
       return send(res, 200, { ok: true, license: qslLicenseView(rec) })
     }
 
     if (pathname === '/api/qsl/license/image' && req.method === 'GET') {
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
-      const rec = await readLicense(identity.id)
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const rec = await readLicense(gate.identity.id)
       if (!rec?.image || rec.imageDeleted) return send(res, 404, { ok: false, error: '执照图片不存在' })
       const file = path.join(QSL_LICENSE_DIR, rec.image)
       let data
@@ -4665,8 +4962,9 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/qsl/license' && req.method === 'DELETE') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
-      const identity = await identityFromRequest(req)
-      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const gate = await memberGate(req, res)
+      if (gate.blocked) return
+      const identity = gate.identity
       const rec = await readLicense(identity.id)
       if (!rec) return send(res, 404, { ok: false, error: '没有认证申请' })
       if (rec.status === 'withdrawn') return send(res, 200, { ok: true, license: qslLicenseView(rec) })

@@ -84,6 +84,36 @@
   .icp a { color: var(--amber); font-size: 11px; text-decoration: none; }
   .icp a:hover { text-decoration: underline; }
   .hidden { display: none !important; }
+  .table-wrap { overflow-x: auto; margin-top: 12px; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 640px; }
+  table.data th, table.data td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  table.data th { color: var(--dim); font-weight: 600; font-size: 11px; letter-spacing: 1px; }
+  table.data td.num, table.data th.num { text-align: right; font-family: var(--mono); }
+  table.data tr:hover td { background: rgba(217,122,34,.07); }
+  .gap-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; background: var(--surface2); color: var(--dim); }
+  .chip.warn { border-color: rgba(166,58,36,.5); color: var(--red); background: rgba(166,58,36,.08); }
+  .chip.ok { border-color: rgba(76,122,52,.5); color: var(--green); background: rgba(76,122,52,.08); }
+  .modal-mask {
+    position: fixed; inset: 0; background: rgba(43,27,15,.55); display: flex;
+    align-items: center; justify-content: center; padding: 18px; z-index: 50;
+  }
+  .modal {
+    background: var(--bg); border: 2px solid var(--text); border-radius: 18px;
+    box-shadow: 0 18px 48px rgba(43,27,15,.35); width: min(860px, 100%); max-height: 88vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .modal-head strong { font-size: 14px; letter-spacing: 1px; }
+  .modal-body { padding: 16px 18px; overflow: auto; }
+  .modal-body pre {
+    margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--mono);
+    font-size: 12px; line-height: 1.7; color: var(--text); background: var(--surface2);
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+  }
+  .modal-foot { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--line); }
+  .modal-foot .spacer { flex: 1; }
+  button.small { padding: 8px 14px; font-size: 12px; }
 </style>
 </head>
 <body data-page="analytics">
@@ -116,6 +146,7 @@
         <option value="90">最近 90 天</option>
       </select>
       <button class="ghost" onclick="load()">刷新</button>
+      <button class="ghost" onclick="openReport('md')">生成 AI 分析报告</button>
       <button class="ghost" onclick="logout()">退出</button>
     </div>
 
@@ -130,17 +161,40 @@
         <span><i style="background:#A63A24"></i>活跃</span>
       </div>
       <svg id="trend" viewBox="0 0 900 260" preserveAspectRatio="none"></svg>
+      <div class="chart-title" style="margin-top:16px">每日有效时长（分钟，前台且有交互）</div>
+      <svg id="activeTrend" viewBox="0 0 900 150" preserveAspectRatio="none"></svg>
     </div>
 
     <div class="grid2">
       <div class="plate">
-        <div class="chart-title">功能使用</div>
+        <div class="chart-title">功能使用（打开次数 TOP 10）</div>
         <div class="bars" id="features"></div>
       </div>
       <div class="plate">
         <div class="chart-title">版本分布</div>
         <div class="bars" id="versions"></div>
       </div>
+    </div>
+
+    <div class="plate">
+      <div class="chart-title">功能明细：停留 / 有效时长 / 端分布</div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th>功能</th><th class="num">打开</th><th class="num">独立用户</th>
+              <th class="num">APP</th><th class="num">网页</th>
+              <th class="num">平均停留</th><th class="num">平均有效时长</th>
+            </tr>
+          </thead>
+          <tbody id="featureRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="plate">
+      <div class="chart-title">功能覆盖与缺口（页面布局优化参考）</div>
+      <div class="gap-chips" id="catalogChips"></div>
     </div>
 
     <div class="plate">
@@ -153,8 +207,25 @@
       <div class="bars" id="regions"></div>
     </div>
 
+    <div class="modal-mask hidden" id="reportMask">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="AI 分析报告">
+        <div class="modal-head">
+          <strong id="reportTitle">AI 分析报告</strong>
+          <button class="ghost small" onclick="closeReport()">关闭</button>
+        </div>
+        <div class="modal-body"><pre id="reportText">生成中…</pre></div>
+        <div class="modal-foot">
+          <button class="small" onclick="copyReport()">复制全文</button>
+          <button class="ghost small" onclick="downloadReport('md')">下载 Markdown</button>
+          <button class="ghost small" onclick="downloadReport('json')">下载 JSON 数据</button>
+          <span class="spacer"></span>
+          <span id="reportMeta" style="color:var(--dim);font-size:11px;align-self:center"></span>
+        </div>
+      </div>
+    </div>
+
     <div class="foot">
-      统计口径：下载 = /download/latest 请求；新增 = 首次 app_start；更新 = update_installed；活跃 = 当日有上报的安装 ID。
+      统计口径：下载 = /download/latest 请求；新增 = 首次 app_start；更新 = update_installed；活跃 = 当日有上报的安装/访客 ID。
       地区按下载 IP 归属省份统计（离线 IP 库，同一 IP 只查询一次）；内网或库外 IP 归为「未知」。
     </div>
   </div>
@@ -164,9 +235,22 @@
 <script>
 const TOKEN_KEY = 'cw_admin_token';
 const FEATURE_NAMES = {
-  copy: '听抄练习', learn: '学习模式', contest: '赛事听抄', accent: '口音训练',
-  coach: '教练板', translator: 'CW 翻译器', handbook: '通联手册', exam: '模拟考试'
+  copy: '听抄练习', learn: '背码训练', contest: '赛事听抄/日志', accent: '口音训练',
+  coach: 'AI 教练', translator: 'CW 翻译器', handbook: '通联手册', exam: '模拟考试',
+  log: '通联日志', qsl: 'QSL 卡片', member: '会员中心', account: '个人中心',
+  settings: '设置', aprs: 'APRS 追踪', satellite: '卫星通联', solar: '太阳预报',
+  propagation: '传播预测', login: '登录', home: '首页'
 };
+function featureName(k) { return FEATURE_NAMES[k] || k; }
+function fmtDur(ms) {
+  const s = Math.round((Number(ms) || 0) / 1000);
+  if (s < 60) return s + ' 秒';
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + ' 分 ' + (s % 60) + ' 秒';
+  return Math.floor(m / 60) + ' 时 ' + (m % 60) + ' 分';
+}
+let reportMd = '';
+let reportJson = '';
 
 function token() { return localStorage.getItem(TOKEN_KEY) || ''; }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -221,13 +305,20 @@ async function load() {
 
 function render(d) {
   const t = d.totals || {};
-  const avgSec = d.sessions && d.sessions.avgMs ? Math.round(d.sessions.avgMs / 1000) : 0;
+  const s = d.sessions || {};
+  const stats = d.featureStats || [];
+  // 全功能平均停留：按停留样本加权（总停留/总样本数）
+  let dwellSum = 0, dwellN = 0;
+  stats.forEach(f => { dwellSum += f.dwellTotalMs; dwellN += f.closes; });
+  const avgDwell = dwellN ? Math.round(dwellSum / dwellN) : 0;
   const kpis = [
     ['下载量', t.downloads || 0, '最近 ' + d.days + ' 天'],
     ['新增用户', t.newInstalls || 0, '首启安装 ID'],
-    ['更新量', t.updates || 0, '版本升级次数'],
-    ['活跃用户', t.activeUsers || 0, '去重安装 ID'],
-    ['平均时长', avgSec ? avgSec + 's' : '—', '单次会话'],
+    ['活跃用户', t.activeUsers || 0, 'APP ' + (t.appUsers || 0) + ' / 网页 ' + (t.webUsers || 0)],
+    ['会话数', s.count || 0, '含 APP 与网页'],
+    ['平均会话', s.avgMs ? fmtDur(s.avgMs) : '—', '前台跨度'],
+    ['平均有效时长', s.avgActiveMs ? fmtDur(s.avgActiveMs) : '—', '有交互时段'],
+    ['平均功能停留', avgDwell ? fmtDur(avgDwell) : '—', '功能打开→离开'],
     ['独立 IP', t.downloadIps || 0, '下载来源']
   ];
   document.getElementById('kpis').innerHTML = kpis.map(k =>
@@ -235,11 +326,143 @@ function render(d) {
   ).join('');
 
   drawTrend(d.daily || []);
-  drawBars('features', (d.features || []).map(x => ({ name: FEATURE_NAMES[x.name] || x.name, count: x.count })));
+  drawActiveTrend(d.daily || []);
+  drawBars('features', (d.features || []).map(x => ({ name: featureName(x.name), count: x.count })));
+  drawFeatureRows(stats);
+  drawCatalog(d.catalog || []);
   drawBars('versions', d.versions || []);
   drawBars('channels', (d.channels || []).map(x => ({ name: x.name === '直接' ? '直接访问' : x.name, count: x.count })));
   drawBars('regions', d.regions || []);
 }
+
+function drawActiveTrend(daily) {
+  const svg = document.getElementById('activeTrend');
+  const W = 900, H = 150, L = 40, R = 12, T = 12, B = 24;
+  const iw = W - L - R, ih = H - T - B;
+  const vals = daily.map(d => (d.activeMs || 0) / 60000);
+  const max = Math.max(1, ...vals);
+  const n = Math.max(daily.length - 1, 1);
+  const x = i => L + (iw * i) / n;
+  const y = v => T + ih - (ih * (v / max));
+  let out = '';
+  for (let g = 0; g <= 3; g++) {
+    const gy = T + (ih * g) / 3;
+    const val = Math.round(max * (3 - g) / 3);
+    out += '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy + '" stroke="#E3D2AB" stroke-width="1"/>';
+    out += '<text x="' + (L - 6) + '" y="' + (gy + 4) + '" fill="#7A6548" font-size="10" text-anchor="end">' + val + 'm</text>';
+  }
+  const pts = vals.map((v, i) => x(i) + ',' + y(v)).join(' ');
+  const area = 'M' + x(0) + ',' + (T + ih) + ' L' + pts.split(' ').join(' L') + ' L' + x(daily.length - 1) + ',' + (T + ih) + ' Z';
+  out += '<path d="' + area + '" fill="rgba(76,122,52,.16)"/>';
+  out += '<polyline fill="none" stroke="#4C7A34" stroke-width="2" points="' + pts + '"/>';
+  svg.innerHTML = out;
+}
+
+function drawFeatureRows(stats) {
+  const tb = document.getElementById('featureRows');
+  if (!stats.length) {
+    tb.innerHTML = '<tr><td colspan="7" style="color:#7A6548">暂无功能埋点（新版 APP/网页上线后开始采集停留与有效时长）</td></tr>';
+    return;
+  }
+  tb.innerHTML = stats.map(f =>
+    '<tr>' +
+    '<td>' + esc(featureName(f.name)) + ' <span style="color:#B7A178;font-size:10px">' + esc(f.name) + '</span></td>' +
+    '<td class="num">' + f.opens + '</td>' +
+    '<td class="num">' + f.users + '</td>' +
+    '<td class="num">' + f.appOpens + '</td>' +
+    '<td class="num">' + f.webOpens + '</td>' +
+    '<td class="num">' + (f.dwellAvgMs ? fmtDur(f.dwellAvgMs) : '—') + '</td>' +
+    '<td class="num">' + (f.activeAvgMs ? fmtDur(f.activeAvgMs) : '—') + '</td>' +
+    '</tr>'
+  ).join('');
+}
+
+function drawCatalog(catalog) {
+  const el = document.getElementById('catalogChips');
+  const unused = catalog.filter(c => c.opens === 0);
+  const low = catalog.filter(c => c.opens > 0 && c.users <= 2);
+  const parts = [];
+  parts.push('<span class="chip ok">共 ' + catalog.length + ' 个功能目录</span>');
+  unused.forEach(c => parts.push('<span class="chip warn">零使用 · ' + esc(c.label) + '</span>'));
+  low.forEach(c => parts.push('<span class="chip">低渗透 · ' + esc(c.label) + '（' + c.users + ' 人）</span>'));
+  if (!unused.length && !low.length) parts.push('<span class="chip ok">各功能均有稳定使用</span>');
+  el.innerHTML = parts.join('');
+}
+
+async function fetchReport(format) {
+  const days = document.getElementById('days').value;
+  const url = '/cw-sync/api/admin/analytics/report?days=' + days + (format === 'json' ? '&format=json' : '');
+  const r = await fetch(url, { headers: { 'x-admin-token': token() } });
+  if (r.status === 401) { logout(); throw new Error('登录已失效'); }
+  if (format === 'json') {
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || '报告生成失败');
+    return { md: '', json: JSON.stringify(j.report, null, 2) };
+  }
+  const md = await r.text();
+  return { md, json: '' };
+}
+
+async function openReport(format) {
+  const mask = document.getElementById('reportMask');
+  document.getElementById('reportText').textContent = '生成中…';
+  document.getElementById('reportMeta').textContent = '';
+  mask.classList.remove('hidden');
+  try {
+    const res = await fetchReport(format);
+    if (format === 'json') {
+      reportJson = res.json;
+      reportMd = '';
+      document.getElementById('reportTitle').textContent = 'AI 分析数据（JSON）';
+      document.getElementById('reportText').textContent = res.json;
+    } else {
+      reportMd = res.md;
+      reportJson = '';
+      document.getElementById('reportTitle').textContent = 'AI 分析报告（Markdown）';
+      document.getElementById('reportText').textContent = res.md;
+    }
+    document.getElementById('reportMeta').textContent = '窗口 ' + document.getElementById('days').value + ' 天 · 可直接粘贴给 AI';
+  } catch (e) {
+    document.getElementById('reportText').textContent = '生成失败：' + e.message;
+  }
+}
+
+function closeReport() { document.getElementById('reportMask').classList.add('hidden'); }
+
+function copyReport() {
+  const text = reportMd || reportJson || document.getElementById('reportText').textContent;
+  navigator.clipboard?.writeText(text).then(
+    () => { document.getElementById('reportMeta').textContent = '已复制到剪贴板'; },
+    () => {
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch {}
+      ta.remove();
+      document.getElementById('reportMeta').textContent = '已复制';
+    }
+  );
+}
+
+function downloadReport(format) {
+  const days = document.getElementById('days').value;
+  if (format === 'json') {
+    if (!reportJson) { openReport('json').then(() => {}); return; }
+    const blob = new Blob([reportJson], { type: 'application/json;charset=utf-8' });
+    triggerDownload(URL.createObjectURL(blob), 'ham-analytics-' + days + 'd.json');
+  } else {
+    if (!reportMd) { openReport('md').then(() => {}); return; }
+    const blob = new Blob([reportMd], { type: 'text/markdown;charset=utf-8' });
+    triggerDownload(URL.createObjectURL(blob), 'ham-analytics-' + days + 'd.md');
+  }
+}
+function triggerDownload(href, name) {
+  const a = document.createElement('a');
+  a.href = href; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 4000);
+}
+document.getElementById('reportMask').addEventListener('click', e => { if (e.target.id === 'reportMask') closeReport(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeReport(); });
 
 function drawTrend(daily) {
   const svg = document.getElementById('trend');
