@@ -17,6 +17,14 @@
     { page: 'admin', label: '管理后台', href: '/cw-sync/admin.html' }
   ]
 
+  // 找回/修改密码等账号辅助页：仅保留首页与个人中心入口（APP WebView 场景，
+  // 不暴露教练看板/管理后台等运营入口）
+  var MINIMAL_PAGES = { forgot: true, change: true }
+  var MINIMAL_ITEMS = [
+    { page: 'home', label: '首页', href: '/' },
+    { page: 'account', label: '个人中心', href: '/cw-sync/account.html' }
+  ]
+
   function currentPage() {
     var p = document.body.getAttribute('data-page') || ''
     if (p) return p
@@ -34,6 +42,7 @@
 
   function buildNav() {
     var cur = currentPage()
+    var items = MINIMAL_PAGES[cur] ? MINIMAL_ITEMS : ITEMS
     var nav = document.createElement('nav')
     nav.className = 'site-nav'
     nav.setAttribute('aria-label', '站点导航')
@@ -48,7 +57,7 @@
 
     var links = document.createElement('div')
     links.className = 'site-nav__links'
-    ITEMS.forEach(function (it) {
+    items.forEach(function (it) {
       var a = document.createElement('a')
       a.className = 'nav-item' + (it.page === cur ? ' active' : '')
       a.href = it.href
@@ -61,6 +70,12 @@
 
   function mount() {
     var nav = buildNav()
+    // 账号辅助页预置了空的 nav.site-nav 占位：直接填充，避免再插入一份导航
+    var placeholder = document.querySelector('nav.site-nav')
+    if (placeholder) {
+      placeholder.replaceWith(nav)
+      return
+    }
     var existing = document.querySelector('.topnav')
     if (existing) {
       // 用统一导航整体替换旧 topnav（旧容器样式不再参与，保证全站一致）

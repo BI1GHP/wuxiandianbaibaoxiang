@@ -29,7 +29,7 @@
     justify-content: center;
     padding: 32px 18px 56px;
   }
-  .wrap { width: 100%; max-width: 560px; }
+  .wrap { width: 100%; max-width: 1240px; }
   .plate {
     background: var(--surface);
     border: 1px solid var(--line);
@@ -241,6 +241,76 @@
   }
   .ops__num { display: block; font-family: var(--mono); font-size: 20px; font-weight: 700; color: var(--amber); }
   .ops__label { font-size: 10px; letter-spacing: 1px; color: var(--dim); }
+
+  /* ===== 后台分区布局：宽屏侧栏 + 内容分区，避免长表单拥挤 ===== */
+  header.plate { padding: 26px 28px 28px; }
+  .hint { max-width: 760px; }
+  #panel.card { padding: 0; margin-top: 22px; overflow: hidden; }
+  .admin-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); }
+  .admin-side {
+    border-right: 1px dashed #CBB486;
+    padding: 18px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+    position: sticky; top: 14px; align-self: start;
+    max-height: calc(100vh - 28px); overflow-y: auto;
+    background: rgba(239, 221, 184, .35);
+  }
+  .admin-side__title {
+    font-family: var(--mono); font-size: 9px; letter-spacing: 2px;
+    color: var(--dim); padding: 2px 10px 10px;
+  }
+  .admin-tab {
+    flex: 0 0 auto; width: 100%; min-width: 0;
+    text-align: left; padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 12.5px; letter-spacing: .5px; font-weight: 600;
+    background: transparent; border: 1px solid transparent; color: var(--dim);
+    display: flex; align-items: center; gap: 9px;
+    cursor: pointer;
+  }
+  .admin-tab:hover { background: rgba(217,122,34,.10); color: var(--text); }
+  .admin-tab.active {
+    background: var(--surface); border-color: var(--line); color: var(--text);
+    box-shadow: inset 3px 0 0 var(--amber);
+  }
+  .admin-tab__idx { font-family: var(--mono); font-size: 10px; color: var(--amber); width: 20px; flex: 0 0 20px; }
+  .admin-main { padding: 24px 28px 28px; min-width: 0; }
+  .admin-pane { display: none; }
+  .admin-pane.on { display: block; animation: paneIn .18s ease; }
+  @keyframes paneIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .admin-pane > .section-title { display: block; font-size: 12px; margin-bottom: 6px; }
+  .admin-pane .meta { max-width: 780px; line-height: 1.7; }
+  .admin-main label { margin-top: 16px; }
+  .admin-main label + input,
+  .admin-main label + select,
+  .admin-main label + textarea { max-width: 520px; }
+  .admin-main .grid2 { max-width: 560px; gap: 14px; }
+  .admin-main .row { margin-top: 16px; gap: 12px; }
+  .admin-main .row button,
+  .admin-main .row .linkbtn { flex: 0 0 auto; min-width: 152px; padding: 11px 18px; }
+  .admin-main .codes { max-height: 340px; }
+  .admin-main .stack { gap: 10px; margin-top: 10px; }
+  .admin-main .item { padding: 12px 14px; }
+  .admin-pane__desc {
+    margin: 8px 0 4px; padding: 10px 14px;
+    border-left: 3px solid var(--amber); border-radius: 0 10px 10px 0;
+    background: rgba(217,122,34,.07);
+    font-size: 12px; line-height: 1.7; color: var(--dim);
+  }
+  @media (max-width: 900px) {
+    body { padding: 18px 10px 40px; }
+    header.plate { padding: 18px 14px 20px; }
+    .admin-layout { grid-template-columns: 1fr; }
+    .admin-side {
+      position: static; max-height: none; flex-direction: row; flex-wrap: nowrap;
+      overflow-x: auto; border-right: 0; border-bottom: 1px dashed #CBB486; padding: 10px;
+    }
+    .admin-side__title { display: none; }
+    .admin-tab { width: auto; white-space: nowrap; }
+    .admin-main { padding: 18px 14px 22px; }
+    .admin-main .row button, .admin-main .row .linkbtn { flex: 1 1 140px; }
+    .admin-main label + input, .admin-main label + select, .admin-main label + textarea { max-width: none; }
+  }
 </style>
 </head>
 <body data-page="admin">
@@ -272,137 +342,185 @@
     </div>
 
     <section id="panel" class="card">
-      <div class="section-title">会员功能 MEMBER GATE</div>
-      <div class="state"><span id="stateLed" class="led off"></span><span id="stateText">—</span></div>
-      <div class="meta" id="stateMeta">—</div>
+      <div class="admin-layout">
+        <aside class="admin-side">
+          <div class="admin-side__title">管理分区 SECTIONS</div>
+          <button type="button" class="admin-tab active" data-pane="member"><span class="admin-tab__idx">01</span>会员开关</button>
+          <button type="button" class="admin-tab" data-pane="grant"><span class="admin-tab__idx">02</span>手动开通</button>
+          <button type="button" class="admin-tab" data-pane="codes"><span class="admin-tab__idx">03</span>兑换码</button>
+          <button type="button" class="admin-tab" data-pane="notice"><span class="admin-tab__idx">04</span>站点公告</button>
+          <button type="button" class="admin-tab" data-pane="update"><span class="admin-tab__idx">05</span>更新弹窗</button>
+          <button type="button" class="admin-tab" data-pane="inbox"><span class="admin-tab__idx">06</span>站长信箱</button>
+          <button type="button" class="admin-tab" data-pane="license"><span class="admin-tab__idx">07</span>QSL 执照认证</button>
+          <button type="button" class="admin-tab" data-pane="ops"><span class="admin-tab__idx">08</span>APP 下载量</button>
+          <button type="button" class="admin-tab" data-pane="users"><span class="admin-tab__idx">09</span>注册用户</button>
+        </aside>
+        <div class="admin-main">
 
-      <div class="row">
-        <button id="enable" class="primary">开启会员功能</button>
-        <button id="disable" class="danger">关闭会员功能</button>
-      </div>
-      <div id="status" class="status"></div>
+          <section class="admin-pane on" data-pane="member">
+            <div class="section-title">会员功能 MEMBER GATE</div>
+            <div class="admin-pane__desc">总开关关闭时所有功能免费开放；开启后电子日志 / QSL 云同步等需会员。关闭开关需要再次输入管理员密码。</div>
+            <div class="state"><span id="stateLed" class="led off"></span><span id="stateText">—</span></div>
+            <div class="meta" id="stateMeta">—</div>
+            <div class="row">
+              <button id="enable" class="primary">开启会员功能</button>
+              <button id="disable" class="danger">关闭会员功能</button>
+            </div>
+            <div id="status" class="status"></div>
+          </section>
 
-      <div class="divider"></div>
-      <div class="section-title">账号会员 MANUAL GRANT</div>
-      <label for="grantUser">用户名 USERNAME</label>
-      <input id="grantUser" type="text" maxlength="20" placeholder="要开通会员的账号" autocomplete="off" />
-      <label for="grantDays">天数 DAYS（0 = 取消会员）</label>
-      <input id="grantDays" type="number" min="0" max="3650" value="30" />
-      <div class="row">
-        <button id="grant">开通 / 续期</button>
-        <button id="logout">退出后台</button>
-      </div>
-      <div id="grantStatus" class="status"></div>
+          <section class="admin-pane" data-pane="grant">
+            <div class="section-title">账号会员 MANUAL GRANT</div>
+            <div class="admin-pane__desc">按用户名手动开通或续期会员；天数填 0 表示立即取消该账号会员资格。</div>
+            <label for="grantUser">用户名 USERNAME</label>
+            <input id="grantUser" type="text" maxlength="20" placeholder="要开通会员的账号" autocomplete="off" />
+            <label for="grantDays">天数 DAYS（0 = 取消会员）</label>
+            <input id="grantDays" type="number" min="0" max="3650" value="30" />
+            <div class="row">
+              <button id="grant">开通 / 续期</button>
+              <button id="logout">退出后台</button>
+            </div>
+            <div id="grantStatus" class="status"></div>
+          </section>
 
-      <div class="divider"></div>
-      <div class="section-title">兑换码 REDEEM CODES</div>
-      <label for="codeDays">天数 DAYS</label>
-      <input id="codeDays" type="number" min="1" max="3650" value="30" />
-      <label for="codeCount">数量 COUNT（单次最多 100）</label>
-      <input id="codeCount" type="number" min="1" max="100" value="5" />
-      <div class="row">
-        <button id="genCodes" class="primary">生成兑换码</button>
-        <button id="refreshCodes">刷新列表</button>
-      </div>
-      <div id="codeStatus" class="status"></div>
-      <pre id="codeList" class="codes">未加载</pre>
+          <section class="admin-pane" data-pane="codes">
+            <div class="section-title">兑换码 REDEEM CODES</div>
+            <div class="admin-pane__desc">批量生成会员兑换码，用户可在个人中心兑换；列表最多展示最近生成记录。</div>
+            <div class="grid2">
+              <div>
+                <label for="codeDays">天数 DAYS</label>
+                <input id="codeDays" type="number" min="1" max="3650" value="30" />
+              </div>
+              <div>
+                <label for="codeCount">数量 COUNT（单次最多 100）</label>
+                <input id="codeCount" type="number" min="1" max="100" value="5" />
+              </div>
+            </div>
+            <div class="row">
+              <button id="genCodes" class="primary">生成兑换码</button>
+              <button id="refreshCodes">刷新列表</button>
+            </div>
+            <div id="codeStatus" class="status"></div>
+            <pre id="codeList" class="codes">未加载</pre>
+          </section>
 
-      <div class="divider"></div>
-      <div class="section-title">站点公告 NOTICE BOARD</div>
-      <label for="noticeText">公告内容 TEXT（最多 500 字，网站顶端轮播展示）</label>
-      <textarea id="noticeText" maxlength="500" placeholder="例如：本周六 20:00 全站维护，预计 30 分钟。"></textarea>
-      <label for="noticeScope">公告类型 SCOPE</label>
-      <select id="noticeScope">
-        <option value="site">网站公告（所有人可见）</option>
-        <option value="member">会员公告（仅登录会员可见）</option>
-      </select>
-      <label for="noticeLevel">强调样式 LEVEL</label>
-      <select id="noticeLevel">
-        <option value="info">普通</option>
-        <option value="important">重要</option>
-        <option value="warning">警示</option>
-      </select>
-      <div class="grid2">
-        <div>
-          <label for="noticeStart">开始展示（可留空）</label>
-          <input id="noticeStart" type="datetime-local" />
+          <section class="admin-pane" data-pane="notice">
+            <div class="section-title">站点公告 NOTICE BOARD</div>
+            <div class="admin-pane__desc">公告在网站顶端轮播展示，可设置类型、样式与起止时间；留空时间表示长期展示。</div>
+            <label for="noticeText">公告内容 TEXT（最多 500 字，网站顶端轮播展示）</label>
+            <textarea id="noticeText" maxlength="500" placeholder="例如：本周六 20:00 全站维护，预计 30 分钟。"></textarea>
+            <div class="grid2">
+              <div>
+                <label for="noticeScope">公告类型 SCOPE</label>
+                <select id="noticeScope">
+                  <option value="site">网站公告（所有人可见）</option>
+                  <option value="member">会员公告（仅登录会员可见）</option>
+                </select>
+              </div>
+              <div>
+                <label for="noticeLevel">强调样式 LEVEL</label>
+                <select id="noticeLevel">
+                  <option value="info">普通</option>
+                  <option value="important">重要</option>
+                  <option value="warning">警示</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid2">
+              <div>
+                <label for="noticeStart">开始展示（可留空）</label>
+                <input id="noticeStart" type="datetime-local" />
+              </div>
+              <div>
+                <label for="noticeEnd">结束展示（可留空）</label>
+                <input id="noticeEnd" type="datetime-local" />
+              </div>
+            </div>
+            <div class="row">
+              <button id="noticeSave" class="primary">发布公告</button>
+              <button id="noticeReset">清空编辑</button>
+            </div>
+            <div id="noticeStatus" class="status"></div>
+            <div id="noticeList" class="stack"></div>
+          </section>
+
+          <section class="admin-pane" data-pane="update">
+            <div class="section-title">更新公告弹窗 UPDATE POPUP</div>
+            <div class="admin-pane__desc">发布后所有访客首次打开网站时弹窗一次；同一时间仅一条处于发布状态，发布新公告会自动停用旧公告。</div>
+            <label for="updVersion">版本标签 VERSION（可留空，如 V3.6.1）</label>
+            <input id="updVersion" maxlength="30" placeholder="V3.6.1" />
+            <label for="updTitle">公告标题 TITLE（最多 100 字）</label>
+            <input id="updTitle" maxlength="100" placeholder="例如：HF 传播预测上线（VOACAP 级）" />
+            <label for="updContent">弹窗内容 CONTENT（最多 3000 字，空行分段）</label>
+            <textarea id="updContent" maxlength="3000" rows="10" placeholder="填写本次更新内容，支持换行分段。发布后所有访客首次打开网站时弹窗一次，关闭后直到下一条发布前不再显示。"></textarea>
+            <div class="row">
+              <button id="updSave" class="primary">保存草稿</button>
+              <button id="updPublish">发布并弹窗</button>
+              <button id="updReset">清空编辑</button>
+            </div>
+            <div id="updStatus" class="status"></div>
+            <div id="updList" class="stack"></div>
+            <div class="meta">访客按公告编号记忆关闭状态。</div>
+          </section>
+
+          <section class="admin-pane" data-pane="inbox">
+            <div class="section-title">站长信箱 INBOX</div>
+            <div class="admin-pane__desc">集中查看用户来信；完整收发与回复在站长邮箱工作台处理。</div>
+            <div class="meta" id="inboxMeta">—</div>
+            <div class="row">
+              <button id="refreshInbox" class="primary">刷新来信</button>
+              <a class="linkbtn" href="/cw-sync/mailbox.html">打开站长邮箱 ›</a>
+            </div>
+            <div id="inboxStatus" class="status"></div>
+            <div id="inboxList" class="stack"></div>
+          </section>
+
+          <section class="admin-pane" data-pane="license">
+            <div class="section-title">QSL 执照认证 LICENSE REVIEW</div>
+            <div class="admin-pane__desc">对照 CRAC 操作证查询或省工信厅公示核验；通过后用户资料显示认证徽章。原图仅审核可见，通过/驳回后保留 30 天自动删除。</div>
+            <div class="meta" id="licMeta">—</div>
+            <div class="row">
+              <button id="refreshLic" class="primary">刷新申请</button>
+              <select id="licFilter" style="height:38px">
+                <option value="pending">待审核</option>
+                <option value="needs_more">待补充材料</option>
+                <option value="approved">已通过</option>
+                <option value="rejected">已驳回</option>
+                <option value="withdrawn">已撤回</option>
+                <option value="all">全部</option>
+              </select>
+              <button id="refreshAudit">查看审计日志</button>
+            </div>
+            <div id="licStatus" class="status"></div>
+            <div id="licList" class="stack"></div>
+            <div id="auditBox" class="stack" hidden style="margin-top:12px"></div>
+            <div class="meta">审计日志见 data/qsl/license-audit.log。</div>
+          </section>
+
+          <section class="admin-pane" data-pane="ops">
+            <div class="section-title">APP 下载量 OPERATIONS</div>
+            <div class="admin-pane__desc">统计官网 APK 下载计数；更详细的访问趋势与功能使用分析在访问统计页。</div>
+            <div class="meta" id="opsMeta">—</div>
+            <div class="row">
+              <button id="refreshOps" class="primary">刷新下载量</button>
+              <a class="linkbtn" href="/cw-sync/analytics.html">访问统计 · 趋势图 ›</a>
+            </div>
+            <div id="opsStatus" class="status"></div>
+          </section>
+
+          <section class="admin-pane" data-pane="users">
+            <div class="section-title">注册用户 REGISTERED ACCOUNTS</div>
+            <div class="admin-pane__desc">查看注册账号概况；完整用户管理、邮箱验证与会员状态在用户管理页。</div>
+            <div class="meta" id="userMeta">—</div>
+            <div class="row">
+              <button id="refreshUsers" class="primary">刷新注册情况</button>
+              <a class="linkbtn" href="/cw-sync/accounts.html">用户管理 · 数据列表 ›</a>
+            </div>
+            <div id="userStatus" class="status"></div>
+          </section>
+
         </div>
-        <div>
-          <label for="noticeEnd">结束展示（可留空）</label>
-          <input id="noticeEnd" type="datetime-local" />
-        </div>
       </div>
-      <div class="row">
-        <button id="noticeSave" class="primary">发布公告</button>
-        <button id="noticeReset">清空编辑</button>
-      </div>
-      <div id="noticeStatus" class="status"></div>
-      <div id="noticeList" class="stack"></div>
-
-      <div class="divider"></div>
-      <div class="section-title">更新公告弹窗 UPDATE POPUP</div>
-      <label for="updVersion">版本标签 VERSION（可留空，如 V3.6.1）</label>
-      <input id="updVersion" maxlength="30" placeholder="V3.6.1" />
-      <label for="updTitle">公告标题 TITLE（最多 100 字）</label>
-      <input id="updTitle" maxlength="100" placeholder="例如：HF 传播预测上线（VOACAP 级）" />
-      <label for="updContent">弹窗内容 CONTENT（最多 3000 字，空行分段）</label>
-      <textarea id="updContent" maxlength="3000" rows="9" placeholder="填写本次更新内容，支持换行分段。发布后所有访客首次打开网站时弹窗一次，关闭后直到下一条发布前不再显示。"></textarea>
-      <div class="row">
-        <button id="updSave" class="primary">保存草稿</button>
-        <button id="updPublish">发布并弹窗</button>
-        <button id="updReset">清空编辑</button>
-      </div>
-      <div id="updStatus" class="status"></div>
-      <div id="updList" class="stack"></div>
-      <div class="meta">同一时间仅一条公告处于发布状态；发布新公告会自动停用旧公告。访客按公告编号记忆关闭状态。</div>
-
-      <div class="divider"></div>
-      <div class="section-title">站长信箱 INBOX</div>
-      <div class="meta" id="inboxMeta">—</div>
-      <div class="row">
-        <button id="refreshInbox" class="primary">刷新来信</button>
-        <a class="linkbtn" href="/cw-sync/mailbox.html">打开站长邮箱 ›</a>
-      </div>
-      <div id="inboxStatus" class="status"></div>
-      <div id="inboxList" class="stack"></div>
-
-      <div class="divider"></div>
-      <div class="section-title">QSL 执照认证 LICENSE REVIEW</div>
-      <div class="meta" id="licMeta">—</div>
-      <div class="row">
-        <button id="refreshLic" class="primary">刷新申请</button>
-        <select id="licFilter" style="height:34px">
-          <option value="pending">待审核</option>
-          <option value="needs_more">待补充材料</option>
-          <option value="approved">已通过</option>
-          <option value="rejected">已驳回</option>
-          <option value="withdrawn">已撤回</option>
-          <option value="all">全部</option>
-        </select>
-        <button id="refreshAudit">查看审计日志</button>
-      </div>
-      <div id="licStatus" class="status"></div>
-      <div id="licList" class="stack"></div>
-      <div id="auditBox" class="stack" hidden style="margin-top:12px"></div>
-      <div class="meta">对照 CRAC 操作证查询或省工信厅公示核验；通过后用户资料显示认证徽章。原图仅审核可见，通过/驳回后保留 30 天自动删除，审计日志见 data/qsl/license-audit.log。</div>
-
-      <div class="divider"></div>
-      <div class="section-title">APP 下载量 OPERATIONS</div>
-      <div class="meta" id="opsMeta">—</div>
-      <div class="row">
-        <button id="refreshOps" class="primary">刷新下载量</button>
-        <a class="linkbtn" href="/cw-sync/analytics.html">访问统计 · 趋势图 ›</a>
-      </div>
-      <div id="opsStatus" class="status"></div>
-
-      <div class="divider"></div>
-      <div class="section-title">注册用户 REGISTERED ACCOUNTS</div>
-      <div class="meta" id="userMeta">—</div>
-      <div class="row">
-        <button id="refreshUsers" class="primary">刷新注册情况</button>
-        <a class="linkbtn" href="/cw-sync/accounts.html">用户管理 · 数据列表 ›</a>
-      </div>
-      <div id="userStatus" class="status"></div>
     </section>
   </header>
   <div class="foot">·−·−  蛤蟆HAM宝典 · ADMIN · 73  ·−·−·<br />
@@ -425,6 +543,32 @@ const grantStatus = document.getElementById('grantStatus')
 const codeStatus = document.getElementById('codeStatus')
 const codeList = document.getElementById('codeList')
 let adminToken = sessionStorage.getItem('cw_admin_token') || ''
+
+// 侧栏分区切换（仅控制显隐，不影响各分区原有逻辑）
+;(function () {
+  const tabs = document.querySelectorAll('.admin-tab')
+  const panes = document.querySelectorAll('.admin-pane')
+  function activate(name) {
+    if (!name) return
+    let found = false
+    tabs.forEach(t => {
+      const on = t.dataset.pane === name
+      t.classList.toggle('active', on)
+      if (on) found = true
+    })
+    panes.forEach(p => p.classList.toggle('on', p.dataset.pane === name))
+    if (found && location.hash !== '#' + name) {
+      try { history.replaceState(null, '', '#' + name) } catch (e) {}
+    }
+  }
+  tabs.forEach(t => t.addEventListener('click', () => activate(t.dataset.pane)))
+  const initial = (location.hash || '').replace('#', '')
+  if (initial && document.querySelector('.admin-pane[data-pane="' + initial + '"]')) activate(initial)
+  window.addEventListener('hashchange', () => {
+    const n = (location.hash || '').replace('#', '')
+    if (n) activate(n)
+  })
+})()
 
 function setStatus(el, text, kind) {
   el.textContent = text
@@ -1201,7 +1345,6 @@ if (adminToken) {
     })
 }
 </script>
-<script src="/cw-sync/shared/site-nav.js?v=20261228d" defer></script>
-<script src="/cw-sync/shared/admin-nav.js?v=20261228c" defer></script>
+<script src="/cw-sync/shared/site-nav.js?v=20261228e" defer></script>
 </body>
 </html>
