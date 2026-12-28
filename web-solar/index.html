@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#04060d">
+<title>太阳系 · 实时星图 | BI1GHP</title>
+<link rel="preconnect" href="https://webst01.is.autonavi.com" crossorigin>
+<link rel="preconnect" href="https://webst02.is.autonavi.com" crossorigin>
+<link rel="preconnect" href="https://webst03.is.autonavi.com" crossorigin>
+<link rel="preconnect" href="https://webst04.is.autonavi.com" crossorigin>
+<link rel="dns-prefetch" href="//webst01.is.autonavi.com">
+<link rel="dns-prefetch" href="//webst02.is.autonavi.com">
+<link rel="dns-prefetch" href="//webst03.is.autonavi.com">
+<link rel="dns-prefetch" href="//webst04.is.autonavi.com">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%;background:#03050b;overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",system-ui,sans-serif;
+    color:#e8eef8;user-select:none}
+  canvas#c{position:fixed;inset:0;display:block;width:100%;height:100%}
+  #labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+  .lbl{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;
+    font-size:11px;line-height:1.25;padding:2px 7px;border-radius:20px;white-space:nowrap;
+    background:rgba(8,14,26,.42);border:1px solid rgba(120,170,255,.22);color:#dce8fb;
+    text-shadow:0 1px 4px #000;backdrop-filter:blur(6px);transition:opacity .2s,background .2s}
+  .lbl:hover{background:rgba(40,90,170,.55);border-color:rgba(150,200,255,.5)}
+  .lbl b{font-weight:600;letter-spacing:.5px}
+  .lbl i{font-style:normal;opacity:.55;font-size:10px;margin-left:4px}
+  .lbl--moon{font-size:10px;padding:1px 6px;background:rgba(20,26,38,.5);border-color:rgba(160,180,210,.28);color:#c8d3e4}
+  .lbl--moon i{font-size:9px;opacity:.45}
+  .lbl--sta{padding:4px 11px;font-size:11px;background:rgba(10,26,42,.6);
+    border-color:rgba(130,205,255,.5);box-shadow:0 0 14px rgba(80,170,255,.22)}
+  header{position:fixed;top:0;left:0;padding:calc(13px + env(safe-area-inset-top)) 0 0 16px;z-index:6;pointer-events:none;
+    display:flex;align-items:center;gap:12px}
+  .home-btn{pointer-events:auto;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px 0 10px;border-radius:11px;
+    text-decoration:none;font-size:12px;letter-spacing:.8px;color:#cfe0f7;
+    background:linear-gradient(180deg,rgba(22,34,56,.74),rgba(9,15,27,.8));
+    border:1px solid rgba(120,165,240,.26);backdrop-filter:blur(12px) saturate(140%);
+    box-shadow:0 6px 20px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.07);transition:.2s}
+  .home-btn svg{width:14px;height:14px;opacity:.8;transition:transform .2s}
+  .home-btn:hover{color:#fff;border-color:rgba(150,200,255,.62);
+    background:linear-gradient(180deg,rgba(44,78,132,.82),rgba(16,26,46,.86));box-shadow:0 8px 24px rgba(60,120,220,.28)}
+  .home-btn:hover svg{transform:translateX(-2px);opacity:1}
+  button.home-btn{border:0;font-family:inherit;cursor:pointer;outline:none}
+  button.home-btn svg{transition:opacity .2s}
+  button.home-btn.on{color:#fff;border-color:rgba(150,200,255,.7);
+    background:linear-gradient(180deg,rgba(64,104,168,.9),rgba(24,40,68,.9))}
+  header h1{margin:0;font-size:17px;font-weight:600;letter-spacing:3px;
+    background:linear-gradient(92deg,#fff,#9fc6ff 55%,#7f8dff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  header p{margin:3px 0 0;font-size:10.5px;letter-spacing:1.6px;color:rgba(190,212,245,.5)}
+  .glass{background:linear-gradient(180deg,rgba(14,22,38,.72),rgba(8,13,24,.78));
+    border:1px solid rgba(110,160,240,.18);box-shadow:0 10px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);
+    backdrop-filter:blur(14px) saturate(140%)}
+  #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));
+    z-index:7;display:flex;flex-direction:column;gap:8px;align-items:center;max-width:min(94vw,760px);padding:9px 12px;border-radius:16px}
+  #chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+  .chip{display:flex;align-items:center;gap:5px;font-size:12px;padding:5px 11px;border-radius:20px;cursor:pointer;
+    border:1px solid rgba(120,165,240,.2);background:rgba(255,255,255,.045);color:#cbd9ec;transition:.18s;white-space:nowrap}
+  .chip:hover{background:rgba(90,140,240,.22);border-color:rgba(150,195,255,.5);color:#fff}
+  .chip.on{background:rgba(80,150,255,.3);border-color:rgba(160,205,255,.75);color:#fff;box-shadow:0 0 16px rgba(80,150,255,.35)}
+  .chip s{width:8px;height:8px;border-radius:50%;display:block;text-decoration:none;box-shadow:0 0 8px currentColor}
+  #timeRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;font-size:11.5px;color:rgba(200,218,240,.85)}
+  #timeRow .btn{cursor:pointer;width:26px;height:26px;display:grid;place-items:center;border-radius:9px;
+    border:1px solid rgba(120,165,240,.25);background:rgba(255,255,255,.05);font-size:12px;color:#d7e5f8}
+  #timeRow .btn:hover{background:rgba(90,140,240,.28)}
+  select{background:rgba(12,20,34,.9);color:#d9e6f8;border:1px solid rgba(120,165,240,.25);border-radius:9px;
+    padding:4px 6px;font-size:11.5px;font-family:inherit;outline:none}
+  #simTime{font-variant-numeric:tabular-nums;letter-spacing:.4px;color:#eaf2ff;font-size:11.5px}
+  #info{position:fixed;right:14px;top:calc(70px + env(safe-area-inset-top));width:248px;z-index:8;border-radius:16px;
+    padding:14px 15px;transition:opacity .28s,transform .28s;transform-origin:top right}
+  #info.hide{opacity:0;transform:translateY(-8px) scale(.97);pointer-events:none}
+  #info h2{margin:0;font-size:16px;font-weight:600;letter-spacing:1px;display:flex;align-items:center;gap:8px}
+  #info h2 em{font-style:normal;font-size:10px;opacity:.5;letter-spacing:1px}
+  #info .sub{margin:4px 0 10px;font-size:10.5px;color:rgba(170,195,230,.6);letter-spacing:.6px}
+  #info dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:11.5px}
+  #info dt{color:rgba(165,190,225,.6)}
+  #info dd{margin:0;text-align:right;color:#e6f0ff;font-variant-numeric:tabular-nums}
+  #info p.desc{margin:10px 0 0;font-size:11px;line-height:1.6;color:rgba(180,203,236,.72)}
+  #iLocate{display:none;align-items:center;justify-content:center;gap:5px;height:30px;margin-top:10px;border-radius:9px;
+    cursor:pointer;font-size:11.5px;letter-spacing:.4px;color:#cfe3ff;
+    border:1px solid rgba(120,165,240,.3);background:rgba(80,140,255,.14);transition:.18s}
+  #iLocate.on{display:flex}
+  #iLocate:hover{background:rgba(80,140,255,.3);border-color:rgba(160,205,255,.65);color:#fff}
+  #iLocRow{display:none;gap:6px;margin-top:10px}
+  #iLocRow.on{display:flex}
+  #locInput{flex:1;min-width:0;height:30px;border-radius:9px;padding:0 8px;font-size:11px;font-family:inherit;
+    color:#e6f0ff;background:rgba(10,17,30,.92);border:1px solid rgba(120,165,240,.28);outline:none}
+  #locInput::placeholder{color:rgba(160,185,220,.42);font-size:10.5px}
+  #locInput:focus{border-color:rgba(150,200,255,.7);box-shadow:0 0 0 2px rgba(80,140,255,.16)}
+  #locGo{display:grid;place-items:center;height:30px;padding:0 12px;border-radius:9px;cursor:pointer;
+    font-size:11.5px;color:#dceeff;border:1px solid rgba(120,165,240,.3);background:rgba(80,140,255,.22);transition:.18s}
+  #locGo:hover{background:rgba(90,150,255,.38);border-color:rgba(160,205,255,.7);color:#fff}
+  #toast{position:fixed;left:50%;top:76px;transform:translateX(-50%);z-index:40;padding:7px 14px;border-radius:11px;
+    font-size:12px;line-height:1.45;color:#dce9fb;background:rgba(10,18,32,.84);border:1px solid rgba(120,165,240,.3);
+    backdrop-filter:blur(10px);opacity:0;transition:opacity .25s;pointer-events:none;max-width:86vw;text-align:center}
+  #toast.on{opacity:1}
+  #info .close{position:absolute;top:10px;right:12px;cursor:pointer;opacity:.45;font-size:15px;line-height:1}
+  #info .close:hover{opacity:.9}
+  #hint{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom));font-size:10.5px;
+    color:rgba(175,200,238,.42);z-index:6;line-height:1.7;pointer-events:none}
+  #tileHint{position:fixed;left:16px;bottom:calc(52px + env(safe-area-inset-bottom));z-index:6;font-size:11px;
+    padding:5px 10px;border-radius:9px;color:#c3daf7;background:rgba(10,16,28,.66);
+    border:1px solid rgba(120,165,240,.24);backdrop-filter:blur(8px);
+    opacity:0;transform:translateY(4px);transition:opacity .3s,transform .3s;pointer-events:none}
+  #tileHint.on{opacity:1;transform:translateY(0)}
+  #flat{position:fixed;inset:0;z-index:30;background:#04080f;opacity:0;pointer-events:none;transition:opacity .3s}
+  #flat.on{opacity:1;pointer-events:auto}
+  #flatCanvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+  #flatBar{position:absolute;left:14px;top:calc(12px + env(safe-area-inset-top));display:flex;gap:8px;align-items:center;
+    padding:6px 8px;border-radius:13px}
+  #flatBar .btn{cursor:pointer;height:28px;min-width:28px;display:grid;place-items:center;border-radius:9px;
+    border:1px solid rgba(120,165,240,.26);background:rgba(255,255,255,.06);
+    font-size:12px;color:#d7e5f8;transition:.18s;white-space:nowrap}
+  #flatBar .btn:hover{background:rgba(90,140,240,.3);color:#fff;border-color:rgba(150,195,255,.6)}
+  #flatBack{padding:0 10px;letter-spacing:.5px}
+  #flatZ{font-size:11px;color:#9fb6d6;min-width:28px;text-align:center;letter-spacing:.5px}
+  #flatHint{position:absolute;left:14px;bottom:calc(14px + env(safe-area-inset-bottom));
+    font-size:10.5px;color:rgba(175,200,238,.48);line-height:1.7}
+  #hint b{color:rgba(210,228,255,.7);font-weight:500}
+  #loader{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:radial-gradient(60% 60% at 50% 45%,#0a1224,#02040a 75%);
+    transition:opacity .7s;font-size:12px;letter-spacing:2px;color:#9dbbe8}
+  #loader.done{opacity:0;pointer-events:none}
+  #loader .wrap{text-align:center}
+  #loader .ring{width:56px;height:56px;margin:0 auto 16px;border-radius:50%;border:1px solid rgba(120,170,255,.2);
+    border-top-color:#7fb0ff;animation:spin 1.1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #loader .pbar{width:190px;height:2px;margin:14px auto 0;background:rgba(120,170,255,.16);border-radius:2px;overflow:hidden}
+  #loader .pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4a7dff,#a9d0ff);transition:width .25s}
+  .credits{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:6;font-size:10px;
+    color:rgba(160,185,220,.32);text-align:right;line-height:1.6;pointer-events:none}
+  @media (max-width:820px){
+    header{gap:9px;padding-left:12px}
+    header h1{font-size:15px;letter-spacing:2px}
+    .home-btn{height:30px;padding:0 9px;border-radius:10px}
+    .home-btn span{display:none}
+    .home-btn svg{width:15px;height:15px}
+    #bar{bottom:calc(10px + env(safe-area-inset-bottom));padding:8px;border-radius:14px;gap:6px;width:calc(100vw - 20px)}
+    #chips{gap:5px;justify-content:flex-start;overflow-x:auto;flex-wrap:nowrap;width:100%;padding-bottom:2px;scrollbar-width:none}
+    #chips::-webkit-scrollbar{display:none}
+    .chip{font-size:11.5px;padding:5px 9px}
+    #info{right:8px;left:8px;top:auto;bottom:calc(122px + env(safe-area-inset-bottom));width:auto}
+    #hint,.credits{display:none}
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div id="toast"></div>
+
+<header>
+  <a class="home-btn" href="/" title="返回首页">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    <span>首页</span>
+  </a>
+  <button class="home-btn" id="btnFull" title="全屏">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+    <span>全屏</span>
+  </button>
+  <div>
+    <h1>太阳系 · 实时星图</h1>
+    <p>SOLAR SYSTEM · REAL-TIME EPHEMERIS</p>
+  </div>
+</header>
+
+<div id="info" class="glass hide">
+  <span class="close" id="infoClose">✕</span>
+  <h2 id="iName">地球 <em id="iEn">EARTH</em></h2>
+  <div class="sub" id="iSub">距太阳 1.00 AU</div>
+  <dl id="iList"></dl>
+  <p class="desc" id="iDesc"></p>
+  <div id="iLocRow">
+    <input id="locInput" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"
+           placeholder="纬度,经度  例 39.9042,116.4074">
+    <div id="locGo">定位</div>
+  </div>
+  <div id="iLocate">📍 定位到我所在位置</div>
+</div>
+
+<div id="bar" class="glass">
+  <div id="chips"></div>
+  <div id="timeRow">
+    <div class="btn" id="btnPlay" title="暂停 / 播放">❚❚</div>
+    <select id="selSpeed" title="时间流速">
+      <option value="1" selected>实时</option>
+      <option value="60">×60（1 秒 = 1 分）</option>
+      <option value="3600">×3600（1 秒 = 1 时）</option>
+      <option value="86400">×86400（1 秒 = 1 天）</option>
+      <option value="604800">×604800（1 秒 = 1 周）</option>
+      <option value="2592000">×2592000（1 秒 = 1 月）</option>
+    </select>
+    <div class="btn" id="btnNow" title="回到当前时刻">⌖</div>
+    <div class="btn" id="btnReset" title="重置视角">⤢</div>
+    <span id="simTime">--</span>
+  </div>
+</div>
+
+<div id="hint">
+  <b>拖拽</b> 旋转 · <b>滚轮 / 双指</b> 缩放 · <b>点击星球</b> 查看详情
+</div>
+<div id="tileHint"></div>
+
+<div id="flat">
+  <canvas id="flatCanvas"></canvas>
+  <div id="flatBar" class="glass">
+    <div class="btn" id="flatBack">‹ 3D 地球</div>
+    <div class="btn" id="flatZoomOut">−</div>
+    <span id="flatZ">z9</span>
+    <div class="btn" id="flatZoomIn">+</div>
+  </div>
+  <div id="flatHint">拖动平移 · 滚轮缩放（z6 继续拉远回 3D）· ESC 返回全景</div>
+</div>
+<div class="credits">
+  位置：NASA/JPL 近似开普勒根数 · 贴图：Solar System Scope (CC BY 4.0)<br>
+  视觉呈现为艺术化处理，天体半径与距离经压缩以便同屏观察
+</div>
+
+<div id="loader"><div class="wrap">
+  <div class="ring"></div>
+  <div id="loadTxt">正在构建太阳系…</div>
+  <div class="pbar"><i id="loadBar"></i></div>
+</div></div>
+
+<script src="./vendor/satellite.min.js"></script>
+<script type="module" src="./app.js?v=20261225be"></script>
+</body>
+</html>

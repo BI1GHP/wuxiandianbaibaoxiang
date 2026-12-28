@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /cw-sync/
+Disallow: /api/
+Disallow: /download/
+Disallow: /geo
+Disallow: /splash/
+
+Sitemap: https://bi1ghp.com/sitemap.xml

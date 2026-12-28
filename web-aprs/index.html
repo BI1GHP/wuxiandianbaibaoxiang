@@ -1764,6 +1764,7 @@ var state = {
   aprsStations: [],
   aprsTrack: [],
   aprsSelected: null,
+  aprsLock: false,
   aprsMarkerClickAt: 0,
   aprsSeen: {},
   aprsAnim: null,
@@ -4349,7 +4350,14 @@ function selectAprs(call) {
   renderAprsList();
   if (state.amap) syncAMapAprsMarkers(); else drawMap();
   var nowSt = aprsStationByCall(call);
-  if (nowSt) showAprsInfo(nowSt);
+  if (nowSt) {
+    showAprsInfo(nowSt);
+    // 搜索/点选呼号后立即锁定该台站位置并拉近
+    if (state.amap && isNum(nowSt.lat) && isNum(nowSt.lon)) {
+      state.aprsLock = false;
+      state.amap.setZoomAndCenter(Math.max(11, state.amap.getZoom()), toMapPos(nowSt.lat, nowSt.lon));
+    }
+  }
   replayAprsAnim(call);
   refreshAprsTrack(call, true);
 }
@@ -6392,6 +6400,26 @@ function stopAprsTimer() {
   state.aprsTimer = 0;
 }
 
+/** APRS 页开启后锁定到本机当前位置（未定位时先自动定位） */
+function lockAprsView() {
+  if (!state.amap) return;
+  var hasFix = state.locFixAt && Date.now() - state.locFixAt < 30 * 60000;
+  if (hasFix) {
+    state.aprsLock = true;
+    state.amap.setZoomAndCenter(Math.max(10, state.amap.getZoom()), toMapPos(state.lat, state.lon));
+    showToast('已锁定当前位置：' + fmtCoord(state.lat, state.lon));
+    return;
+  }
+  state.locPendingRecenter = true;
+  state.aprsLock = 'pending';
+  autoLocate(true);
+  setTimeout(function () {
+    if (state.aprsLock !== 'pending') return;
+    state.aprsLock = true;
+    if (state.amap) state.amap.setZoomAndCenter(Math.max(10, state.amap.getZoom()), toMapPos(state.lat, state.lon));
+  }, 1500);
+}
+
 function setMapMode(mode) {
   hideAprsPopup();
   var next = mode === 'aprs' ? 'aprs' : 'sat';
@@ -6419,6 +6447,7 @@ function setMapMode(mode) {
     if (state.gridShow || state.cqShow || state.ituShow) scheduleGridUpdate();
     startAprsTimer();
     loadAprs();
+    lockAprsView();
   } else {
     stopAprsTimer();
     clearAprsOverlays();
@@ -6453,6 +6482,16 @@ function latLonToVec(lat, lon, radius) {
 /* 卫星影像地球贴图：优先本地 vendor，失败时尝试在线源，均失败保留程序化纹理 */
 var EARTH_IMG = { ready: false, failed: false, loading: false, img: null, queue: [] };
 var EARTH_IMG_URLS = [
+  (function () {
+    try {
+      var dpr = window.devicePixelRatio || 1;
+      var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      return (!isMobile && window.innerWidth * dpr >= 1600)
+        ? '/solar/textures/4k/earth_daymap.jpg'
+        : '/solar/textures/2k/earth_daymap.jpg';
+    } catch (e) { return '/solar/textures/2k/earth_daymap.jpg'; }
+  })(),
+  '/solar/textures/2k/earth_daymap.jpg',
   'vendor/earth-satellite.jpg',
   'https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg'
 ];
@@ -8365,6 +8404,18 @@ function bindUI() {
     var call = String(els.aprsSearch.value || '').trim().toUpperCase();
     if (!call) { loadAprs(); return; }
     selectAprs(call);
+  });
+  // 输入呼号命中台站即自动锁定该位置并拉近（无需回车）
+  els.aprsSearch.addEventListener('input', function () {
+    var q = String(els.aprsSearch.value || '').trim().toUpperCase();
+    if (q.length < 3) return;
+    var hit = null;
+    for (var i = 0; i < state.aprsStations.length; i++) {
+      var c = String(state.aprsStations[i].call || '').toUpperCase();
+      if (c === q) { hit = c; break; }
+      if (!hit && c.indexOf(q + '-') === 0) hit = c;
+    }
+    if (hit && state.aprsSelected !== hit) selectAprs(hit);
   });
   els.aprsList.addEventListener('click', function (ev) {
     var row = ev.target.closest ? ev.target.closest('.aprs-row') : null;

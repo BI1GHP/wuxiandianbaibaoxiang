@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "蛤蟆HAM宝典 · 业余无线电研习平台",
+  "short_name": "蛤蟆HAM宝典",
+  "description": "面向业余无线电爱好者的 CW 听抄练习、背码训练、赛事听抄模拟、CW 翻译器、通联手册与操作证在线题库。",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#12161c",
+  "theme_color": "#12161c",
+  "categories": ["education", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

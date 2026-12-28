@@ -339,6 +339,23 @@
       <div id="noticeList" class="stack"></div>
 
       <div class="divider"></div>
+      <div class="section-title">更新公告弹窗 UPDATE POPUP</div>
+      <label for="updVersion">版本标签 VERSION（可留空，如 V3.6.1）</label>
+      <input id="updVersion" maxlength="30" placeholder="V3.6.1" />
+      <label for="updTitle">公告标题 TITLE（最多 100 字）</label>
+      <input id="updTitle" maxlength="100" placeholder="例如：HF 传播预测上线（VOACAP 级）" />
+      <label for="updContent">弹窗内容 CONTENT（最多 3000 字，空行分段）</label>
+      <textarea id="updContent" maxlength="3000" rows="9" placeholder="填写本次更新内容，支持换行分段。发布后所有访客首次打开网站时弹窗一次，关闭后直到下一条发布前不再显示。"></textarea>
+      <div class="row">
+        <button id="updSave" class="primary">保存草稿</button>
+        <button id="updPublish">发布并弹窗</button>
+        <button id="updReset">清空编辑</button>
+      </div>
+      <div id="updStatus" class="status"></div>
+      <div id="updList" class="stack"></div>
+      <div class="meta">同一时间仅一条公告处于发布状态；发布新公告会自动停用旧公告。访客按公告编号记忆关闭状态。</div>
+
+      <div class="divider"></div>
       <div class="section-title">站长信箱 INBOX</div>
       <div class="meta" id="inboxMeta">—</div>
       <div class="row">
@@ -347,6 +364,26 @@
       </div>
       <div id="inboxStatus" class="status"></div>
       <div id="inboxList" class="stack"></div>
+
+      <div class="divider"></div>
+      <div class="section-title">QSL 执照认证 LICENSE REVIEW</div>
+      <div class="meta" id="licMeta">—</div>
+      <div class="row">
+        <button id="refreshLic" class="primary">刷新申请</button>
+        <select id="licFilter" style="height:34px">
+          <option value="pending">待审核</option>
+          <option value="needs_more">待补充材料</option>
+          <option value="approved">已通过</option>
+          <option value="rejected">已驳回</option>
+          <option value="withdrawn">已撤回</option>
+          <option value="all">全部</option>
+        </select>
+        <button id="refreshAudit">查看审计日志</button>
+      </div>
+      <div id="licStatus" class="status"></div>
+      <div id="licList" class="stack"></div>
+      <div id="auditBox" class="stack" hidden style="margin-top:12px"></div>
+      <div class="meta">对照 CRAC 操作证查询或省工信厅公示核验；通过后用户资料显示认证徽章。原图仅审核可见，通过/驳回后保留 30 天自动删除，审计日志见 data/qsl/license-audit.log。</div>
 
       <div class="divider"></div>
       <div class="section-title">APP 下载量 OPERATIONS</div>
@@ -445,7 +482,9 @@ document.getElementById('login').addEventListener('click', async () => {
     await loadOps()
     await loadUsers()
     await loadNotices().catch((error) => setStatus(noticeStatus, error.message, 'err'))
+    await loadUpdates().catch((error) => setStatus(updStatus, error.message, 'err'))
     await loadInbox().catch((error) => setStatus(inboxStatus, error.message, 'err'))
+    await loadLicenses().catch((error) => setStatus(licStatus, error.message, 'err'))
   } catch (error) {
     setStatus(loginStatus, error.message, 'err')
   }
@@ -747,6 +786,153 @@ noticeListEl.addEventListener('click', async (event) => {
   }
 })
 
+/* —— 更新公告弹窗 —— */
+const updListEl = document.getElementById('updList')
+const updStatus = document.getElementById('updStatus')
+let updates = []
+let editingUpdate = ''
+
+function updateStateText(item) {
+  return item.enabled ? '已发布' : '草稿'
+}
+
+function renderUpdates() {
+  if (!updates.length) {
+    updListEl.innerHTML = '<div class="meta">暂无更新公告</div>'
+    return
+  }
+  updListEl.innerHTML = updates
+    .map((item) => {
+      const id = esc(item.id)
+      return (
+        '<div class="item' + (item.enabled ? '' : ' item--off') + '">' +
+        '<div class="item__head"><b>' + esc(item.title) + '</b>' +
+        (item.version ? '<span>' + esc(item.version) + '</span>' : '') +
+        '<span>' + updateStateText(item) + '</span><span>' + fmtTime(item.publishedAt || item.createdAt) + '</span></div>' +
+        '<div class="item__text">' + esc(item.content) + '</div>' +
+        '<div class="item__ops">' +
+        '<button data-upd="edit" data-id="' + id + '">编辑</button>' +
+        (item.enabled
+          ? '<button data-upd="unpublish" data-id="' + id + '">撤回发布</button>'
+          : '<button class="primary" data-upd="publish" data-id="' + id + '">发布</button>') +
+        '<button class="danger" data-upd="delete" data-id="' + id + '">删除</button>' +
+        '</div></div>'
+      )
+    })
+    .join('')
+}
+
+function resetUpdateForm() {
+  editingUpdate = ''
+  document.getElementById('updVersion').value = ''
+  document.getElementById('updTitle').value = ''
+  document.getElementById('updContent').value = ''
+  document.getElementById('updSave').textContent = '保存草稿'
+  document.getElementById('updPublish').textContent = '发布并弹窗'
+}
+
+async function loadUpdates() {
+  setStatus(updStatus, '读取中…')
+  const res = await fetch('/cw-sync/api/admin/updates', { headers: headers() })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+  updates = data.items || []
+  renderUpdates()
+  setStatus(updStatus, '共 ' + updates.length + ' 条，已发布 ' + updates.filter((u) => u.enabled).length + ' 条', 'ok')
+}
+
+async function postUpdate(payload) {
+  const res = await fetch('/cw-sync/api/admin/updates', {
+    method: 'POST',
+    headers: headers({ 'content-type': 'application/json' }),
+    body: JSON.stringify(payload)
+  })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '操作失败')
+  updates = data.items || []
+  renderUpdates()
+  return data
+}
+
+function collectUpdateForm() {
+  const title = document.getElementById('updTitle').value.trim()
+  const content = document.getElementById('updContent').value.trim()
+  const version = document.getElementById('updVersion').value.trim()
+  if (!title) throw new Error('请填写公告标题')
+  if (!content) throw new Error('请填写弹窗内容')
+  return { action: 'save', id: editingUpdate, title, content, version }
+}
+
+document.getElementById('updSave').addEventListener('click', async () => {
+  setStatus(updStatus, '提交中…')
+  try {
+    const payload = collectUpdateForm()
+    await postUpdate(payload)
+    resetUpdateForm()
+    setStatus(updStatus, '草稿已保存（不会弹窗）', 'ok')
+  } catch (error) {
+    setStatus(updStatus, error.message, 'err')
+  }
+})
+
+document.getElementById('updPublish').addEventListener('click', async () => {
+  setStatus(updStatus, '保存并发布中…')
+  try {
+    const saved = await postUpdate(collectUpdateForm())
+    const id = saved.item && saved.item.id
+    if (!id) throw new Error('发布失败：服务器未返回公告编号')
+    await postUpdate({ action: 'publish', id })
+    resetUpdateForm()
+    setStatus(updStatus, '已发布：访客下次打开网站将弹出该公告', 'ok')
+  } catch (error) {
+    setStatus(updStatus, error.message, 'err')
+  }
+})
+
+document.getElementById('updReset').addEventListener('click', () => {
+  resetUpdateForm()
+  setStatus(updStatus, '')
+})
+
+updListEl.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-upd]')
+  if (!btn) return
+  const action = btn.getAttribute('data-upd')
+  const id = btn.getAttribute('data-id')
+  const item = updates.find((one) => one.id === id)
+  if (!item) return
+
+  if (action === 'edit') {
+    editingUpdate = id
+    document.getElementById('updVersion').value = item.version || ''
+    document.getElementById('updTitle').value = item.title || ''
+    document.getElementById('updContent').value = item.content || ''
+    document.getElementById('updSave').textContent = '保存修改'
+    setStatus(updStatus, '正在编辑 ' + id + '，改完请点「保存草稿」或「发布并弹窗」', 'ok')
+    document.getElementById('updTitle').focus()
+    return
+  }
+
+  try {
+    if (action === 'delete') {
+      if (!confirm('确认删除该更新公告？')) return
+      await postUpdate({ action: 'delete', id })
+      if (editingUpdate === id) resetUpdateForm()
+      setStatus(updStatus, '公告已删除', 'ok')
+    } else if (action === 'publish') {
+      await postUpdate({ action: 'publish', id })
+      setStatus(updStatus, '已发布，访客下次打开将弹窗（旧公告已自动停用）', 'ok')
+    } else if (action === 'unpublish') {
+      await postUpdate({ action: 'unpublish', id })
+      setStatus(updStatus, '已撤回发布，不再弹窗', 'ok')
+    }
+  } catch (error) {
+    setStatus(updStatus, error.message, 'err')
+  }
+})
+
 /* —— 站长信箱 —— */
 const inboxListEl = document.getElementById('inboxList')
 const inboxStatus = document.getElementById('inboxStatus')
@@ -851,6 +1037,147 @@ inboxListEl.addEventListener('click', async (event) => {
   }
 })
 
+// —— QSL 执照认证审核 ——
+const licList = document.getElementById('licList')
+const licStatus = document.getElementById('licStatus')
+const licFilter = document.getElementById('licFilter')
+let licItems = []
+
+function licStatusText(s) {
+  return { pending: '待审核', approved: '已通过', rejected: '已驳回', needs_more: '待补充', withdrawn: '已撤回' }[s] || s
+}
+
+async function loadLicenses() {
+  setStatus(licStatus, '读取中…')
+  const res = await fetch('/cw-sync/api/admin/qsl/licenses?status=' + encodeURIComponent(licFilter.value), { headers: headers() })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+  licItems = data.items || []
+  const c = data.counts || {}
+  document.getElementById('licMeta').textContent =
+    '待审 ' + (c.pending || 0) + ' · 待补 ' + (c.needs_more || 0) + ' · 通过 ' + (c.approved || 0) +
+    ' · 驳回 ' + (c.rejected || 0) + ' · 撤回 ' + (c.withdrawn || 0)
+  renderLicenses()
+  setStatus(licStatus, '已加载 ' + licItems.length + ' 条申请', 'ok')
+}
+
+function licCard(it) {
+  const id = esc(it.id)
+  const img = it.hasImage
+    ? '<img data-licimg="' + id + '" alt="执照原图" style="max-width:220px;max-height:150px;border:1px solid var(--line);border-radius:8px;margin:6px 0;display:block" />'
+    : '<div class="meta">原图已按策略删除</div>'
+  const meta =
+    '<div class="item__head"><b class="mono">' + esc(it.callsign) + '</b><span>' + licStatusText(it.status) + '</span>' +
+    '<span>' + fmtTime(it.submittedAt) + '</span>' +
+    (it.name ? '<span>' + esc(it.name) + '</span>' : '') + '</div>' +
+    '<div class="meta">证号 ' + esc(it.licenseNo) + ' · 类型 ' + esc(it.licenseType || 'other') +
+    (it.issuedBy ? ' · ' + esc(it.issuedBy) : '') + '</div>' +
+    '<div class="meta mono">UID ' + esc(it.uid || '—') + '</div>' + img
+  let ops = ''
+  if (it.status === 'pending') {
+    ops =
+      '<select data-lictype="' + id + '" style="height:32px">' +
+      ['A', 'B', 'C', 'M', 'other'].map((t) => '<option value="' + t + '"' + (it.licenseType === t ? ' selected' : '') + '>' + t + ' 类</option>').join('') +
+      '</select>' +
+      '<input data-licnote="' + id + '" maxlength="200" placeholder="审核备注（可选，用户可见）" style="flex:1;min-width:180px;height:32px" />' +
+      '<button class="primary" data-lic="approved" data-id="' + id + '">核验通过</button>' +
+      '<button data-lic="needs_more" data-id="' + id + '">要求补材料</button>' +
+      '<button class="danger" data-lic="rejected" data-id="' + id + '">驳回</button>'
+  } else if (it.status === 'approved') {
+    ops = '<input data-licnote="' + id + '" maxlength="200" placeholder="撤销原因（可选）" style="flex:1;min-width:180px;height:32px" />' +
+      '<button class="danger" data-lic="revoke" data-id="' + id + '">撤销认证</button>'
+  } else if (it.note) {
+    ops = '<div class="meta">审核备注：' + esc(it.note) + (it.reviewedAt ? '（' + fmtTime(it.reviewedAt) + '）' : '') + '</div>'
+  }
+  return '<div class="item' + (it.status === 'approved' ? '' : ' item--off') + '" data-liccard="' + id + '">' + meta +
+    '<div class="item__ops">' + ops + '</div></div>'
+}
+
+function renderLicenses() {
+  if (!licItems.length) {
+    licList.innerHTML = '<div class="meta">暂无记录</div>'
+    return
+  }
+  licList.innerHTML = licItems.map(licCard).join('')
+  licItems.forEach((it) => {
+    if (!it.hasImage) return
+    const img = licList.querySelector('img[data-licimg="' + it.id + '"]')
+    if (!img) return
+    fetch('/cw-sync/api/admin/qsl/licenses/' + encodeURIComponent(it.id) + '/image', { headers: headers() })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => { if (blob) img.src = URL.createObjectURL(blob) })
+      .catch(() => {})
+  })
+}
+
+licList.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-lic]')
+  if (!btn) return
+  const id = btn.getAttribute('data-id')
+  const decision = btn.getAttribute('data-lic')
+  const noteEl = licList.querySelector('[data-licnote="' + id + '"]')
+  const typeEl = licList.querySelector('[data-lictype="' + id + '"]')
+  const note = noteEl ? noteEl.value.trim() : ''
+  if ((decision === 'rejected' || decision === 'needs_more') && !note) {
+    return setStatus(licStatus, decision === 'rejected' ? '驳回时请填写原因（用户可见）' : '要求补充材料时请填写说明（用户可见）', 'err')
+  }
+  if (decision === 'revoke' && !confirm('确认撤销该用户的认证徽章？')) return
+  try {
+    const res = await fetch('/cw-sync/api/admin/qsl/licenses/' + encodeURIComponent(id) + '/review', {
+      method: 'POST',
+      headers: headers({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ decision, note, licenseType: typeEl ? typeEl.value : undefined })
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+    if (!res.ok || !data.ok) throw new Error(data.error || '审核失败')
+    setStatus(licStatus, '已处理：' + licStatusText(data.license.status), 'ok')
+    await loadLicenses()
+  } catch (error) {
+    setStatus(licStatus, error.message, 'err')
+  }
+})
+
+document.getElementById('refreshLic').addEventListener('click', () => {
+  loadLicenses().catch((error) => setStatus(licStatus, error.message, 'err'))
+})
+licFilter.addEventListener('change', () => {
+  loadLicenses().catch((error) => setStatus(licStatus, error.message, 'err'))
+})
+
+// 审计日志（只读，最近 200 条）
+const auditBox = document.getElementById('auditBox')
+const AUDIT_ACTION = {
+  submit: '用户提交', resubmit: '重新提交', withdraw: '用户撤回',
+  approved: '审核通过', rejected: '审核驳回', needs_more: '要求补材料',
+  revoke: '撤销认证', image_purged: '原图到期删除'
+}
+async function loadAudit() {
+  auditBox.hidden = false
+  auditBox.innerHTML = '<div class="meta">读取中…</div>'
+  const res = await fetch('/cw-sync/api/admin/qsl/audit?limit=200', { headers: headers() })
+  if (res.status === 401) throw new Error('登录已失效，请重新输入密码')
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) throw new Error(data.error || '读取失败')
+  if (!data.items.length) {
+    auditBox.innerHTML = '<div class="meta">暂无审计记录</div>'
+    return
+  }
+  auditBox.innerHTML =
+    '<div class="meta">最近 ' + data.items.length + ' 条（新→旧，文件 data/qsl/license-audit.log）</div>' +
+    data.items.map((it) => {
+      const t = new Date(it.at).toLocaleString('zh-CN', { hour12: false })
+      return '<div class="item"><div class="item__head"><b>' + esc(AUDIT_ACTION[it.action] || it.action || '?') + '</b>' +
+        '<span class="mono">' + esc(it.callsign || it.licenseId || '') + '</span><span>' + t + '</span></div>' +
+        (it.note ? '<div class="meta">备注：' + esc(it.note) + '</div>' : '') +
+        '<div class="meta mono">' + esc(it.uid || '') + (it.ip ? ' · IP ' + esc(it.ip) : '') + '</div></div>'
+    }).join('')
+}
+document.getElementById('refreshAudit').addEventListener('click', () => {
+  loadAudit().catch((error) => setStatus(licStatus, error.message, 'err'))
+})
+
 document.getElementById('logout').addEventListener('click', () => {
   adminToken = ''
   sessionStorage.removeItem('cw_admin_token')
@@ -864,7 +1191,9 @@ if (adminToken) {
     .then(() => loadOps())
     .then(() => loadUsers())
     .then(() => loadNotices().catch((error) => setStatus(noticeStatus, error.message, 'err')))
+    .then(() => loadUpdates().catch((error) => setStatus(updStatus, error.message, 'err')))
     .then(() => loadInbox().catch((error) => setStatus(inboxStatus, error.message, 'err')))
+    .then(() => loadLicenses().catch((error) => setStatus(licStatus, error.message, 'err')))
     .catch((error) => {
       setStatus(loginStatus, error.message, 'err')
       loginBox.style.display = ''

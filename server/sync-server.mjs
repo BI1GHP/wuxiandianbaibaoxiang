@@ -25,8 +25,13 @@
  *   GET  /api/admin/accounts     注册用户统计 + 列表（需 x-admin-token，q / page / size / sort）
  *   POST /api/admin/accounts/action  { action: 'setMember'|'resetPassword'|'disable'|'enable'|'delete', id }
  *   GET  /api/notices            站点公告（网站公告公开；会员公告需会员 Bearer）
+ *   GET  /api/updates            更新公告弹窗内容（公开，返回最新已发布一条）
+ *   GET  /api/logs               会员通联日志云端备份（需会员身份，x-account-token/Bearer）
+ *   POST /api/logs/sync          会员日志增量合并（records + deletedIds，按 updatedAt 合并）
  *   GET  /api/admin/notices      全部公告（需 x-admin-token）
  *   POST /api/admin/notices      { action: 'save'|'toggle'|'delete', id, text, scope, level, startAt, endAt }
+ *   GET  /api/admin/updates      全部更新公告（需 x-admin-token）
+ *   POST /api/admin/updates      { action: 'save'|'publish'|'unpublish'|'delete', id, title, content, version }
  *   POST /api/inbox/send         { name, contact, subject, content } 站长信箱来信，返回编号
  *   GET  /api/inbox/thread?id=INXXXXXX  凭编号查看回信
  *   GET  /api/admin/inbox        全部来信（需 x-admin-token）
@@ -42,7 +47,7 @@
  */
 import http from 'node:http'
 import net from 'node:net'
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto'
 import { mkdir, readdir, readFile, unlink, writeFile, stat, appendFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -610,6 +615,626 @@ function publicNotice(item) {
   }
 }
 
+// —— 更新公告弹窗：后台编写发布，前端按 id 仅弹一次 ——
+
+const UPDATES_FILE = path.join(DATA_DIR, 'updates.json')
+const UPDATE_TITLE_MAX = 100
+const UPDATE_CONTENT_MAX = 3000
+const UPDATE_VERSION_MAX = 30
+
+async function readUpdates() {
+  try {
+    const raw = JSON.parse(await readFile(UPDATES_FILE, 'utf8'))
+    return Array.isArray(raw?.items) ? raw.items : []
+  } catch {
+    return []
+  }
+}
+
+async function writeUpdates(items) {
+  await writeFile(UPDATES_FILE, JSON.stringify({ items, updatedAt: Date.now() }), {
+    encoding: 'utf8',
+    mode: 0o600
+  })
+}
+
+function publicUpdate(item) {
+  return {
+    id: String(item.id || ''),
+    title: String(item.title || ''),
+    content: String(item.content || ''),
+    version: String(item.version || ''),
+    publishedAt: Number(item.publishedAt) || Number(item.createdAt) || 0
+  }
+}
+
+/** 最新一条已发布公告（发布时旧公告自动停用，保证全局唯一） */
+function latestPublishedUpdate(items) {
+  return items
+    .filter((item) => item && item.enabled)
+    .sort((a, b) => (Number(b.publishedAt) || 0) - (Number(a.publishedAt) || 0))[0] || null
+}
+
+function sortUpdates(items) {
+  return items.sort((a, b) =>
+    (Number(b.publishedAt) || Number(b.createdAt) || 0) -
+    (Number(a.publishedAt) || Number(a.createdAt) || 0))
+}
+
+// —— 通联电子日志：会员云端备份（按账号隔离，按记录 updatedAt 合并） ——
+
+const LOGS_DIR = path.join(DATA_DIR, 'logs')
+const LOG_SYNC_BODY_MAX = 2 * 1024 * 1024
+const LOG_MAX_RECORDS = 5000
+const LOG_FIELD_MAX = 3000
+const LOG_TOMBSTONE_TTL = 30 * 24 * 3600 * 1000
+
+const LOG_STRING_FIELDS = [
+  'date', 'time', 'call', 'freq', 'mode', 'rstSent', 'rstRcvd',
+  'pwrSent', 'pwrRcvd', 'qth', 'rig', 'ant', 'wx', 'remark'
+]
+
+async function readLogBook(accountId) {
+  const file = path.join(LOGS_DIR, `${accountId}.json`)
+  try {
+    const raw = JSON.parse(await readFile(file, 'utf8'))
+    return {
+      items: Array.isArray(raw?.items) ? raw.items : [],
+      tombstones: Array.isArray(raw?.tombstones) ? raw.tombstones : [],
+      updatedAt: Number(raw?.updatedAt) || 0
+    }
+  } catch {
+    return { items: [], tombstones: [], updatedAt: 0 }
+  }
+}
+
+async function writeLogBook(accountId, book) {
+  await mkdir(LOGS_DIR, { recursive: true })
+  await writeFile(
+    path.join(LOGS_DIR, `${accountId}.json`),
+    JSON.stringify({
+      items: book.items,
+      tombstones: book.tombstones,
+      updatedAt: Date.now()
+    }),
+    { encoding: 'utf8', mode: 0o600 }
+  )
+}
+
+/** 清洗单条日志；非法 id 或呼号缺失返回 null */
+function sanitizeLogRecord(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = String(raw.id || '').trim()
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) return null
+  const record = { id, updatedAt: Number(raw.updatedAt) || 0 }
+  for (const field of LOG_STRING_FIELDS) {
+    record[field] = String(raw[field] ?? '').slice(0, LOG_FIELD_MAX)
+  }
+  if (!record.call) return null
+  record.qslSent = Boolean(raw.qslSent)
+  record.qslRcvd = Boolean(raw.qslRcvd)
+  record.deleted = Boolean(raw.deleted)
+  return record
+}
+
+/** 墓碑仅保留 30 天 */
+function pruneTombstones(tombstones) {
+  const cutoff = Date.now() - LOG_TOMBSTONE_TTL
+  return tombstones.filter((t) => Number(t?.updatedAt) > cutoff)
+}
+
+// —— 电子 QSL 卡片交换（资料 / 卡面 / 交换单 / 公开确认 / QRZ BYOK）——
+// 数据全部落在 data/qsl/ 子目录，不参与顶层 *.json 的过期清理。
+
+const QSL_DIR = path.join(DATA_DIR, 'qsl')
+const QSL_PROFILES_DIR = path.join(QSL_DIR, 'profiles')
+const QSL_EX_DIR = path.join(QSL_DIR, 'exchanges')
+const QSL_INBOX_DIR = path.join(QSL_DIR, 'inbox')
+const QSL_CARDS_DIR = path.join(QSL_DIR, 'cards')
+const QSL_MEDIA_DIR = path.join(QSL_DIR, 'media')
+const QSL_KEYS_DIR = path.join(QSL_DIR, 'keys')
+const QSL_LICENSE_DIR = path.join(QSL_DIR, 'licenses')
+const QSL_SECRET_FILE = path.join(QSL_DIR, 'secret.key')
+const QSL_TOKENS_FILE = path.join(QSL_DIR, 'tokens.json')
+const QSL_QRZ_CACHE_FILE = path.join(QSL_DIR, 'qrz-cache.json')
+const QSL_QSO_INDEX_FILE = path.join(QSL_DIR, 'qso-index.json')
+
+const QSL_CALL_RE = /^[A-Z0-9]{3,10}$/
+const QSL_GRID_RE = /^[A-Z0-9]{0,6}$/
+const QSL_TEMPLATE_IDS = new Set(['frog', 'classic', 'dark', 'minimal'])
+const QSL_CARD_MAX = 2 * 1024 * 1024
+const QSL_USER_QUOTA = 20 * 1024 * 1024
+const QSL_SEND_DAILY = 30
+const QSL_TOKEN_TTL_MS = 90 * 86_400_000
+const QSL_QRZ_CACHE_TTL = 24 * 3600_000
+
+for (const dir of [
+  QSL_DIR, QSL_PROFILES_DIR, QSL_EX_DIR, QSL_INBOX_DIR, QSL_CARDS_DIR,
+  QSL_MEDIA_DIR, QSL_KEYS_DIR, QSL_LICENSE_DIR
+]) {
+  await mkdir(dir, { recursive: true, mode: 0o700 }).catch(() => {})
+}
+
+function qslNormCall(raw) {
+  return String(raw || '').toUpperCase().trim().split('/')[0].replace(/[^A-Z0-9]/g, '')
+}
+function qslId(prefix) {
+  return prefix + randomBytes(12).toString('hex')
+}
+
+async function qslReadJson(file, fallback) {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+async function qslWriteJson(file, obj) {
+  await writeFile(file, JSON.stringify(obj), { encoding: 'utf8', mode: 0o600 })
+}
+
+function qslStr(value, max) {
+  return String(value ?? '').trim().slice(0, max)
+}
+
+/** 清洗并校验卡片资料；非法呼号返回 null */
+function sanitizeQslProfile(body, prev = null) {
+  prev = prev || {}
+  const callsign = qslNormCall(body?.callsign ?? prev.callsign)
+  if (!QSL_CALL_RE.test(callsign)) return null
+  const templateId = QSL_TEMPLATE_IDS.has(body?.templateId)
+    ? body.templateId
+    : (QSL_TEMPLATE_IDS.has(prev.templateId) ? prev.templateId : 'frog')
+  const cardId = /^qcard_[a-f0-9]{24}$/.test(String(body?.cardId || '')) ? body.cardId : ''
+  return {
+    callsign,
+    name: qslStr(body?.name ?? prev.name, 60),
+    qth: qslStr(body?.qth ?? prev.qth, 80),
+    grid: qslStr(body?.grid ?? prev.grid, 8).toUpperCase(),
+    rig: qslStr(body?.rig ?? prev.rig, 60),
+    antenna: qslStr(body?.antenna ?? prev.antenna, 60),
+    slogan: qslStr(body?.slogan ?? prev.slogan, 120),
+    publicCard: Boolean(body?.publicCard ?? prev.publicCard),
+    templateId,
+    cardId,
+    // 认证徽章只能由审核流写入，用户资料编辑不可篡改
+    verified: Boolean(prev.verified),
+    verifiedType: prev.verified ? (prev.verifiedType || '') : '',
+    verifiedAt: Number(prev.verifiedAt) || 0,
+    updatedAt: Date.now()
+  }
+}
+
+async function readQslProfile(uid) {
+  if (!uid) return null
+  return qslReadJson(path.join(QSL_PROFILES_DIR, `${uid}.json`), null)
+}
+async function writeQslProfile(uid, profile) {
+  await qslWriteJson(path.join(QSL_PROFILES_DIR, `${uid}.json`), profile)
+}
+
+/** 按呼号找资料（用于站内投递 / 公开主页） */
+async function findQslProfileByCall(call) {
+  const target = qslNormCall(call)
+  if (!target) return null
+  let names = []
+  try {
+    names = await readdir(QSL_PROFILES_DIR)
+  } catch {
+    return null
+  }
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue
+    const p = await qslReadJson(path.join(QSL_PROFILES_DIR, name), null)
+    if (p && qslNormCall(p.callsign) === target) return { uid: name.slice(0, -5), ...p }
+  }
+  return null
+}
+
+/** 公开资料字段（不暴露任何隐私字段） */
+function qslPublicProfile(p) {
+  if (!p) return null
+  return {
+    callsign: p.callsign,
+    name: p.name,
+    qth: p.qth,
+    grid: p.grid,
+    rig: p.rig,
+    antenna: p.antenna,
+    slogan: p.slogan,
+    templateId: p.templateId,
+    verified: Boolean(p.verified),
+    verifiedType: p.verified ? (p.verifiedType || '') : ''
+  }
+}
+
+async function readQslCard(cardId) {
+  if (!/^qcard_[a-f0-9]{24}$/.test(String(cardId || ''))) return null
+  return qslReadJson(path.join(QSL_CARDS_DIR, `${cardId}.json`), null)
+}
+
+/** 用户媒体目录总字节数 */
+async function qslUserMediaSize(uid) {
+  const dir = path.join(QSL_MEDIA_DIR, uid)
+  let total = 0
+  let names = []
+  try {
+    names = await readdir(dir)
+  } catch {
+    return { total: 0, count: 0 }
+  }
+  for (const name of names) {
+    try {
+      const st = await stat(path.join(dir, name))
+      if (st.isFile()) total += st.size
+    } catch {}
+  }
+  return { total, count: names.length }
+}
+
+function sniffImage(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return ''
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg'
+  if (buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp'
+  return ''
+}
+
+function readRawBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > maxBytes) {
+        reject(new Error('图片过大'))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks)))
+    req.on('error', reject)
+  })
+}
+
+// —— 交换单 ——
+async function readExchange(id) {
+  if (!/^qex_[a-f0-9]{24}$/.test(String(id || ''))) return null
+  return qslReadJson(path.join(QSL_EX_DIR, `${id}.json`), null)
+}
+async function writeExchange(ex) {
+  await qslWriteJson(path.join(QSL_EX_DIR, `${ex.id}.json`), ex)
+}
+
+async function readInboxIndex(uid) {
+  return qslReadJson(path.join(QSL_INBOX_DIR, `${uid}.json`), { incoming: [], outgoing: [] })
+}
+async function writeInboxIndex(uid, idx) {
+  await qslWriteJson(path.join(QSL_INBOX_DIR, `${uid}.json`), idx)
+}
+
+async function readTokenIndex() {
+  return qslReadJson(QSL_TOKENS_FILE, {})
+}
+async function writeTokenIndex(idx) {
+  await qslWriteJson(QSL_TOKENS_FILE, idx)
+}
+
+async function readQsoIndex() {
+  return qslReadJson(QSL_QSO_INDEX_FILE, {})
+}
+async function writeQsoIndex(idx) {
+  await qslWriteJson(QSL_QSO_INDEX_FILE, idx)
+}
+
+function qslSanitizeQso(body) {
+  const b = body && typeof body === 'object' ? body : {}
+  return {
+    toCall: qslNormCall(b.toCall),
+    date: qslStr(b.date, 12),
+    time: qslStr(b.time, 8),
+    freq: qslStr(b.freq, 16),
+    band: qslStr(b.band, 12),
+    mode: qslStr(b.mode, 20),
+    rstSent: qslStr(b.rstSent, 8),
+    rstRcvd: qslStr(b.rstRcvd, 8),
+    qth: qslStr(b.qth, 80),
+    country: qslStr(b.country, 60)
+  }
+}
+
+/** 交换单对外摘要 */
+function exchangeSummary(ex) {
+  if (!ex) return null
+  return {
+    id: ex.id,
+    qsoId: ex.qsoId || '',
+    fromCall: ex.fromCall,
+    toCall: ex.toCall,
+    toUserId: ex.toUserId || '',
+    channel: ex.channel,
+    status: ex.status,
+    cardId: ex.cardId,
+    qso: ex.qso,
+    recipient: ex.recipient || null,
+    hasToken: Boolean(ex.tokenHash),
+    createdAt: ex.createdAt,
+    confirmedAt: ex.confirmedAt || 0,
+    declinedAt: ex.declinedAt || 0,
+    incomingReadAt: ex.incomingReadAt || 0
+  }
+}
+
+/** 收件箱列表（含未读数） */
+async function listForUser(uid) {
+  const idx = await readInboxIndex(uid)
+  const ids = [...(idx.incoming || []), ...(idx.outgoing || [])]
+  const seen = new Set()
+  const items = []
+  for (const id of ids) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const ex = await readExchange(id)
+    if (!ex) continue
+    items.push(exchangeSummary(ex))
+  }
+  items.sort((a, b) => b.createdAt - a.createdAt)
+  const unread = items.filter((e) => e.status === 'sent' && !e.incomingReadAt && e.toUserId === uid).length
+  return { items: items.slice(0, 200), unread }
+}
+
+/** 仅当云端日志簿已存在时联动 QSL 标志（不替非会员创建云端日志） */
+async function touchLogQsl(uid, qsoId, field, value) {
+  if (!uid || !qsoId) return
+  const file = path.join(LOGS_DIR, `${uid}.json`)
+  let book
+  try {
+    book = JSON.parse(await readFile(file, 'utf8'))
+  } catch {
+    return
+  }
+  if (!Array.isArray(book.items)) return
+  let changed = false
+  for (const r of book.items) {
+    if (r.id === qsoId && r[field] !== value) {
+      r[field] = value
+      r.updatedAt = Math.max(Number(r.updatedAt) || 0, Date.now())
+      changed = true
+    }
+  }
+  if (changed) await writeLogBook(uid, book)
+}
+
+// —— QRZ BYOK：AES-256-GCM 加密存储用户自己的凭据 ——
+let qslSecretCache = null
+async function qslSecret() {
+  if (qslSecretCache) return qslSecretCache
+  try {
+    const raw = await readFile(QSL_SECRET_FILE)
+    qslSecretCache = Buffer.from(raw.toString('hex'), 'hex')
+  } catch {
+    const key = randomBytes(32)
+    await writeFile(QSL_SECRET_FILE, key.toString('hex'), { encoding: 'utf8', mode: 0o600 })
+    qslSecretCache = key
+  }
+  return qslSecretCache
+}
+function qslEncrypt(obj, key) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const data = Buffer.concat([cipher.update(JSON.stringify(obj), 'utf8'), cipher.final()])
+  return `${iv.toString('base64')}.${cipher.getAuthTag().toString('base64')}.${data.toString('base64')}`
+}
+function qslDecrypt(text, key) {
+  const [ivB64, tagB64, dataB64] = String(text).split('.')
+  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64'))
+  decipher.setAuthTag(Buffer.from(tagB64, 'base64'))
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64')), decipher.final()]).toString('utf8'))
+}
+async function readQrzKey(uid) {
+  const rec = await qslReadJson(path.join(QSL_KEYS_DIR, `${uid}.json`), null)
+  if (!rec?.enc) return null
+  try {
+    return qslDecrypt(rec.enc, await qslSecret())
+  } catch {
+    return null
+  }
+}
+
+function xmlTag(xml, tag) {
+  const m = xml.match(new RegExp(`<${tag}[^>]*>([^<]*)</${tag}>`))
+  return m ? m[1].trim() : ''
+}
+
+/** 调用 QRZ.com XML API（用户自己的订阅凭据），成功结果缓存 24h */
+async function qrzComLookup(username, password, call) {
+  const cache = await qslReadJson(QSL_QRZ_CACHE_FILE, {})
+  const cached = cache[call]
+  if (cached && Date.now() - Number(cached.at) < QSL_QRZ_CACHE_TTL) return cached.data
+  const url = `https://xmldata.qrz.com/xml/current/?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}&agent=HAMTOOL`
+  const resp = await fetch(url, { signal: AbortSignal.timeout(8000) })
+  const xml = await resp.text()
+  const valid = xmlTag(xml, 'Valid')
+  if (valid !== 'true') {
+    const error = xmlTag(xml, 'Error') || 'QRZ 查询失败，请检查账号订阅状态'
+    return { error }
+  }
+  const data = {
+    call: qslNormCall(xmlTag(xml, 'call') || call),
+    country: xmlTag(xml, 'country'),
+    lat: xmlTag(xml, 'lat'),
+    lon: xmlTag(xml, 'lon'),
+    grid: xmlTag(xml, 'grid'),
+    fname: xmlTag(xml, 'fname'),
+    name: xmlTag(xml, 'name'),
+    addr1: xmlTag(xml, 'addr1'),
+    addr2: xmlTag(xml, 'addr2'),
+    zip: xmlTag(xml, 'zip'),
+    email: xmlTag(xml, 'email'),
+    qsl: xmlTag(xml, 'qsl')
+  }
+  cache[call] = { at: Date.now(), data }
+  await qslWriteJson(QSL_QRZ_CACHE_FILE, cache).catch(() => {})
+  return data
+}
+
+// —— 执照认证（人工审核状态机；后端强制门禁，前端隐藏入口无效）——
+const QSL_LICENSE_RE = /^[A-Z0-9]{4,24}$/
+const QSL_LICENSE_STATUS = new Set(['pending', 'approved', 'rejected', 'needs_more', 'withdrawn'])
+/** 审核完成后原图保留 30 天再删；待审核图片 7 天未提交清理 */
+const QSL_LICENSE_IMAGE_KEEP_MS = 30 * 86_400_000
+const QSL_LICENSE_TMP_TTL_MS = 7 * 86_400_000
+const QSL_LICENSE_TYPES = new Set(['A', 'B', 'C', 'M', 'other'])
+
+function qslLicenseFile(uid) {
+  return path.join(QSL_LICENSE_DIR, `${uid}.json`)
+}
+async function readLicense(uid) {
+  if (!uid) return null
+  return qslReadJson(qslLicenseFile(uid), null)
+}
+async function writeLicense(rec) {
+  await qslWriteJson(qslLicenseFile(rec.uid), rec)
+}
+/** 管理员按申请 ID 查找（记录按 uid 一文件，数据量小可扫描） */
+async function findLicenseById(id) {
+  if (!/^qlic_[a-f0-9]{24}$/.test(String(id || ''))) return null
+  let names = []
+  try {
+    names = await readdir(QSL_LICENSE_DIR)
+  } catch {
+    return null
+  }
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue
+    const rec = await qslReadJson(path.join(QSL_LICENSE_DIR, name), null)
+    if (rec?.id === id) return rec
+  }
+  return null
+}
+
+/** 证号归一化用于唯一性比对（去空格/连字符，大写） */
+function qslLicenseNoKey(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
+/** 按证号查找其他用户的有效申请（pending/approved/needs_more），防止一证多号 */
+async function findLicenseByNo(licenseNo, exceptUid = '') {
+  const key = qslLicenseNoKey(licenseNo)
+  if (!key) return null
+  let names = []
+  try {
+    names = await readdir(QSL_LICENSE_DIR)
+  } catch {
+    return null
+  }
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue
+    const rec = await qslReadJson(path.join(QSL_LICENSE_DIR, name), null)
+    if (!rec || rec.uid === exceptUid) continue
+    if (!['pending', 'approved', 'needs_more'].includes(rec.status)) continue
+    if (qslLicenseNoKey(rec.licenseNo) === key) return rec
+  }
+  return null
+}
+
+function licenseMimeOf(file) {
+  const ext = path.extname(String(file || '')).toLowerCase()
+  if (ext === '.png') return 'image/png'
+  if (ext === '.webp') return 'image/webp'
+  return 'image/jpeg'
+}
+
+function qslLicenseView(rec, { includeImageMeta = false, includeUid = false } = {}) {
+  if (!rec) return null
+  const out = {
+    id: rec.id,
+    callsign: rec.callsign,
+    name: rec.name,
+    licenseNo: rec.licenseNo,
+    licenseType: rec.licenseType,
+    issuedBy: rec.issuedBy,
+    status: rec.status,
+    note: rec.note || '',
+    submittedAt: rec.submittedAt,
+    reviewedAt: rec.reviewedAt || 0,
+    reviewedByName: rec.reviewedByName || '',
+    imageDeleted: Boolean(rec.imageDeleted),
+    hasImage: Boolean(rec.image) && !rec.imageDeleted,
+    history: rec.history || []
+  }
+  if (includeImageMeta) out.image = rec.image
+  if (includeUid) out.uid = rec.uid
+  return out
+}
+
+function appendLicenseAudit(entry) {
+  const line = JSON.stringify({ at: Date.now(), ...entry })
+  return appendFile(path.join(QSL_DIR, 'license-audit.log'), line + '\n', { mode: 0o600 }).catch(() => {})
+}
+
+/** 读取审计日志最后 N 行（管理员查询；日志只追加，读尾部即可） */
+async function readLicenseAudit(limit = 200) {
+  let raw
+  try {
+    raw = await readFile(path.join(QSL_DIR, 'license-audit.log'), 'utf8')
+  } catch {
+    return []
+  }
+  const lines = raw.split('\n').filter(Boolean).slice(-limit)
+  return lines.map((line) => {
+    try {
+      return JSON.parse(line)
+    } catch {
+      return { raw: line }
+    }
+  }).reverse()
+}
+
+/** 审核结论 → 资料认证徽章（后端唯一门禁点） */
+async function applyLicenseVerdict(uid, approved, licenseType) {
+  const profile = await readQslProfile(uid)
+  if (!profile) return
+  profile.verified = approved
+  profile.verifiedType = approved ? (QSL_LICENSE_TYPES.has(licenseType) ? licenseType : '') : ''
+  profile.verifiedAt = approved ? Date.now() : 0
+  await writeQslProfile(uid, profile)
+}
+
+/** 清理到期执照原图与孤儿临时图；元数据保留（imageDeleted=true） */
+async function sweepLicenseImages() {
+  let files = []
+  try {
+    files = await readdir(QSL_LICENSE_DIR)
+  } catch {
+    return
+  }
+  const now = Date.now()
+  for (const name of files) {
+    if (!name.endsWith('.json')) continue
+    const rec = await qslReadJson(path.join(QSL_LICENSE_DIR, name), null)
+    if (!rec) continue
+    if (rec.image && !rec.imageDeleted && rec.imageDeleteAt && Number(rec.imageDeleteAt) < now) {
+      await unlink(path.join(QSL_LICENSE_DIR, rec.image)).catch(() => {})
+      rec.imageDeleted = true
+      rec.image = ''
+      rec.history.push({ at: now, action: 'image_purged' })
+      await writeLicense(rec)
+    }
+  }
+  // 孤儿临时图（未提交的上传）
+  for (const name of files) {
+    if (!/\.(jpe?g|png|webp)$/i.test(name)) continue
+    const st = await stat(path.join(QSL_LICENSE_DIR, name)).catch(() => null)
+    if (st && now - st.mtimeMs > QSL_LICENSE_TMP_TTL_MS) {
+      await unlink(path.join(QSL_LICENSE_DIR, name)).catch(() => {})
+    }
+  }
+}
+setInterval(() => { sweepLicenseImages().catch(() => {}) }, 6 * 3600_000).unref()
+sweepLicenseImages().catch(() => {})
+
 // —— 站长信箱：用户来信 + 后台回信 ——
 
 const INBOX_FILE = path.join(DATA_DIR, 'inbox.json')
@@ -761,13 +1386,13 @@ function send(res, status, body) {
   res.end(typeof body === 'string' ? body : JSON.stringify(body))
 }
 
-function readBody(req) {
+function readBody(req, maxBytes = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks = []
     req.on('data', (chunk) => {
       size += chunk.length
-      if (size > MAX_BODY) {
+      if (size > maxBytes) {
         reject(new Error('请求体过大'))
         req.destroy()
         return
@@ -790,6 +1415,11 @@ const MIME = {
 
 async function serveStatic(res, pathname) {
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '')
+  // 备份/隐藏文件（*.bak、.bak-*、.DS_Store 等）一律不通过 HTTP 提供，避免暴露历史配置与服务器地址
+  const baseName = path.basename(rel)
+  if (baseName.startsWith('.') || /\.bak(\.|$|-|_)/i.test(baseName)) {
+    return send(res, 404, { ok: false, error: 'not found' })
+  }
   const file = path.join(PUBLIC_DIR, rel)
   if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, { ok: false, error: 'forbidden' })
   try {
@@ -2038,6 +2668,43 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, service: 'cw-sync', time: Date.now() })
     }
 
+    // ---------- APP 官网更新清单：读取下载站 latest.json，映射为 UpdateManager 约定字段 ----------
+    if (pathname === '/api/app/latest' && req.method === 'GET') {
+      const candidates = [
+        process.env.LATEST_JSON,
+        '/opt/hma-web/web/download/latest.json',
+        path.join(HERE, '..', 'hma-web', 'web', 'download', 'latest.json')
+      ].filter(Boolean)
+      let raw = null
+      for (const file of candidates) {
+        try { raw = await readFile(file, 'utf8'); break } catch { /* 尝试下一个路径 */ }
+      }
+      if (raw === null) return send(res, 404, { ok: false, error: 'latest.json 不存在' })
+      let meta
+      try { meta = JSON.parse(raw) } catch { return send(res, 500, { ok: false, error: 'latest.json 解析失败' }) }
+      const tag = String(meta.tag || meta.version || '').trim()
+      if (!tag) return send(res, 500, { ok: false, error: 'latest.json 缺少版本号' })
+      const nums = (tag.match(/\d+/g) || []).map(Number)
+      const versionCode = nums.length >= 3
+        ? nums[0] * 1000 + nums[1] * 100 + Math.min(nums[2], 99)
+        : nums.length === 2 ? nums[0] * 100 + Math.min(nums[1], 99) : (nums[0] || 0)
+      const host = req.headers.host || '82.156.226.104'
+      const apkPath = String(meta.url || '/download/latest.apk')
+      const apkUrl = /^https?:\/\//i.test(apkPath) ? apkPath : `http://${host}${apkPath}`
+      return send(res, 200, {
+        ok: true,
+        versionName: tag,
+        versionCode,
+        apkUrl,
+        size: Number(meta.size) || 0,
+        sha256: String(meta.sha256 || ''),
+        notes: String(meta.notes || ''),
+        title: String(meta.title || ''),
+        updatedAt: meta.updatedAtText || '',
+        htmlUrl: `http://${host}/download/`
+      })
+    }
+
     // ---------- APP 下载入口：先记一条下载记录，再 302 到真实 APK ----------
     if (pathname === '/download/latest' && (req.method === 'GET' || req.method === 'HEAD')) {
       const ver = String(url.searchParams.get('v') || '').slice(0, 24)
@@ -2761,6 +3428,14 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, isMember, site, member, time: stamp })
     }
 
+    // —— 更新公告弹窗：返回最新一条已发布公告（无则 null） ——
+    if (pathname === '/api/updates' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const items = await readUpdates()
+      const latest = latestPublishedUpdate(items)
+      return send(res, 200, { ok: true, update: latest ? publicUpdate(latest) : null, time: Date.now() })
+    }
+
     // —— 站长信箱：用户来信 ——
     if (pathname === '/api/inbox/send' && req.method === 'POST') {
       if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
@@ -3086,6 +3761,178 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, items })
     }
 
+    // —— 后台：更新公告弹窗管理 ——
+    if (pathname === '/api/admin/updates' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const items = (await readUpdates()).sort(
+        (a, b) => (Number(b.publishedAt) || Number(b.createdAt) || 0) -
+                  (Number(a.publishedAt) || Number(a.createdAt) || 0)
+      )
+      return send(res, 200, { ok: true, items, time: Date.now() })
+    }
+
+    if (pathname === '/api/admin/updates' && req.method === 'POST') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const raw = await readBody(req)
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+
+      const items = await readUpdates()
+      const action = String(body?.action || 'save')
+      const id = String(body?.id || '')
+      const target = id ? items.find((item) => item.id === id) : null
+      if (id && !target && action !== 'delete') {
+        return send(res, 404, { ok: false, error: '更新公告不存在' })
+      }
+
+      if (action === 'delete') {
+        const left = items.filter((item) => item.id !== id)
+        await writeUpdates(left)
+        return send(res, 200, { ok: true, items: sortUpdates(left) })
+      }
+
+      if (action === 'publish' || action === 'unpublish') {
+        if (!target) return send(res, 404, { ok: false, error: '更新公告不存在' })
+        if (action === 'publish') {
+          // 全局仅保留一条已发布：旧公告自动停用
+          for (const item of items) item.enabled = false
+          target.enabled = true
+          if (!target.publishedAt) target.publishedAt = Date.now()
+          target.updatedAt = Date.now()
+        } else {
+          target.enabled = false
+          target.updatedAt = Date.now()
+        }
+        await writeUpdates(items)
+        return send(res, 200, { ok: true, items: sortUpdates(items) })
+      }
+
+      // save：新建或更新草稿 / 已发布内容
+      const title = String(body?.title || '').trim()
+      const content = String(body?.content || '').trim()
+      const version = String(body?.version || '').trim()
+      if (!title) return send(res, 400, { ok: false, error: '公告标题不能为空' })
+      if (title.length > UPDATE_TITLE_MAX) return send(res, 400, { ok: false, error: `标题最多 ${UPDATE_TITLE_MAX} 字` })
+      if (!content) return send(res, 400, { ok: false, error: '公告内容不能为空' })
+      if (content.length > UPDATE_CONTENT_MAX) return send(res, 400, { ok: false, error: `内容最多 ${UPDATE_CONTENT_MAX} 字` })
+      if (version.length > UPDATE_VERSION_MAX) return send(res, 400, { ok: false, error: `版本标签最多 ${UPDATE_VERSION_MAX} 字` })
+
+      let saved
+      if (target) {
+        Object.assign(target, { title, content, version, updatedAt: Date.now() })
+        saved = target
+      } else {
+        const now = Date.now()
+        saved = {
+          id: 'U' + randomBytes(5).toString('hex').toUpperCase(),
+          title,
+          content,
+          version,
+          enabled: false,
+          publishedAt: 0,
+          createdAt: now,
+          updatedAt: now
+        }
+        items.push(saved)
+      }
+      await writeUpdates(items)
+      return send(res, 200, { ok: true, items: sortUpdates(items), item: saved })
+    }
+
+    // —— 通联电子日志：会员云端备份与多端合并 ——
+    if (pathname === '/api/logs' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      if (!(Number(identity.memberUntil) > Date.now())) {
+        return send(res, 403, { ok: false, code: 'member_required', error: '通联日志云备份为会员功能，非会员可使用本地备份与导出' })
+      }
+      const book = await readLogBook(identity.id)
+      return send(res, 200, {
+        ok: true,
+        items: book.items.filter((item) => !item.deleted),
+        tombstones: pruneTombstones(book.tombstones),
+        updatedAt: book.updatedAt
+      })
+    }
+
+    if (pathname === '/api/logs/sync' && req.method === 'POST') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      if (!(Number(identity.memberUntil) > Date.now())) {
+        return send(res, 403, { ok: false, code: 'member_required', error: '通联日志云备份为会员功能，非会员可使用本地备份与导出' })
+      }
+
+      let raw
+      try {
+        raw = await readBody(req, LOG_SYNC_BODY_MAX)
+      } catch {
+        return send(res, 413, { ok: false, error: '日志数据过大，请分批同步（单次最多 5000 条）' })
+      }
+      let body
+      try {
+        body = JSON.parse(raw)
+      } catch {
+        return send(res, 400, { ok: false, error: 'JSON 格式错误' })
+      }
+
+      const incoming = Array.isArray(body?.records) ? body.records : []
+      if (incoming.length > LOG_MAX_RECORDS) {
+        return send(res, 400, { ok: false, error: `单次最多同步 ${LOG_MAX_RECORDS} 条日志` })
+      }
+
+      const book = await readLogBook(identity.id)
+      const itemMap = new Map(book.items.map((item) => [item.id, item]))
+      const tombMap = new Map(book.tombstones.map((t) => [t.id, t]))
+
+      for (const rawRecord of incoming) {
+        const record = sanitizeLogRecord(rawRecord)
+        if (!record) continue
+        const prev = itemMap.get(record.id)
+        const prevTomb = tombMap.get(record.id)
+        const prevAt = Math.max(Number(prev?.updatedAt) || 0, Number(prevTomb?.updatedAt) || 0)
+        if (record.updatedAt < prevAt) continue // 旧版本不覆盖新版本
+        if (record.deleted) {
+          tombMap.set(record.id, { id: record.id, updatedAt: record.updatedAt })
+          itemMap.delete(record.id)
+        } else {
+          record.deleted = false
+          itemMap.set(record.id, record)
+          tombMap.delete(record.id)
+        }
+      }
+
+      const deletedIds = Array.isArray(body?.deletedIds) ? body.deletedIds : []
+      for (const rawId of deletedIds) {
+        const id = String(rawId || '').trim()
+        if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) continue
+        const now = Date.now()
+        const prevTomb = tombMap.get(id)
+        if (!prevTomb || now > Number(prevTomb.updatedAt)) tombMap.set(id, { id, updatedAt: now })
+        itemMap.delete(id)
+      }
+
+      const items = [...itemMap.values()]
+      if (items.length > LOG_MAX_RECORDS) {
+        return send(res, 400, { ok: false, error: `云端日志超过 ${LOG_MAX_RECORDS} 条上限，请先导出备份后清理` })
+      }
+      book.items = items
+      book.tombstones = pruneTombstones([...tombMap.values()])
+      await writeLogBook(identity.id, book)
+
+      return send(res, 200, {
+        ok: true,
+        items: book.items.filter((item) => !item.deleted),
+        tombstones: book.tombstones,
+        updatedAt: book.updatedAt
+      })
+    }
+
     // —— 后台：站长信箱 ——
     /** 站长邮箱统一返回体：按时间倒序 + 未读 / 待处理计数 */
     function inboxSummary(items) {
@@ -3304,6 +4151,641 @@ const server = http.createServer(async (req, res) => {
       }
       await writeCodes(codes)
       return send(res, 200, { ok: true, days, codes: created })
+    }
+
+    // —— 电子 QSL 卡片交换 ——
+    // 媒体接口支持 ?access_token= 以便 <img> 标签携带登录态
+    const qslMediaToken = url.searchParams.get('access_token')
+    if (qslMediaToken && !bearerOf(req)) req.headers.authorization = `Bearer ${qslMediaToken}`
+
+    if (pathname === '/api/qsl/profile' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const profile = await readQslProfile(identity.id)
+      const key = await readQrzKey(identity.id)
+      return send(res, 200, { ok: true, profile, qrzConfigured: Boolean(key) })
+    }
+
+    if (pathname === '/api/qsl/profile' && req.method === 'PUT') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 64 * 1024))
+      } catch {
+        return send(res, 400, { ok: false, error: '请求格式错误' })
+      }
+      const prev = await readQslProfile(identity.id)
+      const profile = sanitizeQslProfile(body, prev)
+      if (!profile) return send(res, 400, { ok: false, error: '呼号格式不正确（3–10 位字母数字）' })
+      if (profile.cardId) {
+        const card = await readQslCard(profile.cardId)
+        if (!card || card.owner !== identity.id) profile.cardId = ''
+      }
+      const clash = await findQslProfileByCall(profile.callsign)
+      if (clash && clash.uid !== identity.id) {
+        return send(res, 409, { ok: false, code: 'call_taken', error: '该呼号已被其他用户登记' })
+      }
+      await writeQslProfile(identity.id, profile)
+      return send(res, 200, { ok: true, profile })
+    }
+
+    if (pathname === '/api/qsl/card' && req.method === 'POST') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const profile = await readQslProfile(identity.id)
+      if (!profile) return send(res, 400, { ok: false, error: '请先保存本台呼号资料' })
+      let buf
+      try {
+        buf = await readRawBody(req, QSL_CARD_MAX)
+      } catch {
+        return send(res, 413, { ok: false, error: '卡片图片不能超过 2MB' })
+      }
+      const mime = sniffImage(buf)
+      if (!mime) return send(res, 400, { ok: false, error: '仅支持 JPG / PNG / WebP 图片' })
+      const usage = await qslUserMediaSize(identity.id)
+      if (usage.total + buf.length > QSL_USER_QUOTA) {
+        return send(res, 413, { ok: false, error: '卡片空间已达 20MB 上限，请删除旧卡片后再上传' })
+      }
+      const cardId = qslId('qcard_')
+      const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg'
+      const fileName = `${cardId}.${ext}`
+      await mkdir(path.join(QSL_MEDIA_DIR, identity.id), { recursive: true, mode: 0o700 })
+      await writeFile(path.join(QSL_MEDIA_DIR, identity.id, fileName), buf, { mode: 0o600 })
+      await qslWriteJson(path.join(QSL_CARDS_DIR, `${cardId}.json`), {
+        id: cardId, owner: identity.id, file: fileName, mime, bytes: buf.length, createdAt: Date.now()
+      })
+      return send(res, 200, {
+        ok: true,
+        cardId,
+        url: `/cw-sync/api/qsl/media/${cardId}`
+      })
+    }
+
+    if (pathname.startsWith('/api/qsl/media/') && req.method === 'GET') {
+      const cardId = pathname.slice('/api/qsl/media/'.length).split('/')[0]
+      const card = await readQslCard(cardId)
+      if (!card) return send(res, 404, { ok: false, error: '图片不存在' })
+      const identity = await identityFromRequest(req)
+      let allowed = Boolean(identity && identity.id === card.owner)
+      if (!allowed && identity) {
+        const idx = await readInboxIndex(identity.id)
+        const ids = [...(idx.incoming || []), ...(idx.outgoing || [])]
+        for (const exId of ids) {
+          const ex = await readExchange(exId)
+          if (ex && ex.cardId === cardId) { allowed = true; break }
+        }
+      }
+      if (!allowed) {
+        const token = String(url.searchParams.get('token') || '')
+        if (token) {
+          const tokenIndex = await readTokenIndex()
+          const hit = tokenIndex[hashToken(token)]
+          const ex = hit ? await readExchange(hit.id) : null
+          if (ex && ex.cardId === cardId && Number(ex.tokenExpiresAt || 0) > Date.now()) allowed = true
+        }
+      }
+      if (!allowed) {
+        const ownerProfile = await readQslProfile(card.owner)
+        if (ownerProfile?.publicCard && ownerProfile.cardId === cardId) allowed = true
+      }
+      if (!allowed) return send(res, 403, { ok: false, error: '无权查看该卡片' })
+      const file = path.join(QSL_MEDIA_DIR, card.owner, card.file)
+      if (!file.startsWith(QSL_MEDIA_DIR)) return send(res, 403, { ok: false, error: 'forbidden' })
+      let data
+      try {
+        data = await readFile(file)
+      } catch {
+        return send(res, 404, { ok: false, error: '图片不存在' })
+      }
+      res.writeHead(200, {
+        'content-type': card.mime || 'image/jpeg',
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, max-age=300',
+        ...CORS
+      })
+      return res.end(data)
+    }
+
+    if (pathname === '/api/qsl/lookup' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const call = qslNormCall(url.searchParams.get('call') || '')
+      if (!QSL_CALL_RE.test(call)) return send(res, 400, { ok: false, error: '呼号格式不正确' })
+      const local = await findQslProfileByCall(call)
+      const result = { local: local ? qslPublicProfile(local) : null }
+      const provider = url.searchParams.get('provider') || ''
+      if (provider === 'qrzcom') {
+        const cred = await readQrzKey(identity.id)
+        if (!cred) return send(res, 400, { ok: false, code: 'no_key', error: '尚未填写 QRZ 订阅凭据' })
+        try {
+          result.qrz = await qrzComLookup(cred.username, cred.password, call)
+        } catch {
+          result.qrz = { error: 'QRZ 服务暂时不可用，请稍后再试' }
+        }
+      }
+      return send(res, 200, { ok: true, ...result })
+    }
+
+    if (pathname === '/api/qsl/qrz-key' && req.method === 'PUT') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 16 * 1024))
+      } catch {
+        return send(res, 400, { ok: false, error: '请求格式错误' })
+      }
+      const username = qslStr(body?.username, 64)
+      const password = String(body?.password || '').slice(0, 128)
+      if (!username && !password) {
+        await unlink(path.join(QSL_KEYS_DIR, `${identity.id}.json`)).catch(() => {})
+        return send(res, 200, { ok: true, qrzConfigured: false })
+      }
+      if (!username || !password) return send(res, 400, { ok: false, error: '请同时填写 QRZ 用户名与密码' })
+      const enc = qslEncrypt({ username, password }, await qslSecret())
+      await qslWriteJson(path.join(QSL_KEYS_DIR, `${identity.id}.json`), { enc, updatedAt: Date.now() })
+      return send(res, 200, { ok: true, qrzConfigured: true })
+    }
+
+    if (pathname === '/api/qsl/send' && req.method === 'POST') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const profile = await readQslProfile(identity.id)
+      if (!profile?.callsign) return send(res, 400, { ok: false, error: '请先保存本台呼号资料' })
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 64 * 1024))
+      } catch {
+        return send(res, 400, { ok: false, error: '请求格式错误' })
+      }
+      const toCall = qslNormCall(body?.toCall)
+      if (!QSL_CALL_RE.test(toCall)) return send(res, 400, { ok: false, error: '对方呼号格式不正确' })
+      const cardId = String(body?.cardId || '')
+      const card = await readQslCard(cardId)
+      if (!card || card.owner !== identity.id) return send(res, 400, { ok: false, error: '请先上传卡片图片' })
+      const qsoId = /^[A-Za-z0-9_-]{4,64}$/.test(String(body?.qsoId || '')) ? String(body.qsoId) : ''
+      const qso = qslSanitizeQso(body?.qso || body)
+      if (!qso.toCall) qso.toCall = toCall
+
+      const outIdx = await readInboxIndex(identity.id)
+      const dayStart = new Date().setHours(0, 0, 0, 0)
+      const todayCount = (outIdx.outgoing || []).length
+        ? (await Promise.all((outIdx.outgoing || []).slice(-50).map(readExchange))).filter((e) => e && e.createdAt >= dayStart).length
+        : 0
+      if (todayCount >= QSL_SEND_DAILY) {
+        return send(res, 429, { ok: false, error: `每天最多发送 ${QSL_SEND_DAILY} 张卡片` })
+      }
+
+      const qsoIndex = await readQsoIndex()
+      if (qsoId) {
+        const dupId = qsoIndex[`${identity.id}:${qsoId}`]
+        const dup = dupId ? await readExchange(dupId) : null
+        if (dup && dup.status === 'sent') {
+          return send(res, 409, { ok: false, code: 'duplicate', error: '该通联已发送过卡片，等待对方确认中', exchange: exchangeSummary(dup) })
+        }
+      }
+
+      const recipient = await findQslProfileByCall(toCall)
+      const toUserId = recipient && recipient.uid !== identity.id ? recipient.uid : ''
+      const exId = qslId('qex_')
+      const now = Date.now()
+      const ex = {
+        id: exId,
+        qsoId,
+        fromUserId: identity.id,
+        fromCall: profile.callsign,
+        toCall,
+        toUserId,
+        channel: toUserId ? 'inapp' : 'public_link',
+        cardId,
+        qso,
+        status: 'sent',
+        tokenHash: '',
+        tokenExpiresAt: 0,
+        recipient: null,
+        createdAt: now,
+        history: [{ at: now, action: 'sent', by: identity.id }]
+      }
+      let token = ''
+      if (toUserId) {
+        const inIdx = await readInboxIndex(toUserId)
+        inIdx.incoming = [exId, ...(inIdx.incoming || [])].slice(0, 500)
+        await writeInboxIndex(toUserId, inIdx)
+      } else {
+        token = randomBytes(32).toString('hex')
+        ex.tokenHash = hashToken(token)
+        ex.tokenExpiresAt = now + QSL_TOKEN_TTL_MS
+        const tokenIndex = await readTokenIndex()
+        tokenIndex[ex.tokenHash] = { id: exId, cardId }
+        await writeTokenIndex(tokenIndex)
+      }
+      const myIdx = await readInboxIndex(identity.id)
+      myIdx.outgoing = [exId, ...(myIdx.outgoing || [])].slice(0, 500)
+      await writeInboxIndex(identity.id, myIdx)
+      if (qsoId) {
+        qsoIndex[`${identity.id}:${qsoId}`] = exId
+        await writeQsoIndex(qsoIndex)
+        await touchLogQsl(identity.id, qsoId, 'qslSent', true)
+      }
+      await writeExchange(ex)
+      return send(res, 200, {
+        ok: true,
+        exchange: exchangeSummary(ex),
+        token: token || undefined,
+        confirmUrl: token ? `/qsl/confirm/${token}` : undefined
+      })
+    }
+
+    if (pathname === '/api/qsl/inbox' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      return send(res, 200, { ok: true, ...(await listForUser(identity.id)) })
+    }
+
+    if (pathname.startsWith('/api/qsl/') && req.method === 'POST' && !pathname.startsWith('/api/qsl/license')) {
+      const seg = pathname.slice('/api/qsl/'.length).split('/').filter(Boolean)
+      // /api/qsl/public/:token/confirm|decline
+      if (seg[0] === 'public' && seg.length === 3) {
+        if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+        const action = seg[2]
+        if (action !== 'confirm' && action !== 'decline') return send(res, 404, { ok: false, error: '接口不存在' })
+        const tokenIndex = await readTokenIndex()
+        const hit = tokenIndex[hashToken(seg[1])]
+        const ex = hit ? await readExchange(hit.id) : null
+        if (!ex || !ex.tokenHash) return send(res, 404, { ok: false, error: '链接不存在或已失效' })
+        if (Number(ex.tokenExpiresAt) < Date.now()) {
+          if (ex.status === 'sent') { ex.status = 'expired'; await writeExchange(ex) }
+          return send(res, 410, { ok: false, error: '该确认链接已过期（90 天有效期）' })
+        }
+        let body = {}
+        try { body = JSON.parse(await readBody(req, 8 * 1024)) } catch { body = {} }
+        if (ex.status !== 'sent') {
+          return send(res, 200, { ok: true, exchange: exchangeSummary(ex) })
+        }
+        const now = Date.now()
+        if (action === 'confirm') {
+          ex.status = 'confirmed'
+          ex.confirmedAt = now
+          ex.recipient = {
+            name: qslStr(body.name, 60),
+            email: qslStr(body.email, 120)
+          }
+          ex.history.push({ at: now, action: 'public_confirm' })
+        } else {
+          ex.status = 'declined'
+          ex.declinedAt = now
+          ex.history.push({ at: now, action: 'public_decline' })
+        }
+        await writeExchange(ex)
+        return send(res, 200, { ok: true, exchange: exchangeSummary(ex) })
+      }
+
+      // /api/qsl/:id/link：发送者重新生成公开确认链接（旧链接立即失效）
+      if (seg.length === 2 && seg[1] === 'link') {
+        const identity = await identityFromRequest(req)
+        if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+        const ex = await readExchange(seg[0])
+        if (!ex) return send(res, 404, { ok: false, error: '交换记录不存在' })
+        if (ex.fromUserId !== identity.id) return send(res, 403, { ok: false, error: '无权操作该卡片' })
+        if (ex.channel !== 'public_link') return send(res, 400, { ok: false, error: '站内卡片无需公开链接' })
+        if (ex.status !== 'sent') return send(res, 409, { ok: false, error: '该卡片已处理，不能重新生成链接' })
+        const token = randomBytes(32).toString('hex')
+        const tokenIndex = await readTokenIndex()
+        if (ex.tokenHash) delete tokenIndex[ex.tokenHash]
+        ex.tokenHash = hashToken(token)
+        ex.tokenExpiresAt = Date.now() + QSL_TOKEN_TTL_MS
+        tokenIndex[ex.tokenHash] = { id: ex.id, cardId: ex.cardId }
+        await writeTokenIndex(tokenIndex)
+        await writeExchange(ex)
+        return send(res, 200, { ok: true, confirmUrl: `/qsl/confirm/${token}` })
+      }
+
+      // /api/qsl/:id/read|confirm|decline
+      if (seg.length === 2 && ['read', 'confirm', 'decline'].includes(seg[1])) {
+        if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+        const identity = await identityFromRequest(req)
+        if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+        const ex = await readExchange(seg[0])
+        if (!ex) return send(res, 404, { ok: false, error: '交换记录不存在' })
+        if (ex.toUserId !== identity.id) return send(res, 403, { ok: false, error: '无权操作该卡片' })
+        const now = Date.now()
+        if (seg[1] === 'read') {
+          ex.incomingReadAt = now
+          await writeExchange(ex)
+          return send(res, 200, { ok: true })
+        }
+        if (ex.status !== 'sent') return send(res, 200, { ok: true, exchange: exchangeSummary(ex) })
+        let body = {}
+        try { body = JSON.parse(await readBody(req, 8 * 1024)) } catch { body = {} }
+        if (seg[1] === 'confirm') {
+          ex.status = 'confirmed'
+          ex.confirmedAt = now
+          ex.recipient = { name: qslStr(body.name, 60), email: qslStr(body.email, 120) }
+          ex.history.push({ at: now, action: 'confirm', by: identity.id })
+          await touchLogQsl(identity.id, ex.qsoId, 'qslRcvd', true)
+        } else {
+          ex.status = 'declined'
+          ex.declinedAt = now
+          ex.history.push({ at: now, action: 'decline', by: identity.id })
+        }
+        await writeExchange(ex)
+        return send(res, 200, { ok: true, exchange: exchangeSummary(ex) })
+      }
+      return send(res, 404, { ok: false, error: '接口不存在' })
+    }
+
+    if (pathname.startsWith('/api/qsl/public/') && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const token = pathname.slice('/api/qsl/public/'.length).split('/')[0]
+      const tokenIndex = await readTokenIndex()
+      const hit = tokenIndex[hashToken(token)]
+      const ex = hit ? await readExchange(hit.id) : null
+      if (!ex || !ex.tokenHash) return send(res, 404, { ok: false, error: '链接不存在或已失效' })
+      if (Number(ex.tokenExpiresAt) < Date.now()) {
+        if (ex.status === 'sent') { ex.status = 'expired'; await writeExchange(ex) }
+        return send(res, 410, { ok: false, error: '该确认链接已过期（90 天有效期）' })
+      }
+      const sender = await readQslProfile(ex.fromUserId)
+      return send(res, 200, {
+        ok: true,
+        exchange: exchangeSummary(ex),
+        sender: qslPublicProfile(sender),
+        cardUrl: `/cw-sync/api/qsl/media/${ex.cardId}?token=${encodeURIComponent(token)}`
+      })
+    }
+
+    if (pathname.startsWith('/api/qsl/u/') && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const call = qslNormCall(pathname.slice('/api/qsl/u/'.length).split('/')[0])
+      const profile = await findQslProfileByCall(call)
+      if (!profile) return send(res, 404, { ok: false, error: '未找到该呼号的 QSL 主页' })
+      const publicCard = profile.publicCard && profile.cardId ? await readQslCard(profile.cardId) : null
+      if (!profile.publicCard || !publicCard || publicCard.owner !== profile.uid) {
+        return send(res, 200, { ok: true, public: false, profile: qslPublicProfile(profile) })
+      }
+      return send(res, 200, {
+        ok: true,
+        public: true,
+        profile: qslPublicProfile(profile),
+        cardUrl: `/cw-sync/api/qsl/media/${profile.cardId}`
+      })
+    }
+
+    // —— 执照认证（用户侧）——
+    if (pathname === '/api/qsl/license-media' && req.method === 'POST') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const profile = await readQslProfile(identity.id)
+      if (!profile?.callsign) return send(res, 400, { ok: false, error: '请先保存本台呼号资料' })
+      let buf
+      try {
+        buf = await readRawBody(req, QSL_CARD_MAX)
+      } catch {
+        return send(res, 413, { ok: false, error: '执照图片不能超过 2MB' })
+      }
+      const mime = sniffImage(buf)
+      if (!mime) return send(res, 400, { ok: false, error: '仅支持 JPG / PNG / WebP 图片（不接受 SVG）' })
+      const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg'
+      const imageId = 'qlicimg_' + randomBytes(12).toString('hex')
+      await writeFile(path.join(QSL_LICENSE_DIR, `${imageId}.${ext}`), buf, { mode: 0o600 })
+      return send(res, 200, { ok: true, imageId, mime })
+    }
+
+    if (pathname === '/api/qsl/license' && req.method === 'POST') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const profile = await readQslProfile(identity.id)
+      if (!profile?.callsign) return send(res, 400, { ok: false, error: '请先保存本台呼号资料' })
+      let body
+      try {
+        body = JSON.parse(await readBody(req, 32 * 1024))
+      } catch {
+        return send(res, 400, { ok: false, error: '请求格式错误' })
+      }
+      const prev = await readLicense(identity.id)
+      // 状态机门禁（服务端强制，前端隐藏按钮不可绕过）
+      if (prev && prev.status === 'pending') {
+        return send(res, 409, { ok: false, code: 'pending', error: '已有审核中的申请，请耐心等待' })
+      }
+      if (prev && prev.status === 'approved') {
+        return send(res, 409, { ok: false, code: 'approved', error: '你的呼号已通过认证；如需更换资料请先撤回认证' })
+      }
+      const licenseNo = qslStr(body?.licenseNo, 24).toUpperCase()
+      if (!QSL_LICENSE_RE.test(licenseNo)) {
+        return send(res, 400, { ok: false, error: '请填写正确的执照/操作证编号（4–24 位字母数字）' })
+      }
+      // 一证一号：同一证号已被其他呼号有效登记（待审/待补/通过）时拒绝
+      const clash = await findLicenseByNo(licenseNo, identity.id)
+      if (clash) {
+        return send(res, 409, {
+          ok: false,
+          code: 'license_taken',
+          error: `该操作证编号已被呼号 ${clash.callsign} 登记，如信息有误请联系站长`
+        })
+      }
+      const imageId = String(body?.imageId || '')
+      if (!/^qlicimg_[a-f0-9]{24}$/.test(imageId)) {
+        return send(res, 400, { ok: false, error: '请上传执照照片' })
+      }
+      const imgFiles = await readdir(QSL_LICENSE_DIR).catch(() => [])
+      const imgFile = imgFiles.find((n) => n.startsWith(imageId + '.'))
+      if (!imgFile) return send(res, 400, { ok: false, error: '执照图片已失效，请重新上传' })
+
+      const now = Date.now()
+      const rec = {
+        id: prev?.id || 'qlic_' + randomBytes(12).toString('hex'),
+        uid: identity.id,
+        callsign: profile.callsign,
+        name: qslStr(body?.name ?? profile.name, 60),
+        licenseNo,
+        licenseType: QSL_LICENSE_TYPES.has(body?.licenseType) ? body.licenseType : 'other',
+        issuedBy: qslStr(body?.issuedBy, 60),
+        image: imgFile,
+        imageDeleted: false,
+        status: 'pending',
+        note: '',
+        submittedAt: now,
+        reviewedAt: 0,
+        reviewedByName: '',
+        imageDeleteAt: 0,
+        history: [
+          ...(prev?.history || []).slice(-19),
+          { at: now, action: prev ? 'resubmit' : 'submit' }
+        ]
+      }
+      // 重新提交：清理上一版图片
+      if (prev?.image && prev.image !== imgFile) {
+        await unlink(path.join(QSL_LICENSE_DIR, prev.image)).catch(() => {})
+      }
+      await writeLicense(rec)
+      await appendLicenseAudit({ action: 'submit', uid: identity.id, licenseId: rec.id, callsign: rec.callsign, ip })
+      return send(res, 200, { ok: true, license: qslLicenseView(rec) })
+    }
+
+    if (pathname === '/api/qsl/license' && req.method === 'GET') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const rec = await readLicense(identity.id)
+      return send(res, 200, { ok: true, license: qslLicenseView(rec) })
+    }
+
+    if (pathname === '/api/qsl/license/image' && req.method === 'GET') {
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const rec = await readLicense(identity.id)
+      if (!rec?.image || rec.imageDeleted) return send(res, 404, { ok: false, error: '执照图片不存在' })
+      const file = path.join(QSL_LICENSE_DIR, rec.image)
+      let data
+      try { data = await readFile(file) } catch { return send(res, 404, { ok: false, error: '图片不存在' }) }
+      res.writeHead(200, {
+        'content-type': licenseMimeOf(rec.image),
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, no-store',
+        ...CORS
+      })
+      return res.end(data)
+    }
+
+    if (pathname === '/api/qsl/license' && req.method === 'DELETE') {
+      if (rateLimited(ip)) return send(res, 429, { ok: false, error: '操作太频繁，请稍后再试' })
+      const identity = await identityFromRequest(req)
+      if (!identity) return send(res, 401, { ok: false, error: '登录已失效，请重新登录' })
+      const rec = await readLicense(identity.id)
+      if (!rec) return send(res, 404, { ok: false, error: '没有认证申请' })
+      if (rec.status === 'withdrawn') return send(res, 200, { ok: true, license: qslLicenseView(rec) })
+      const now = Date.now()
+      rec.status = 'withdrawn'
+      rec.history.push({ at: now, action: 'withdraw' })
+      if (rec.image) {
+        await unlink(path.join(QSL_LICENSE_DIR, rec.image)).catch(() => {})
+        rec.image = ''
+        rec.imageDeleted = true
+      }
+      rec.imageDeleteAt = now
+      await writeLicense(rec)
+      await applyLicenseVerdict(identity.id, false, '')
+      await appendLicenseAudit({ action: 'withdraw', uid: identity.id, licenseId: rec.id, ip })
+      return send(res, 200, { ok: true, license: qslLicenseView(rec) })
+    }
+
+    // —— 执照审核（管理员；x-admin-token 强制门禁 + 审计日志）——
+    if (pathname === '/api/admin/qsl/licenses' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const status = String(url.searchParams.get('status') || 'pending')
+      const q = qslNormCall(url.searchParams.get('q') || '')
+      let names = []
+      try { names = await readdir(QSL_LICENSE_DIR) } catch {}
+      const items = []
+      for (const name of names) {
+        if (!name.endsWith('.json')) continue
+        const rec = await qslReadJson(path.join(QSL_LICENSE_DIR, name), null)
+        if (!rec) continue
+        if (status !== 'all' && rec.status !== status) continue
+        if (q && !(qslNormCall(rec.callsign).includes(q) || String(rec.licenseNo || '').toUpperCase().includes(q))) continue
+        items.push(qslLicenseView(rec, { includeUid: true }))
+      }
+      items.sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))
+      const counts = { pending: 0, approved: 0, rejected: 0, needs_more: 0, withdrawn: 0 }
+      for (const name of names) {
+        if (!name.endsWith('.json')) continue
+        const rec = await qslReadJson(path.join(QSL_LICENSE_DIR, name), null)
+        if (rec && QSL_LICENSE_STATUS.has(rec.status)) counts[rec.status] += 1
+      }
+      return send(res, 200, { ok: true, items, counts })
+    }
+
+    if (pathname.startsWith('/api/admin/qsl/licenses/') && req.method === 'GET' && pathname.endsWith('/image')) {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const id = pathname.split('/')[5]
+      const rec = await findLicenseById(id)
+      if (!rec?.image || rec.imageDeleted) return send(res, 404, { ok: false, error: '原图已删除或不存在' })
+      const file = path.join(QSL_LICENSE_DIR, rec.image)
+      let data
+      try { data = await readFile(file) } catch { return send(res, 404, { ok: false, error: '图片不存在' }) }
+      res.writeHead(200, {
+        'content-type': licenseMimeOf(rec.image),
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, no-store',
+        ...CORS
+      })
+      return res.end(data)
+    }
+
+    if (pathname === '/api/admin/qsl/audit' && req.method === 'GET') {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const limit = Math.min(500, Math.max(10, Number(url.searchParams.get('limit')) || 200))
+      const items = await readLicenseAudit(limit)
+      return send(res, 200, { ok: true, items })
+    }
+
+    if (pathname.startsWith('/api/admin/qsl/licenses/') && req.method === 'POST' && pathname.endsWith('/review')) {
+      if (!adminAuthed(req)) return send(res, 401, { ok: false, error: '管理员登录已失效' })
+      const id = pathname.split('/')[5]
+      let body
+      try { body = JSON.parse(await readBody(req, 8 * 1024)) } catch { return send(res, 400, { ok: false, error: '请求格式错误' }) }
+      const decision = String(body?.decision || '')
+      const rec = await findLicenseById(id)
+      if (!rec) return send(res, 404, { ok: false, error: '申请不存在' })
+      const now = Date.now()
+
+      if (decision === 'revoke') {
+        if (rec.status !== 'approved') return send(res, 409, { ok: false, error: '仅已认证记录可撤销' })
+        rec.status = 'rejected'
+        rec.note = qslStr(body?.note, 200) || '管理员撤销认证'
+        rec.reviewedAt = now
+        rec.imageDeleteAt = now + QSL_LICENSE_IMAGE_KEEP_MS
+        rec.history.push({ at: now, action: 'revoke' })
+        await writeLicense(rec)
+        await applyLicenseVerdict(rec.uid, false, '')
+        await appendLicenseAudit({ action: 'revoke', licenseId: id, uid: rec.uid, ip, note: rec.note })
+        return send(res, 200, { ok: true, license: qslLicenseView(rec, { includeUid: true }) })
+      }
+
+      if (!['approved', 'rejected', 'needs_more'].includes(decision)) {
+        return send(res, 400, { ok: false, error: '审核结论无效' })
+      }
+      if (rec.status !== 'pending') {
+        return send(res, 409, { ok: false, error: `该申请当前状态为 ${rec.status}，不能重复审核` })
+      }
+      const note = qslStr(body?.note, 200)
+      // 业务规则后端强制：驳回/要求补材料必须给用户可见原因
+      if ((decision === 'rejected' || decision === 'needs_more') && !note) {
+        return send(res, 400, { ok: false, code: 'note_required', error: '驳回或要求补充材料时必须填写审核备注' })
+      }
+      // 通过前再次确认一证一号（防止两人同时待审同一证号）
+      if (decision === 'approved') {
+        const clash = await findLicenseByNo(rec.licenseNo, rec.uid)
+        if (clash) {
+          return send(res, 409, {
+            ok: false,
+            code: 'license_taken',
+            error: `该证号已认证给 ${clash.callsign}，不能重复通过`
+          })
+        }
+      }
+      const licenseType = QSL_LICENSE_TYPES.has(body?.licenseType) ? body.licenseType : rec.licenseType
+      rec.status = decision
+      rec.licenseType = decision === 'approved' ? licenseType : rec.licenseType
+      rec.note = note
+      rec.reviewedAt = now
+      rec.reviewedByName = 'admin'
+      rec.imageDeleteAt = now + QSL_LICENSE_IMAGE_KEEP_MS
+      rec.history.push({ at: now, action: decision })
+      await writeLicense(rec)
+      await applyLicenseVerdict(rec.uid, decision === 'approved', licenseType)
+      await appendLicenseAudit({ action: decision, licenseId: id, uid: rec.uid, callsign: rec.callsign, ip, note })
+      return send(res, 200, { ok: true, license: qslLicenseView(rec, { includeUid: true }) })
     }
 
     if (pathname.startsWith('/api/')) {

@@ -6,14 +6,55 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/logo-180.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#F2D9A8" />
+    <meta name="theme-color" content="#F5E7C9" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="蛤蟆HAM宝典" />
     <meta
       name="description"
-      content="蛤蟆HAM宝典：面向业余无线电爱好者的 CW 听抄练习、背码训练、赛事听抄模拟、CW 翻译器、通联手册与操作证在线题库。"
+      content="蛤蟆HAM宝典：面向业余无线电爱好者（HAM）的在线研习平台，提供 CW 摩尔斯电码听抄、背码训练、赛事听抄模拟、CW 翻译器、业余电台操作证题库、电子通联日志（世界地图与国家分布、QSL 管理）、卫星/太阳系/HF 传播预测等工具，网页与安卓 App 数据云同步。"
     />
+    <meta
+      name="keywords"
+      content="业余无线电,HAM,火腿,摩尔斯电码,CW,听抄,背码,电码翻译,操作证,呼号,通联日志,QSO,QSL,DMR,MMDVM,FMO,传播预测,卫星过境,蛤蟆HAM宝典"
+    />
+    <meta name="author" content="蛤蟆HAM宝典" />
+    <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />
+    <link rel="canonical" href="https://bi1ghp.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="蛤蟆HAM宝典" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:title" content="蛤蟆HAM宝典 · 业余无线电研习平台" />
+    <meta
+      property="og:description"
+      content="CW 听抄 / 背码 / 赛事模拟 / 电码翻译 / 操作证题库 / 电子通联日志 / 卫星与 HF 传播预测，网页与 App 云同步。"
+    />
+    <meta property="og:url" content="https://bi1ghp.com/" />
+    <meta property="og:image" content="https://bi1ghp.com/icons/logo-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="蛤蟆HAM宝典 · 业余无线电研习平台" />
+    <meta
+      name="twitter:description"
+      content="CW 听抄、背码、赛事模拟、电码翻译、操作证题库、电子通联日志与传播预测，网页/App 云同步。"
+    />
+    <meta name="twitter:image" content="https://bi1ghp.com/icons/logo-512.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "蛤蟆HAM宝典",
+        "alternateName": "HAM Study Association",
+        "url": "https://bi1ghp.com/",
+        "description": "面向业余无线电爱好者的 CW 训练、考试题库、通联日志与传播预测在线工具集。",
+        "applicationCategory": "EducationApplication",
+        "operatingSystem": "Web, Android",
+        "inLanguage": "zh-CN",
+        "image": "https://bi1ghp.com/icons/logo-512.png",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CNY" },
+        "publisher": { "@type": "Organization", "name": "蛤蟆HAM宝典" }
+      }
+    </script>
     <title>蛤蟆HAM宝典 · 业余无线电研习平台</title>
     <script>
       (function () {
@@ -38,80 +79,88 @@
       })()
     </script>
     <style>#ham-splash-mask{z-index:99999;background:#f2bc5b;transition:opacity .45s,visibility .45s;position:fixed;inset:0}#ham-splash-mask iframe{border:0;width:100%;height:100%;display:block}#ham-splash-mask.hide{opacity:0;visibility:hidden;pointer-events:none}body.ham-locked{overflow:hidden}</style>
-    <script type="module" crossorigin src="/assets/index-tmdUDXek.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-SntVSgeZ.css">
     <!-- 站点公告栏 + 站长信箱（notice.js 自带样式；SPA 重建后需保留本行） -->
-    <script src="/notice.js?v=20261225e" defer></script>
+    <script src="/notice.js?v=20261226a" defer></script>
+    <script type="module" crossorigin src="/assets/index-Dj-UoXH6.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-CJbf373J.css">
   </head>
   <body>
     <div id="ham-splash-mask"><iframe src="/splash/index.html" title="蛤蟆HAM宝典启动封面"></iframe></div>
     <script>
-      (function(){
-        var mask=document.getElementById('ham-splash-mask'), KEY='ham_splash_seen';
-        if(sessionStorage.getItem(KEY)==='1'){ mask.remove(); return; }
-        document.body.classList.add('ham-locked');
-        function close(){
-          sessionStorage.setItem(KEY,'1');
-          mask.classList.add('hide');
-          document.body.classList.remove('ham-locked');
-          setTimeout(function(){ mask.remove(); },500);
+      (function () {
+        var mask = document.getElementById('ham-splash-mask'), KEY = 'ham_splash_seen'
+        if (sessionStorage.getItem(KEY) === '1') { mask.remove() } else {
+          document.body.classList.add('ham-locked')
+          function close() {
+            sessionStorage.setItem(KEY, '1')
+            mask.classList.add('hide')
+            document.body.classList.remove('ham-locked')
+            setTimeout(function () { mask.remove() }, 500)
+          }
+          window.addEventListener('message', function (e) {
+            if (e.data && e.data.type === 'ham-splash-enter') close()
+          })
         }
-        window.addEventListener('message',function(e){
-          if(e.data && e.data.type==='ham-splash-enter') close();
-        });
-      })();
+      })()
     </script>
     <div id="app"></div>
-    <style>
-      #locFab{position:fixed;right:14px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:9000;
-        display:flex;align-items:center;gap:7px;height:38px;padding:0 15px 0 12px;border-radius:19px;
-        font:600 13px/1 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
-        color:#3a2a12;text-decoration:none;cursor:pointer;
-        background:linear-gradient(180deg,#F7E3B8,#EBCB90);
-        border:1px solid rgba(160,120,60,.35);
-        box-shadow:0 8px 22px rgba(120,84,24,.28),inset 0 1px 0 rgba(255,255,255,.6);
-        transition:transform .18s,box-shadow .18s;-webkit-tap-highlight-color:transparent}
-      #locFab:hover{transform:translateY(-1px);box-shadow:0 10px 26px rgba(120,84,24,.35)}
-      #locFab:active{transform:translateY(0) scale(.97)}
-      #locFab svg{width:16px;height:16px;flex:0 0 auto}
-      @media (max-width:520px){#locFab{bottom:calc(112px + env(safe-area-inset-bottom));height:36px;font-size:12.5px}}
-    </style>
+    <noscript>
+      <div style="max-width:860px;margin:24px auto;padding:20px;font-family:'Microsoft YaHei',sans-serif;line-height:1.8;color:#2b1b0f">
+        <h1>蛤蟆HAM宝典 · 业余无线电研习平台</h1>
+        <p>本站提供：CW 摩尔斯电码听抄、背码训练、赛事听抄模拟、CW 翻译器、业余电台操作证 A/B/C 类题库、电子通联日志（世界地图、国家/地区分布、QSL 跟踪、CSV 导入导出）、卫星追踪、太阳系星图与 HF 传播预测等工具；数据可在网页与安卓 App 间云同步。</p>
+        <ul>
+          <li><a href="/">首页总览</a></li>
+          <li><a href="/copy">听抄练习</a></li>
+          <li><a href="/learn">背码训练</a></li>
+          <li><a href="/contest">赛事听抄</a></li>
+          <li><a href="/translator">CW 翻译器</a></li>
+          <li><a href="/exam/B/seq">操作证题库</a></li>
+          <li><a href="/log">电子通联日志</a></li>
+          <li><a href="/accent">口音适应</a></li>
+          <li><a href="/coach">AI 教练</a></li>
+          <li><a href="/member">会员中心</a></li>
+          <li><a href="/settings">设置</a></li>
+        </ul>
+        <p>QQ 交流群：231392072。本页面需要启用 JavaScript 才能使用完整交互功能。</p>
+      </div>
+    </noscript>
+    <style>#locFab{right:14px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:9000;color:#3a2a12;cursor:pointer;-webkit-tap-highlight-color:transparent;background:linear-gradient(#f7e3b8,#ebcb90);border:1px solid #a0783c59;border-radius:19px;align-items:center;gap:7px;height:38px;padding:0 15px 0 12px;font:600 13px/1 -apple-system,BlinkMacSystemFont,PingFang SC,Microsoft YaHei,sans-serif;text-decoration:none;transition:transform .18s,box-shadow .18s;display:flex;position:fixed;box-shadow:0 8px 22px #78541847,inset 0 1px #fff9}#locFab:hover{transform:translateY(-1px);box-shadow:0 10px 26px #78541859}#locFab:active{transform:translateY(0)scale(.97)}#locFab svg{flex:none;width:16px;height:16px}@media (width<=520px){#locFab{bottom:calc(112px + env(safe-area-inset-bottom));height:36px;font-size:12.5px}}</style>
     <a id="locFab" href="/solar/?fly=1" role="button" title="定位到我所在位置，查看当地卫星影像">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>
       <span>我的位置</span>
     </a>
     <script>
       (function () {
-        var fab = document.getElementById('locFab');
-        if (!fab) return;
-        var label = fab.querySelector('span');
-        var busy = false;
+        var fab = document.getElementById('locFab')
+        if (!fab) return
+        var label = fab.querySelector('span')
+        var busy = false
         function go(lat, lon) {
-          var u = '/solar/?fly=1';
-          if (lat != null && lon != null) u += '&lat=' + Number(lat).toFixed(5) + '&lon=' + Number(lon).toFixed(5);
-          location.href = u;
+          var u = '/solar/?fly=1'
+          if (lat != null && lon != null) u += '&lat=' + Number(lat).toFixed(5) + '&lon=' + Number(lon).toFixed(5)
+          location.href = u
         }
         function byIp() {
-          fetch('/geo', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
-            if (j && j.status === 'success' && isFinite(j.lat) && isFinite(j.lon)) go(j.lat, j.lon);
-            else go(null, null);
-          }).catch(function () { go(null, null); });
+          fetch('/geo', { cache: 'no-store' }).then(function (r) { return r.json() }).then(function (j) {
+            if (j && j.status === 'success' && isFinite(j.lat) && isFinite(j.lon)) go(j.lat, j.lon)
+            else go(null, null)
+          }).catch(function () { go(null, null) })
         }
         fab.addEventListener('click', function (e) {
-          e.preventDefault();
-          if (busy) return;
-          busy = true;
-          label.textContent = '定位中…';
-          if (!navigator.geolocation) { byIp(); return; }
-          var done = false;
+          e.preventDefault()
+          if (busy) return
+          busy = true
+          label.textContent = '定位中…'
+          if (!navigator.geolocation) { byIp(); return }
+          var done = false
           navigator.geolocation.getCurrentPosition(
-            function (p) { if (done) return; done = true; go(p.coords.latitude, p.coords.longitude); },
-            function () { if (done) return; done = true; byIp(); },
+            function (p) { if (done) return; done = true; go(p.coords.latitude, p.coords.longitude) },
+            function () { if (done) return; done = true; byIp() },
             { enableHighAccuracy: false, timeout: 5000, maximumAge: 600000 }
-          );
-          setTimeout(function () { if (!done) { done = true; byIp(); } }, 5600);
-        });
-      })();
+          )
+          setTimeout(function () { if (!done) { done = true; byIp() } }, 5600)
+        })
+      })()
     </script>
   </body>
 </html>

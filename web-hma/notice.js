@@ -77,7 +77,27 @@
     '.cw-pair .sat-entry__text b{font-size:15px}',
     '.cw-pair .sat-entry__text small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
     'html[data-theme=frog] .cw-pair{border:2px solid var(--line,#2b1b0f);box-shadow:4px 4px #e08a2c}',
-    '@media(max-width:720px){.cw-pair{flex-direction:column}.cw-pair>.sat-entry{flex:1 1 auto!important;padding:11px 13px!important}.cw-pair>.sat-entry+.sat-entry{border-left:0!important;border-top:1px solid var(--line,#1e293b)!important}}'
+    '@media(max-width:720px){.cw-pair{flex-direction:column}.cw-pair>.sat-entry{flex:1 1 auto!important;padding:11px 13px!important}.cw-pair>.sat-entry+.sat-entry{border-left:0!important;border-top:1px solid var(--line,#1e293b)!important}}',
+    /* ---- 更新公告弹窗（按公告 id 只弹一次） ---- */
+    '#cwUpdMask{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,7,18,.66);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);animation:cwUpdFade .25s ease}',
+    '@keyframes cwUpdFade{from{opacity:0}to{opacity:1}}',
+    '#cwUpdCard{width:min(580px,100%);max-height:84vh;display:flex;flex-direction:column;border:1px solid var(--line,#1e293b);border-radius:20px;background:var(--surface-1,#0d1422);color:var(--text,#f8fafc);box-shadow:0 28px 70px rgba(2,6,23,.55);overflow:hidden;animation:cwUpdPop .32s cubic-bezier(.2,.9,.3,1.2)}',
+    '@keyframes cwUpdPop{from{opacity:0;transform:translateY(18px) scale(.97)}to{opacity:1;transform:none}}',
+    '.cw-upd-head{position:relative;padding:18px 20px 15px;border-bottom:1px solid var(--line,#1e293b);background:linear-gradient(135deg,rgba(56,189,248,.12),rgba(56,189,248,.02))}',
+    '.cw-upd-badges{display:flex;align-items:center;gap:8px;margin-bottom:9px}',
+    '.cw-upd-tag{flex:0 0 auto;font:700 10px/1 ' + MONO + ';letter-spacing:2px;color:#04121e;background:var(--amber,#38bdf8);border-radius:999px;padding:4px 9px}',
+    '.cw-upd-ver{flex:0 0 auto;font:600 10.5px/1 ' + MONO + ';color:var(--amber,#38bdf8);border:1px solid var(--line,#1e293b);border-radius:999px;padding:4px 9px}',
+    '.cw-upd-date{flex:1 1 auto;text-align:right;font:400 10.5px/1 ' + MONO + ';color:var(--dim,#94a3b8)}',
+    '.cw-upd-title{margin:0;padding-right:30px;font-size:18px;font-weight:800;letter-spacing:.5px;line-height:1.45}',
+    '.cw-upd-x{position:absolute;top:13px;right:13px;width:30px;height:30px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--dim,#94a3b8);font:400 20px/1 ' + FONT + ';cursor:pointer}',
+    '.cw-upd-x:hover{border-color:var(--line,#1e293b);color:var(--text,#f8fafc)}',
+    '.cw-upd-body{padding:17px 20px;overflow-y:auto;font:400 13.5px/1.85 ' + FONT + ';white-space:normal;word-break:break-word}',
+    '.cw-upd-body p{margin:0 0 10px}.cw-upd-body p:last-child{margin-bottom:0}',
+    '.cw-upd-foot{padding:13px 20px 17px;border-top:1px solid var(--line,#1e293b);display:flex;justify-content:flex-end}',
+    '.cw-upd-btn{min-width:132px;padding:11px 22px;border:0;border-radius:12px;background:var(--amber,#38bdf8);color:#04121e;font:700 14px/1 ' + FONT + ';letter-spacing:2px;cursor:pointer;box-shadow:0 8px 22px rgba(56,189,248,.32);transition:filter .15s,transform .15s}',
+    '.cw-upd-btn:hover{filter:brightness(1.08);transform:translateY(-1px)}',
+    'body.cw-upd-lock{overflow:hidden}',
+    '@media(max-width:520px){#cwUpdMask{padding:12px}.cw-upd-head{padding:15px 16px 12px}.cw-upd-title{font-size:16px}.cw-upd-body{padding:14px 16px;font-size:13px}.cw-upd-foot{padding:11px 16px 15px}.cw-upd-btn{width:100%}}'
   ].join('\n')
 
   function injectCss() {
@@ -462,6 +482,147 @@
     observer.observe(document.body, { childList: true, subtree: true })
   }
 
+  /* ---------------- 更新公告弹窗：后台发布，按 id 只弹一次 ---------------- */
+
+  var UPDATE_SEEN_PREFIX = 'hma.update.seen.'
+
+  function updateSeen(id) {
+    try { return localStorage.getItem(UPDATE_SEEN_PREFIX + id) === '1' } catch (error) { return false }
+  }
+
+  function markUpdateSeen(id) {
+    try { localStorage.setItem(UPDATE_SEEN_PREFIX + id, '1') } catch (error) {}
+  }
+
+  function fmtUpdateDate(ts) {
+    if (!ts) return ''
+    var d = new Date(ts)
+    if (isNaN(d.getTime())) return ''
+    var p = function (n) { return n < 10 ? '0' + n : '' + n }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+  }
+
+  function showUpdateModal(item) {
+    if (!item || (!item.title && !item.content)) return
+    if (updateSeen(item.id) || document.getElementById('cwUpdMask')) return
+
+    var mask = document.createElement('div')
+    mask.id = 'cwUpdMask'
+    var card = document.createElement('div')
+    card.id = 'cwUpdCard'
+    card.setAttribute('role', 'dialog')
+    card.setAttribute('aria-modal', 'true')
+    card.setAttribute('aria-label', item.title || '更新公告')
+
+    var head = document.createElement('div')
+    head.className = 'cw-upd-head'
+    var badges = document.createElement('div')
+    badges.className = 'cw-upd-badges'
+    var tag = document.createElement('span')
+    tag.className = 'cw-upd-tag'
+    tag.textContent = '更新公告'
+    badges.appendChild(tag)
+    if (item.version) {
+      var ver = document.createElement('span')
+      ver.className = 'cw-upd-ver'
+      ver.textContent = item.version
+      badges.appendChild(ver)
+    }
+    var dateText = fmtUpdateDate(item.publishedAt)
+    if (dateText) {
+      var date = document.createElement('span')
+      date.className = 'cw-upd-date'
+      date.textContent = dateText
+      badges.appendChild(date)
+    }
+    var title = document.createElement('h3')
+    title.className = 'cw-upd-title'
+    title.textContent = item.title || '站点更新公告'
+    var closeX = document.createElement('button')
+    closeX.type = 'button'
+    closeX.className = 'cw-upd-x'
+    closeX.setAttribute('aria-label', '关闭')
+    closeX.innerHTML = '&times;'
+    head.appendChild(badges)
+    head.appendChild(title)
+    head.appendChild(closeX)
+
+    var body = document.createElement('div')
+    body.className = 'cw-upd-body'
+    var paragraphs = String(item.content || '').split(/\n{1,}/).map(function (s) { return s.trim() }).filter(Boolean)
+    if (paragraphs.length) {
+      paragraphs.forEach(function (text) {
+        var p = document.createElement('p')
+        p.textContent = text
+        body.appendChild(p)
+      })
+    } else {
+      body.textContent = item.content || ''
+    }
+
+    var foot = document.createElement('div')
+    foot.className = 'cw-upd-foot'
+    var okBtn = document.createElement('button')
+    okBtn.type = 'button'
+    okBtn.className = 'cw-upd-btn'
+    okBtn.textContent = '我知道了'
+    foot.appendChild(okBtn)
+
+    card.appendChild(head)
+    card.appendChild(body)
+    card.appendChild(foot)
+    mask.appendChild(card)
+    document.body.appendChild(mask)
+    document.body.classList.add('cw-upd-lock')
+
+    var closed = false
+    function close() {
+      if (closed) return
+      closed = true
+      markUpdateSeen(item.id) // 仅用户主动关闭时写入；下一次发布（新 id）会再次弹出
+      document.body.classList.remove('cw-upd-lock')
+      mask.style.animation = 'cwUpdFade .2s ease reverse'
+      setTimeout(function () { mask.remove() }, 180)
+    }
+    closeX.addEventListener('click', close)
+    okBtn.addEventListener('click', close)
+    mask.addEventListener('click', function (e) { if (e.target === mask) close() })
+    document.addEventListener('keydown', function onKey(e) {
+      if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey) }
+    })
+    setTimeout(function () { try { okBtn.focus() } catch (error) {} }, 60)
+  }
+
+  function loadUpdatePopup() {
+    fetch(API + '/updates', { cache: 'no-store' })
+      .then(function (res) { return res.json().catch(function () { return {} }) })
+      .then(function (data) {
+        if (!data || !data.ok || !data.update) return
+        var item = data.update
+        if (updateSeen(item.id)) return
+        // 启动封面未关闭时，等用户进入后再弹，避免双遮罩叠加
+        var splash = document.getElementById('ham-splash-mask')
+        if (!splash) {
+          setTimeout(function () { showUpdateModal(item) }, 350)
+          return
+        }
+        var done = false
+        var finish = function () {
+          if (done) return
+          done = true
+          setTimeout(function () { showUpdateModal(item) }, 420)
+        }
+        window.addEventListener('message', function handler(e) {
+          if (e.data && e.data.type === 'ham-splash-enter') {
+            window.removeEventListener('message', handler)
+            finish()
+          }
+        })
+        setTimeout(finish, 9000) // 兜底：封面异常时不永久阻塞弹窗
+      })
+      .catch(function () { /* 公告接口不可用时静默 */ })
+  }
+
   function boot() {
     injectCss()
     if (withMailbox) {
@@ -469,6 +630,7 @@
     }
     watchEntries()
     loadNotices()
+    loadUpdatePopup()
   }
 
   if (document.readyState === 'loading') {
