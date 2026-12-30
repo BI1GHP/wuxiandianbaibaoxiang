@@ -45,4 +45,32 @@
     if (label.indexOf('开始播放') === -1) return;
     focusInput(btn);
   }, true);
+
+  // 输入的小写字母即时转大写：在 capture 阶段改写 value，先于 Vue v-model 读取，
+  // 这样 state、DOM、粘贴内容均为大写；仅处理 ASCII a-z，长度不变，光标位置保持。
+  function toUpperAscii(el) {
+    var v = el.value;
+    var up = v.replace(/[a-z]/g, function (c) { return c.toUpperCase(); });
+    if (up === v) return;
+    var start = el.selectionStart;
+    var end = el.selectionEnd;
+    el.value = up;
+    try { el.setSelectionRange(start, end); } catch (e) {}
+  }
+
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (!el || el.tagName !== 'TEXTAREA' || !el.classList || !el.classList.contains('desk__input')) return;
+    if (!el.closest('section.copy')) return;
+    if (ev.isComposing) return; // 中文输入法组合期间不打断
+    toUpperAscii(el);
+  }, true);
+
+  // IME 组合结束后兜底转换
+  document.addEventListener('compositionend', function (ev) {
+    var el = ev.target;
+    if (!el || el.tagName !== 'TEXTAREA' || !el.classList || !el.classList.contains('desk__input')) return;
+    if (!el.closest('section.copy')) return;
+    toUpperAscii(el);
+  }, true);
 })();

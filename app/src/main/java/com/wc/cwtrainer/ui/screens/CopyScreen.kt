@@ -304,7 +304,16 @@ fun CopyScreen(app: AppState, onBack: () -> Unit) {
             // 抄收输入框（主焦点）
             CopyInput(
                 value = answer,
-                onValueChange = { answer = it },
+                onValueChange = { nv ->
+                    // 听抄报文均为大写：输入的小写字母即时转大写（仅 ASCII，长度不变，光标位置保持）
+                    answer = if (nv.text.any { it in 'a'..'z' }) {
+                        nv.copy(text = buildString {
+                            for (c in nv.text) append(if (c in 'a'..'z') c - 32 else c)
+                        })
+                    } else {
+                        nv
+                    }
+                },
                 enabled = accuracy == null,
                 focusRequester = inputFocus
             )
