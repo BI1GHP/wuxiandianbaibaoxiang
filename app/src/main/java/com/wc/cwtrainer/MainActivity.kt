@@ -330,8 +330,25 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Box(Modifier.weight(1f)) {
                                 when (screen) {
-                                    AppScreen.HOME -> HomeScreen(app) { screen = it }
-                                    AppScreen.TOOLS -> ToolsScreen { screen = it }
+                                    AppScreen.HOME -> HomeScreen(
+                                        app,
+                                        onOpen = { screen = it },
+                                        onOpenWeb = { title, url ->
+                                            webTitle = title
+                                            webUrl = url
+                                            webReturn = AppScreen.HOME
+                                            screen = AppScreen.ACCOUNT_WEB
+                                        }
+                                    )
+                                    AppScreen.TOOLS -> ToolsScreen(
+                                        onOpen = { screen = it },
+                                        onOpenWeb = { title, url ->
+                                            webTitle = title
+                                            webUrl = url
+                                            webReturn = AppScreen.TOOLS
+                                            screen = AppScreen.ACCOUNT_WEB
+                                        }
+                                    )
                                     AppScreen.MINE -> MineScreen(
                                         app = app,
                                         onOpenAccount = { screen = AppScreen.ACCOUNT },

@@ -48,6 +48,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.wc.cwtrainer.AppScreen
 import com.wc.cwtrainer.AppState
 import com.wc.cwtrainer.R
@@ -61,6 +62,7 @@ import com.wc.cwtrainer.ui.Cyan
 import com.wc.cwtrainer.ui.Green
 import com.wc.cwtrainer.ui.Line
 import com.wc.cwtrainer.ui.NameplateCard
+import com.wc.cwtrainer.ui.NoticeBanner
 import com.wc.cwtrainer.ui.Pill
 import com.wc.cwtrainer.ui.SectionCard
 import com.wc.cwtrainer.ui.Surface1
@@ -75,10 +77,23 @@ import com.wc.cwtrainer.ui.WeekBars
  * 首屏可见核心状态与快捷入口，滚动后查看趋势与守听时钟。
  */
 @Composable
-fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
+fun HomeScreen(
+    app: AppState,
+    onOpen: (AppScreen) -> Unit,
+    onOpenWeb: (title: String, url: String) -> Unit
+) {
     val s = app.prefs.data
     val today = app.stats.last7Days().lastOrNull()
     val classTag = if (s.opClass in listOf("A", "B", "C")) "  ·  ${s.opClass} 级" else ""
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    /** 打开主站网页功能（电子日志 / QSL），自动带登录令牌 */
+    fun openWeb(title: String, path: String) {
+        scope.launch {
+            onOpenWeb(title, com.wc.cwtrainer.core.WebLinks.authedUrl(context, path))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -87,6 +102,10 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             .padding(horizontal = 20.dp)
     ) {
         Spacer(Modifier.height(14.dp))
+
+        // ⓪ 站点公告（后台发布，含会员公告）
+        NoticeBanner()
+        Spacer(Modifier.height(12.dp))
 
         // ① 铭牌：名称 + 呼号 + 操作证等级 + 设置
         NameplateCard(
@@ -235,9 +254,12 @@ fun HomeScreen(app: AppState, onOpen: (AppScreen) -> Unit) {
             ToolChip("APRS", "信标 · 轨迹", Amber, Modifier.weight(1f)) {
                 onOpen(AppScreen.APRS)
             }
-            // 网格占位，保持三列节奏对齐
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.weight(1f))
+            ToolChip("日志", "电子日志 · 地图", Color(0xFFD97A22), Modifier.weight(1f)) {
+                openWeb("电子日志", "/log")
+            }
+            ToolChip("QSL", "卡片 · 交换", Green, Modifier.weight(1f)) {
+                openWeb("QSL 卡片", "/qsl")
+            }
         }
 
         // ⑥ 训练趋势：7 日柱状图 + 今日完成 + 最易混字符

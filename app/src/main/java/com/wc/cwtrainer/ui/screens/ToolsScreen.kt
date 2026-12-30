@@ -18,14 +18,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.wc.cwtrainer.AppScreen
 import com.wc.cwtrainer.ui.Amber
 import com.wc.cwtrainer.ui.Cyan
@@ -40,7 +43,17 @@ import com.wc.cwtrainer.ui.TextMain
 
 /** 工具 Tab：收发电码、卫星、手册、考试，与训练科目分开 */
 @Composable
-fun ToolsScreen(onOpen: (AppScreen) -> Unit) {
+fun ToolsScreen(
+    onOpen: (AppScreen) -> Unit,
+    onOpenWeb: (title: String, url: String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun openWeb(title: String, path: String) {
+        scope.launch {
+            onOpenWeb(title, com.wc.cwtrainer.core.WebLinks.authedUrl(context, path))
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title = "工具", subtitle = "TOOLS · REFERENCE")
         Column(
@@ -103,6 +116,26 @@ fun ToolsScreen(onOpen: (AppScreen) -> Unit) {
                     accent = Cyan,
                     modifier = Modifier.weight(1f)
                 ) { onOpen(AppScreen.SOLAR) }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // 通联服务：与网站同源的电子日志 / QSL 电子卡片
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ToolTile(
+                    glyph = "LOG",
+                    title = "电子日志",
+                    desc = "QSO 记录 · 世界地图\n云同步 · CSV 导出",
+                    accent = Color(0xFFD97A22),
+                    modifier = Modifier.weight(1f)
+                ) { openWeb("电子日志", "/log") }
+                ToolTile(
+                    glyph = "QSL",
+                    title = "QSL 卡片",
+                    desc = "电子卡片设计\n呼号查询 · 通联交换",
+                    accent = Green,
+                    modifier = Modifier.weight(1f)
+                ) { openWeb("QSL 卡片", "/qsl") }
             }
 
             Spacer(Modifier.height(10.dp))

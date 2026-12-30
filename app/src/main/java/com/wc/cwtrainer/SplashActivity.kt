@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.wc.cwtrainer.BuildConfig
 
 /**
  * 动态启动页：本地 assets/splash/index.html 播放开机动画，
@@ -62,6 +63,10 @@ class SplashActivity : ComponentActivity() {
             fun finishSplash() {
                 runOnUiThread { goMain() }
             }
+
+            /** 启动页版本号与 BuildConfig 同步，避免写死旧版本 */
+            @JavascriptInterface
+            fun getVersion(): String = BuildConfig.VERSION_NAME
         }, "Android")
         setContentView(w)
         w.loadUrl("file:///android_asset/splash/index.html")

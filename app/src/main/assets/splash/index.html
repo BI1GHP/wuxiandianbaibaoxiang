@@ -1104,7 +1104,7 @@ body{
         </div>
       </div>
 
-      <footer class="l-foot">燕都忆 · 虚极闲谈 出品 <i>·</i> v1.0.0</footer>
+      <footer class="l-foot">燕都忆 · 虚极闲谈 出品 <i>·</i> <span id="appVersion">v</span></footer>
     </div>
   </section>
 
@@ -1198,6 +1198,15 @@ body{
 <script>
 (function(){
   'use strict';
+
+  // 版本号由原生 BuildConfig.VERSION_NAME 注入，不再写死
+  try {
+    if (window.Android && typeof window.Android.getVersion === 'function') {
+      var v = String(window.Android.getVersion() || '').replace(/^V/i, '');
+      var verEl = document.getElementById('appVersion');
+      if (v && verEl) verEl.textContent = 'v' + v;
+    }
+  } catch (e) {}
 
   var launch = document.getElementById('launch');
   var home = document.getElementById('home');

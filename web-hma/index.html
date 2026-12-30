@@ -78,6 +78,26 @@
         })
       })()
     </script>
+    <!-- APP WebView 令牌引导：/log、/qsl 等页面 ?at=&rt=&u= 写入 hma.auth 后清理地址栏 -->
+    <script>
+      (function () {
+        try {
+          var p = new URLSearchParams(location.search)
+          var at = p.get('at'), rt = p.get('rt'), un = p.get('u')
+          if (!at && !rt) return
+          var key = 'hma.auth'
+          var v = {}
+          try { v = JSON.parse(localStorage.getItem(key) || '{}') || {} } catch (e) { v = {} }
+          if (at) v.accessToken = at
+          if (rt) v.refreshToken = rt
+          if (un) v.user = Object.assign({}, v.user, { username: un })
+          localStorage.setItem(key, JSON.stringify(v))
+          p.delete('at'); p.delete('rt'); p.delete('u')
+          var qs = p.toString()
+          history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash)
+        } catch (e) {}
+      })()
+    </script>
     <style>#ham-splash-mask{z-index:99999;background:#f2bc5b;transition:opacity .45s,visibility .45s;position:fixed;inset:0}#ham-splash-mask iframe{border:0;width:100%;height:100%;display:block}#ham-splash-mask.hide{opacity:0;visibility:hidden;pointer-events:none}body.ham-locked{overflow:hidden}</style>
     <!-- 站点公告栏 + 站长信箱（notice.js 自带样式；SPA 重建后需保留本行） -->
     <script src="/notice.js?v=20261226a" defer></script>
