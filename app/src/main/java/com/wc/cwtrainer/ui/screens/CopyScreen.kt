@@ -46,8 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -101,6 +104,24 @@ fun CopyScreen(app: AppState, onBack: () -> Unit) {
     var loopSession by remember { mutableStateOf(0) }
     var nextReplayIn by remember { mutableStateOf(0) }
     var qslCard by remember { mutableStateOf<QslData?>(null) }
+    val inputFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var focusSignal by remember { mutableIntStateOf(0) }
+
+    /** 播放后直接进入抄收输入：聚焦输入框并唤起键盘，无需再点输入区 */
+    fun focusInput() {
+        focusSignal++
+    }
+
+    // 延迟到下一帧：兼容“重新抄收”时输入框由禁用恢复可用的重组时机
+    LaunchedEffect(focusSignal) {
+        if (focusSignal == 0) return@LaunchedEffect
+        delay(80)
+        runCatching {
+            inputFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
 
     fun regenerate() {
         text = when (charset) {
@@ -121,6 +142,7 @@ fun CopyScreen(app: AppState, onBack: () -> Unit) {
     fun startLoop() {
         looping = true
         loopSession++
+        focusInput()
     }
 
     fun stopLoop() {
@@ -283,7 +305,8 @@ fun CopyScreen(app: AppState, onBack: () -> Unit) {
             CopyInput(
                 value = answer,
                 onValueChange = { answer = it },
-                enabled = accuracy == null
+                enabled = accuracy == null,
+                focusRequester = inputFocus
             )
 
             if (showContent) {
@@ -295,7 +318,11 @@ fun CopyScreen(app: AppState, onBack: () -> Unit) {
                     passCount = passCount,
                     onPlayAgain = { startLoop() },
                     onRegenerate = { regenerate() },
-                    onBackToInput = { showContent = false; accuracy = null }
+                    onBackToInput = {
+                        showContent = false
+                        accuracy = null
+                        focusInput()
+                    }
                 )
             } else {
                 Spacer(Modifier.height(14.dp))
@@ -502,7 +529,8 @@ private fun StatusBar(
 private fun CopyInput(
     value: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
-    enabled: Boolean
+    enabled: Boolean,
+    focusRequester: FocusRequester
 ) {
     Column(
         modifier = Modifier
@@ -528,6 +556,7 @@ private fun CopyInput(
             value = value,
             onValueChange = onValueChange,
             enabled = enabled,
+            modifier = Modifier.focusRequester(focusRequester),
             singleLine = false,
             textStyle = androidx.compose.ui.text.TextStyle(
                 fontFamily = FontFamily.Monospace,
