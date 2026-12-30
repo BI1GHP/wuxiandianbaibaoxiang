@@ -814,6 +814,7 @@
     tcpHost: document.getElementById('tcpHost'),
     tcpPort: document.getElementById('tcpPort'),
     sourceChips: document.getElementById('sourceChips'),
+    srcTabs: document.getElementById('srcTabs'),
     bwChips: document.getElementById('bwChips'),
     chChips: document.getElementById('chChips'),
     connectBtn: document.getElementById('connectBtn'),
@@ -1366,6 +1367,29 @@
   }
 
   // ---------------- 事件绑定 ----------------
+  // 输入源分组：SDR（rtl_tcp）/ 音频·麦克风（麦克风、音频 I/Q）
+  const SRC_GROUP = { tcp: 'sdr', mic: 'audio', audio: 'audio' };
+
+  function applySourceGroup(group) {
+    for (const tab of els.srcTabs.querySelectorAll('.src-tab')) {
+      tab.classList.toggle('on', tab.dataset.group === group);
+    }
+    for (const chip of els.sourceChips.querySelectorAll('.chip')) {
+      chip.style.display = chip.dataset.group === group ? '' : 'none';
+    }
+    // 当前模式不属于该组时，自动选中该组第一个源（复用 chip 点击逻辑：停流 + 切模式 + 刷新 UI）
+    if (SRC_GROUP[state.mode] !== group) {
+      const first = els.sourceChips.querySelector(`.chip[data-group="${group}"]`);
+      if (first) first.click();
+    }
+  }
+
+  els.srcTabs.addEventListener('click', (e) => {
+    const tab = e.target.closest('.src-tab');
+    if (!tab) return;
+    applySourceGroup(tab.dataset.group);
+  });
+
   els.sourceChips.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-src]');
     if (!btn) return;
@@ -1453,6 +1477,8 @@
   });
 
   setInterval(render, 80);
+  // 初始标签与默认模式（麦克风）保持一致
+  applySourceGroup(SRC_GROUP[state.mode] || 'audio');
   syncUi();
   drawSpectrum();
 })();

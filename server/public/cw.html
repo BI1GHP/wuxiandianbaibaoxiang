@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CW 翻译器 · 网页版</title>
-<link rel="stylesheet" href="cw.css?v=20261228e" />
+<link rel="stylesheet" href="cw.css?v=20261230a" />
 <link rel="stylesheet" href="/cw-sync/shared/bi1ghp-theme.css?v=20261228c" />
 </head>
 <body data-page="other">
@@ -20,12 +20,16 @@
 
   <!-- 输入连接 -->
   <section class="card">
-    <div class="row between">
+    <div class="src-tabs" id="srcTabs" role="tablist">
+      <button type="button" class="src-tab" data-group="sdr" role="tab">SDR</button>
+      <button type="button" class="src-tab on" data-group="audio" role="tab">音频/麦克风</button>
+    </div>
+    <div class="row between" style="margin-top:12px">
       <span class="label">输入源</span>
       <div class="chips" id="sourceChips">
-        <button class="chip on" data-src="mic">麦克风</button>
-        <button class="chip" data-src="audio">音频 I/Q</button>
-        <button class="chip" data-src="tcp">rtl_tcp</button>
+        <button class="chip on" data-src="mic" data-group="audio">麦克风</button>
+        <button class="chip" data-src="audio" data-group="audio">音频 I/Q</button>
+        <button class="chip" data-src="tcp" data-group="sdr">rtl_tcp</button>
       </div>
     </div>
 
@@ -162,7 +166,7 @@
     </div>
   </div>
 </div>
-<script src="cw.js?v=20261206"></script>
+<script src="cw.js?v=20261230a"></script>
 <script src="/cw-sync/shared/site-nav.js?v=20261228d" defer></script>
 </body>
 </html>

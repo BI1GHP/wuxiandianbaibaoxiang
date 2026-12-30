@@ -75,10 +75,7 @@ import com.wc.cwtrainer.ui.TextDim
 import com.wc.cwtrainer.ui.TextMain
 import kotlinx.coroutines.delay
 
-enum class TranslatorTab { SDR, ENCODE }
-
-/** 文本转 CW 统一使用的基准码速：解码端会自动匹配实际码速 */
-private const val AUTO_SEND_WPM = 20.0
+enum class TranslatorTab { SDR, AUDIO }
 
 @Composable
 fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
@@ -100,15 +97,15 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            TabBtn("📡 SDR", tab == TranslatorTab.SDR, Modifier.weight(1f)) { tab = TranslatorTab.SDR }
-            TabBtn("📝 文本", tab == TranslatorTab.ENCODE, Modifier.weight(1f)) { tab = TranslatorTab.ENCODE }
+            TabBtn("SDR", tab == TranslatorTab.SDR, Modifier.weight(1f)) { tab = TranslatorTab.SDR }
+            TabBtn("音频/麦克风", tab == TranslatorTab.AUDIO, Modifier.weight(1f)) { tab = TranslatorTab.AUDIO }
         }
 
         Spacer(Modifier.height(10.dp))
 
         when (tab) {
-            TranslatorTab.SDR -> SdrBlock(app)
-            TranslatorTab.ENCODE -> EncodeBlock(app)
+            TranslatorTab.SDR -> SdrBlock(app, audioTab = false)
+            TranslatorTab.AUDIO -> SdrBlock(app, audioTab = true)
         }
     }
 }
@@ -136,12 +133,22 @@ private fun TabBtn(label: String, selected: Boolean, modifier: Modifier = Modifi
     }
 }
 
-// ============ Tab 1: RTL-SDR 解码（USB OTG 直连 / rtl_tcp） ============
+// ============ SDR（USB OTG / rtl_tcp）与 音频/麦克风（音频 I/Q / 音频文件） ============
 @Composable
-private fun SdrBlock(app: AppState) {
+private fun SdrBlock(app: AppState, audioTab: Boolean) {
     val s = app.prefs.data
     val context = LocalContext.current
-    var input by remember { mutableStateOf(s.sdrInput) }
+    // 每个标签只保留归属的输入源；进入标签时若上次选择不属于本标签，则取该标签默认源
+    var input by remember {
+        mutableStateOf(
+            when {
+                audioTab && s.sdrInput in listOf(SdrInput.AUDIO, SdrInput.FILE) -> s.sdrInput
+                audioTab -> SdrInput.AUDIO
+                !audioTab && s.sdrInput in listOf(SdrInput.USB, SdrInput.TCP) -> s.sdrInput
+                else -> SdrInput.USB
+            }
+        )
+    }
     var host by remember { mutableStateOf(s.sdrHost) }
     var port by remember { mutableStateOf(s.sdrPort.toString()) }
     var freqKHz by remember { mutableStateOf(formatKHz(s.sdrFreqHz)) }
@@ -392,32 +399,34 @@ private fun SdrBlock(app: AppState) {
 
             Text("输入源", color = TextDim, fontSize = 10.sp)
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ChoiceChip("USB OTG", input == SdrInput.USB) {
-                    if (input != SdrInput.USB) {
-                        stop()
-                        input = SdrInput.USB
+            if (audioTab) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChoiceChip("音频 I/Q", input == SdrInput.AUDIO) {
+                        if (input != SdrInput.AUDIO) {
+                            stop()
+                            input = SdrInput.AUDIO
+                        }
+                    }
+                    ChoiceChip("音频文件", input == SdrInput.FILE) {
+                        if (input != SdrInput.FILE) {
+                            stop()
+                            input = SdrInput.FILE
+                        }
                     }
                 }
-                ChoiceChip("网络 rtl_tcp", input == SdrInput.TCP) {
-                    if (input != SdrInput.TCP) {
-                        stop()
-                        input = SdrInput.TCP
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChoiceChip("USB OTG", input == SdrInput.USB) {
+                        if (input != SdrInput.USB) {
+                            stop()
+                            input = SdrInput.USB
+                        }
                     }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ChoiceChip("音频 I/Q", input == SdrInput.AUDIO) {
-                    if (input != SdrInput.AUDIO) {
-                        stop()
-                        input = SdrInput.AUDIO
-                    }
-                }
-                ChoiceChip("音频文件", input == SdrInput.FILE) {
-                    if (input != SdrInput.FILE) {
-                        stop()
-                        input = SdrInput.FILE
+                    ChoiceChip("网络 rtl_tcp", input == SdrInput.TCP) {
+                        if (input != SdrInput.TCP) {
+                            stop()
+                            input = SdrInput.TCP
+                        }
                     }
                 }
             }
@@ -444,7 +453,8 @@ private fun SdrBlock(app: AppState) {
                 )
             }
 
-            // 音频文件上传入口常显：任何输入源下都能直接选文件解码
+            // 音频文件上传入口仅在「音频/麦克风」标签显示
+            if (audioTab) {
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -487,6 +497,7 @@ private fun SdrBlock(app: AppState) {
                             .height(6.dp).clip(RoundedCornerShape(3.dp)).background(Amber)
                     )
                 }
+            }
             }
             Spacer(Modifier.height(8.dp))
             FieldBox("中心频率 (kHz)", freqKHz, Modifier.fillMaxWidth(), KeyboardType.Decimal) {
@@ -845,113 +856,6 @@ private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (selected) Amber else TextDim, fontSize = 11.sp)
-    }
-}
-
-// ============ Tab 2: 文本转 CW ============
-@Composable
-private fun EncodeBlock(app: AppState) {
-    val s = app.prefs.data
-    var input by remember { mutableStateOf(TextFieldValue("CQ CQ DE BI1GHP K")) }
-    var isPlaying by remember { mutableStateOf(false) }
-
-    LaunchedEffect(app.audio.isPlaying) { isPlaying = app.audio.isPlaying }
-
-    val textOnly = remember(input.text) {
-        input.text.uppercase().filter { Morse.code(it) != null }
-    }
-    val durationMs = remember(textOnly) {
-        buildSegments(textOnly, Fist(wpm = AUTO_SEND_WPM, farnsworth = s.farnsworth.toDouble()))
-            .sumOf { it.ms }
-    }
-
-    fun play() {
-        val txt = input.text.uppercase().trim().filter { Morse.code(it) != null }
-        if (txt.isEmpty()) return
-        val fist = Fist(wpm = AUTO_SEND_WPM, farnsworth = s.farnsworth.toDouble())
-        app.audio.play(
-            voices = listOf(VoiceSpec(text = txt, fist = fist, toneHz = s.toneHz.toDouble())),
-            volume = s.volume, noiseLevel = s.noiseLevel,
-            title = "CW 翻译器",
-            subtitle = "自动码速 ${AUTO_SEND_WPM.toInt()} WPM"
-        )
-    }
-
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp))
-                .padding(14.dp)
-        ) {
-            Text("要转换的文本", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace)
-            Spacer(Modifier.height(8.dp))
-            BasicTextField(
-                value = input, onValueChange = { input = it },
-                textStyle = TextStyle(
-                    fontFamily = FontFamily.Monospace, fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium, color = TextMain
-                ),
-                cursorBrush = SolidColor(Amber),
-                modifier = Modifier.fillMaxWidth().height(100.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Surface2).border(1.dp, Line, RoundedCornerShape(8.dp))
-                    .padding(12.dp),
-                decorationBox = { inner ->
-                    if (input.text.isEmpty()) Text(
-                        "输入字母 / 数字 / 常用标点…",
-                        color = TextDim.copy(alpha = 0.5f), fontSize = 18.sp, fontFamily = FontFamily.Monospace
-                    )
-                    inner()
-                }
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        Column(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(Surface2).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
-        ) {
-            Text("CW 预览 · 点划", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = Morse.grouped(textOnly).joinToString("  ") { "${it.first} ${it.second}" },
-                color = Amber, fontSize = 16.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatChip("自动码速 ${AUTO_SEND_WPM.toInt()} WPM", Amber)
-            StatChip("音调 ${s.toneHz} Hz", Green)
-            StatChip("时长 ${"%.1f".format(durationMs / 1000.0)} s", TextDim)
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        Box(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(if (isPlaying) Red else Amber)
-                .clickable { if (isPlaying) app.audio.stop() else play() },
-            contentAlignment = Alignment.Center
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (isPlaying) "■" else "▶",
-                    color = if (isPlaying) Color.White else Color(0xFF1A1200),
-                    fontSize = 20.sp, fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (isPlaying) "停止播放 CW" else "播放 CW 电码",
-                    color = if (isPlaying) Color.White else Color(0xFF1A1200),
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold
-                )
-            }
-        }
     }
 }
 

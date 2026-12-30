@@ -78,6 +78,35 @@ body { display: flex; justify-content: center; padding: 20px 14px 48px; }
   color: var(--amber);
 }
 
+/* 输入源标签栏：SDR / 音频·麦克风 */
+.src-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface2);
+}
+.src-tab {
+  flex: 1;
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all .15s ease;
+}
+.src-tab:hover { color: var(--amber); }
+.src-tab.on {
+  background: rgba(217,122,34, .18);
+  border-color: rgba(217,122,34, .6);
+  color: var(--amber);
+}
+
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field > span { color: var(--dim); font-size: 10px; }
