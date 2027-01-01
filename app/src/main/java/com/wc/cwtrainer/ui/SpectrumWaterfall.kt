@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,17 +87,20 @@ fun SpectrumWaterfall(
         lastSeq = f.seq
     }
 
-    Box(
+    BoxWithConstraints(
         modifier.clip(RoundedCornerShape(12.dp)).background(Surface2)
             .border(1.dp, Line, RoundedCornerShape(12.dp))
     ) {
+        // 高度随可用宽度自适应：约为宽度的 92%，钳制在 200~320dp，
+        // 窄屏自动变矮、大屏/平板自动加高，避免固定 300dp 留白或拥挤。
+        val plotH = (maxWidth * 0.92f).coerceIn(200.dp, 320.dp)
         if (frame == null) {
-            Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(plotH), contentAlignment = Alignment.Center) {
                 Text("等待 I/Q 频谱数据…", color = TextDim, fontSize = 11.sp)
             }
         } else {
             Canvas(
-                modifier = Modifier.fillMaxWidth().height(300.dp)
+                modifier = Modifier.fillMaxWidth().height(plotH)
                     .pointerInput(frame.outputRate) {
                         detectTapGestures { pos ->
                             val f = ((pos.x / size.width) - 0.5f) * frame.outputRate

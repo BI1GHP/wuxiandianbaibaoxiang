@@ -1,0 +1,63 @@
+/* ============================================================
+   全站分辨率自适应补丁（外部注入，不修改 Vite 构建产物）
+   2026-12-31 · V3.6.9
+   原则：仅做兜底，不覆盖 SPA 自身断点（980/720/560/420）的设计；
+   目标是在超窄屏、大屏、横屏与高清屏上不溢出、不裁切、不错位。
+   ============================================================ */
+
+/* 根容器允许收缩，杜绝 flex/grid 子项的最小内容宽度撑破视口 */
+html, body { max-width: 100%; }
+#app { min-width: 0; }
+
+/* 媒体与画布一律不超过容器宽度（地图/频谱/图片/视频自适应） */
+img, svg, video, canvas, iframe, embed, object { max-width: 100%; }
+
+/* 长串（呼号、URL、代码、JSON）可断行，避免横向滚动 */
+p, li, td, th, label, a, code, pre { overflow-wrap: anywhere; }
+pre, code { white-space: pre-wrap; word-break: break-word; }
+
+/* 输入控件在窄屏不超出容器 */
+input, select, textarea { max-width: 100%; }
+
+/* 可点击元素去除移动端 300ms 延迟与高亮闪烁 */
+button, a, [role="button"], .chip, [class*="btn"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 窄屏：原生数据表格横向滚动（不破坏 SPA 自定义表格容器） */
+@media (max-width: 720px) {
+  table {
+    display: block;
+    width: 100% !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  table thead, table tbody { display: table; width: 100%; }
+}
+
+/* 超窄屏（≤360px）：收紧弹窗/抽屉类浮层，避免左右贴边溢出 */
+@media (max-width: 360px) {
+  [class*="modal"], [class*="dialog"], [class*="sheet"], [class*="popup"] {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+  }
+}
+
+/* 横屏矮视口：压缩顶部/底部固定栏纵向占用，保证核心内容可见 */
+@media (max-height: 520px) and (orientation: landscape) {
+  [class*="header"][class*="bar"],
+  [class*="topbar"] { min-height: 44px; }
+}
+
+/* 大屏（≥1280px）：内容保持居中限宽，超宽屏不把控件拉得过宽 */
+@media (min-width: 1280px) {
+  #app { max-width: 1180px; margin: 0 auto; }
+}
+
+/* 刘海屏安全区：底部固定操作栏/导航由各自类名继承环境内边距 */
+@supports (padding: env(safe-area-inset-bottom)) {
+  [class*="bottom-bar"], [class*="tabbar"], [class*="navbar"] {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}

@@ -352,3 +352,64 @@ table.data-table tbody tr:hover { background: rgba(217, 122, 34, .08); }
 
 /* 备案徽标在浅色底上的适配 */
 .beian-badge { background: rgba(251, 242, 222, .85); color: var(--text); }
+
+/* ============================================================
+   分辨率自适应层（2026-12-30）
+   目的：不同宽度 / 高度 / 高清屏设备上自动收缩、换行与滚动，
+   避免固定像素内容撑破视口。所有规则均为兜底，不改变桌面布局。
+   ============================================================ */
+
+/* 媒体元素与预格式化文本不允许撑破容器 */
+img, svg, video, canvas, iframe, embed, object { max-width: 100%; }
+pre, code, kbd { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+
+/* 页面根容器与主内容的弹性兜底：长单词 / 长链接可断行 */
+.wrap, .app, .auth-shell, .admin-main { min-width: 0; }
+p, li, td, th { overflow-wrap: anywhere; }
+
+/* 窄屏：数据表格改为块级横向滚动，避免列被压成竖排或溢出 */
+@media (max-width: 720px) {
+  table.data-table,
+  .admin-main table,
+  .table-scroll table {
+    display: block;
+    width: 100% !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border-radius: var(--radius-md);
+  }
+  table.data-table th,
+  table.data-table td,
+  .admin-main table th,
+  .admin-main table td { white-space: nowrap; }
+}
+
+/* 手机竖屏：收紧全站导航与认证卡片 */
+@media (max-width: 480px) {
+  .site-nav { gap: 6px; padding-bottom: 10px; }
+  .site-nav a.nav-item { padding: 5px 10px; }
+  .site-nav__brand { font-size: 11px; letter-spacing: 1px; }
+  .auth-page { padding: 22px 12px 44px; }
+  .auth-card { padding: 20px 16px; }
+  .auth-card__title { font-size: 18px; letter-spacing: 1px; }
+  .admin-group__head h2 { font-size: 17px; }
+  .admin-group__head span { display: block; margin-top: 2px; }
+}
+
+/* 超窄屏（≤360px，老款 SE 等）：进一步压缩间距 */
+@media (max-width: 360px) {
+  .site-nav a.nav-item { padding: 4px 8px; font-size: 10px; }
+  .site-nav__brand img { width: 22px; height: 22px; }
+  .beian-badge { font-size: 9.5px; padding: 5px 9px 5px 6px; }
+}
+
+/* 矮屏横屏：压缩纵向留白，保证首屏可见核心操作 */
+@media (max-height: 500px) and (orientation: landscape) {
+  .auth-page { padding-top: 12px; padding-bottom: 20px; }
+  .auth-card { padding: 16px 18px; }
+}
+
+/* 刘海屏 / 手势条：底部固定内容不被系统条遮挡（页面内固定栏按需继承） */
+@supports (padding: env(safe-area-inset-bottom)) {
+  .beian-bar { padding-bottom: env(safe-area-inset-bottom); }
+}

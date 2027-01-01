@@ -6,13 +6,14 @@
  * - /api 请求一律不缓存、不拦截，避免把账号数据写入磁盘。
  */
 
-const VERSION = 'hma-v14'
+const VERSION = 'hma-v15'
 const SHELL_CACHE = `${VERSION}-shell`
 const RUNTIME_CACHE = `${VERSION}-runtime`
 
 const SHELL_ASSETS = [
   '/',
   '/index.html',
+  '/responsive.css',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons/icon.svg',

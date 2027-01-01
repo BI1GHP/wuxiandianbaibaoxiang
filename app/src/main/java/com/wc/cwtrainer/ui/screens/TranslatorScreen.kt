@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -134,6 +136,7 @@ private fun TabBtn(label: String, selected: Boolean, modifier: Modifier = Modifi
 }
 
 // ============ SDR（USB OTG / rtl_tcp）与 音频/麦克风（音频 I/Q / 音频文件） ============
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SdrBlock(app: AppState, audioTab: Boolean) {
     val s = app.prefs.data
@@ -400,7 +403,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
             Text("输入源", color = TextDim, fontSize = 10.sp)
             Spacer(Modifier.height(4.dp))
             if (audioTab) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     ChoiceChip("音频 I/Q", input == SdrInput.AUDIO) {
                         if (input != SdrInput.AUDIO) {
                             stop()
@@ -415,7 +421,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     }
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     ChoiceChip("USB OTG", input == SdrInput.USB) {
                         if (input != SdrInput.USB) {
                             stop()
@@ -456,7 +465,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
             // 音频文件上传入口仅在「音频/麦克风」标签显示
             if (audioTab) {
             Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Box(
                     modifier = Modifier.clip(RoundedCornerShape(8.dp))
                         .background(Surface2).border(1.dp, Line, RoundedCornerShape(8.dp))
@@ -475,7 +487,6 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                         color = Amber, fontSize = 12.sp
                     )
                 }
-                Spacer(Modifier.width(10.dp))
                 ChoiceChip("立体声 I/Q", stereoIq) { stereoIq = !stereoIq }
             }
             if (fileUri != null) {
@@ -527,7 +538,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     Spacer(Modifier.height(10.dp))
                     Text("采样率", color = TextDim, fontSize = 10.sp)
                     Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         ChoiceChip("1024 kSPS", rate == 1024000) { rate = 1024000 }
                         ChoiceChip("1200 kSPS", rate == 1200000) { rate = 1200000 }
                         ChoiceChip("2400 kSPS", rate == 2400000) { rate = 2400000 }
@@ -537,7 +551,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                 Spacer(Modifier.height(10.dp))
                 Text("边带（中心频率与信号的关系）", color = TextDim, fontSize = 10.sp)
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     ChoiceChip("上边带", !invert) { invert = false }
                     ChoiceChip("下边带", invert) { invert = true }
                 }
@@ -621,7 +638,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
         ) {
             Text("通道调节", color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 ChoiceChip("自动多信号", autoMode) { active().setAutoMode() }
                 ChoiceChip("手动单路", !autoMode) {
                     active().selectFrequency(if (snap.toneHz != 0.0) snap.toneHz else 700.0)
@@ -631,7 +651,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
             Spacer(Modifier.height(10.dp))
             Text("单通道音频带宽", color = TextDim, fontSize = 10.sp)
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 listOf(200, 300, 400, 600, 800).forEach { bw ->
                     ChoiceChip("$bw Hz", chanBw == bw) {
                         chanBw = bw
@@ -643,7 +666,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
             Spacer(Modifier.height(10.dp))
             Text("全带宽解码通道", color = TextDim, fontSize = 10.sp)
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 listOf(4, 12, 24).forEach { n ->
                     ChoiceChip(if (n == 24) "24 路全带宽" else "$n 路", maxCh == n) {
                         maxCh = n
@@ -687,7 +713,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
         }
 
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             StatChip("估测 ${"%.0f".format(snap.wpm)} WPM", Green)
             StatChip("平均点 ${"%.0f".format(snap.dotMs)} ms", Amber)
             StatChip("偏移 ${"%+.0f".format(snap.toneHz)} Hz", TextDim)

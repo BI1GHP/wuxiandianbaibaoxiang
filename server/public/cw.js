@@ -1168,6 +1168,27 @@
   }
 
   // ---------------- 频谱 / 瀑布绘制 ----------------
+  // 分辨率自适应：按 CSS 实际尺寸 × devicePixelRatio 设置画布物理像素，
+  // 高清屏（dpr=2/3）不再模糊；窗口/视口变化时重建缓冲，绘制代码按
+  // c.width/c.height 坐标自适应，无需改动绘图逻辑。
+  function fitSpectrumCanvas() {
+    const c = els.canvas;
+    if (!c) return;
+    const rect = c.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    if (c.width !== w || c.height !== h) {
+      c.width = w;
+      c.height = h;
+    }
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(fitSpectrumCanvas).observe(els.canvas);
+  }
+  window.addEventListener('resize', fitSpectrumCanvas, { passive: true });
+  window.addEventListener('orientationchange', () => setTimeout(fitSpectrumCanvas, 200));
+
   const wfCanvas = document.createElement('canvas');
   wfCanvas.width = 256;
   wfCanvas.height = 48;
@@ -1480,5 +1501,6 @@
   // 初始标签与默认模式（麦克风）保持一致
   applySourceGroup(SRC_GROUP[state.mode] || 'audio');
   syncUi();
+  fitSpectrumCanvas();
   drawSpectrum();
 })();

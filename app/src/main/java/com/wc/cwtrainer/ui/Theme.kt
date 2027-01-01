@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
@@ -306,10 +307,18 @@ fun WcTheme(mode: ThemeMode, fontScale: Float = 1f, content: @Composable () -> U
         controller.isAppearanceLightStatusBars = !p.isDark
         controller.isAppearanceLightNavigationBars = !p.isDark
     }
-    // 大字号模式：只放大字体，不改变 dp 间距，避免整体布局比例失衡
+    // 分辨率自适应：以 360dp 宽（主流手机）为基准，窄屏（≤320dp）等比收缩、
+    // 大屏/平板等比放大（钳制在 0.85~1.22）。dp 与 sp 同比例缩放，
+    // 各页面原有布局结构不变，即可在不同分辨率设备上自动调节显示密度。
+    val config = LocalConfiguration.current
+    val autoScale = (config.screenWidthDp / 360f).coerceIn(0.85f, 1.22f)
+    // 大字号模式：在自适应密度基础上再叠用户字号倍率
     val base = LocalDensity.current
-    val density = remember(base, fontScale) {
-        if (fontScale == 1f) base else Density(base.density, base.fontScale * fontScale)
+    val density = remember(base, fontScale, autoScale) {
+        Density(
+            base.density * autoScale,
+            base.fontScale * fontScale * autoScale
+        )
     }
     CompositionLocalProvider(LocalDensity provides density) {
         MaterialTheme(colorScheme = colors, content = content)
