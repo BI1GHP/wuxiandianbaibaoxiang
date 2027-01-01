@@ -104,6 +104,77 @@
   #pgDecode .tele{font-size:11px;color:#5f7a93;margin-top:3px;font-family:ui-monospace,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   #pgDecode .cv-label{margin:2px 0 2px;}
 </style>
+<style id="cw-frog-theme">
+/* ===== CW 解码器 · 蛙主题同步（默认主题 FROG，与 App/网页 cw.css 同色板）===== */
+:root{
+  --bg:#F5E7C9 !important; --panel:#FBF2DE !important; --panel2:#EFDDB8 !important;
+  --line:#2B1B0F !important; --green:#4C7A34 !important; --amber:#D97A22 !important;
+  --red:#A63A24 !important; --txt:#2B1B0F !important; --dim:#7A6548 !important;
+}
+html,body{background:#F5E7C9 !important;color:#2B1B0F !important;}
+h1{color:#4C7A34 !important;}
+h1 small{color:#7A6548 !important;}
+.badge{color:#7A6548 !important;border-color:#2B1B0F !important;}
+.card{background:#FBF2DE !important;border:1px solid #2B1B0F !important;}
+.btn2{background:#EFDDB8 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+.btn2.on{background:#D97A22 !important;color:#FFF7E6 !important;border-color:#D97A22 !important;}
+#btnStart{background:#4C7A34 !important;color:#FFF7E6 !important;}
+#btnStart.listening{background:#A63A24 !important;color:#fff !important;}
+.stat{background:#EFDDB8 !important;border:1px solid #2B1B0F !important;}
+.stat .v{color:#D97A22 !important;}
+canvas{border:1px solid #2B1B0F !important;}
+#sigBar{background:#D8C39A !important;border-color:#2B1B0F !important;}
+#sigFill{background:linear-gradient(90deg,#4C7A34,#7BA05B) !important;}
+#sigThr{background:#D97A22 !important;}
+#keyLed{background:#D8C39A !important;border-color:#2B1B0F !important;}
+#keyLed.on{background:#4C7A34 !important;box-shadow:0 0 12px #4C7A34 !important;}
+#txtOut{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#txtOut .fix{color:#A63A24 !important;}
+#txtOut .cur{color:#D97A22 !important;}
+#txtOut .lo{color:#D97A22 !important;border-bottom-color:#D97A22 !important;}
+.seg{background:#EFDDB8 !important;border:1px solid #2B1B0F !important;}
+.seg button{color:#7A6548 !important;}
+.seg button.on{background:#D97A22 !important;color:#FFF7E6 !important;}
+input[type=range]{accent-color:#D97A22 !important;}
+.ctl label{color:#7A6548 !important;}
+.ctl .val{color:#D97A22 !important;}
+textarea{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+textarea:focus{border-color:#D97A22 !important;}
+.tabbar{background:rgba(245,231,201,.96) !important;border-top:1px solid #2B1B0F !important;}
+.tabbar button{color:#7A6548 !important;}
+.tabbar button.on{color:#D97A22 !important;border-top-color:#D97A22 !important;}
+#log{color:#7A6548 !important;}
+#trainRep{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+.hint{color:#7A6548 !important;}
+.tune{color:#7A6548 !important;}
+.tune b{color:#D97A22 !important;}
+.qsoTag.p0{background:rgba(76,122,52,.15) !important;color:#4C7A34 !important;border:1px solid rgba(76,122,52,.42) !important;}
+.qsoTag.p1{background:rgba(217,122,34,.15) !important;color:#D97A22 !important;border:1px solid rgba(217,122,34,.42) !important;}
+.qsoTag.px{background:rgba(122,101,72,.13) !important;color:#7A6548 !important;border:1px solid rgba(122,101,72,.35) !important;}
+#txMorse{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#txQueue{color:#7A6548 !important;}
+#qbBoard button{background:#EFDDB8 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#qbBar button{background:#FBF2DE !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#qbDel{background:#A63A24 !important;color:#FFF7E6 !important;border-color:#A63A24 !important;}
+#qbSmart{background:#EFDDB8 !important;color:#D97A22 !important;border:1px solid #D97A22 !important;}
+#qbInp{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#btnQbAdd{background:#D97A22 !important;color:#FFF7E6 !important;}
+#btnTxUndo{background:#EFDDB8 !important;color:#2B1B0F !important;}
+#btnTxPlay{background:#4C7A34 !important;color:#FFF7E6 !important;}
+#btnTxCfg{background:#FBF2DE !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#btnEngineProbe,#btnGoSponsor{background:#EFDDB8 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#corrText{background:#FFF7E6 !important;color:#2B1B0F !important;}
+#btnExportSample{background:#4C7A34 !important;color:#FFF7E6 !important;}
+#btnFillCorr{background:#EFDDB8 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#rgTxWpm,#rgTxFreq,#rgTxVol{accent-color:#D97A22 !important;}
+select{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;border-radius:8px;}
+#ossRepoUrl,a{color:#D97A22 !important;}
+/* 浅色主题下滚动条 */
+::-webkit-scrollbar{width:8px;height:8px;}
+::-webkit-scrollbar-thumb{background:#D8C39A;border-radius:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+
+</style>
 </head>
 <body>
 <div class="wrap">

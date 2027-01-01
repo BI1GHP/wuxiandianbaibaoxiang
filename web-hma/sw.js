@@ -6,7 +6,7 @@
  * - /api 请求一律不缓存、不拦截，避免把账号数据写入磁盘。
  */
 
-const VERSION = 'hma-v16'
+const VERSION = 'hma-v17'
 const SHELL_CACHE = `${VERSION}-shell`
 const RUNTIME_CACHE = `${VERSION}-runtime`
 
@@ -82,9 +82,9 @@ self.addEventListener('fetch', (event) => {
   // 动态接口（账号 / 云同步 / 在线统计 / 定位）一律不缓存，避免旧数据与隐私落盘
   if (
     url.pathname.startsWith('/api/') ||
-    url.pathname.startsWith('/cw-sync/api/') ||
-    // DeepCW 引擎模型/WASM 体积大且文件名固定，不进 SW CacheStorage，交由 HTTP 缓存
-    url.pathname.startsWith('/cw-sync/deepcw/') ||
+    // CW 同步服务（解码器页面/API/引擎资产）一律不进 SW：页面体积大且版本更新频繁，
+    // 避免大页面加载超时时 networkFirst 回退到旧缓存（其响应还会污染 /index.html 键）
+    url.pathname.startsWith('/cw-sync/') ||
     url.pathname === '/geo'
   ) {
     return

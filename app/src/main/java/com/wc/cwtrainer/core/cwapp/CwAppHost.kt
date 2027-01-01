@@ -20,6 +20,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 
 /**
@@ -30,7 +31,10 @@ import androidx.core.content.ContextCompat
  * - CwRx 桥：驱动 microphone 类型前台服务，后台/息屏持续收听；
  * - 麦克风 Web 权限与 Android RECORD_AUDIO / POST_NOTIFICATIONS 运行时权限在此统一申请。
  */
-class CwAppHost private constructor(private val context: Context) {
+class CwAppHost private constructor(
+    private val context: Context,
+    private val themeCss: String? = null
+) {
 
     val webView: WebView
 
@@ -61,6 +65,15 @@ class CwAppHost private constructor(private val context: Context) {
             override fun shouldInterceptRequest(
                 view: WebView?, request: WebResourceRequest?
             ): WebResourceResponse? = intercept(request?.url?.path)
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (!themeCss.isNullOrBlank()) {
+                    val js = "var s=document.createElement('style');" +
+                        "s.textContent=${org.json.JSONObject.quote(themeCss)};" +
+                        "document.head.appendChild(s);"
+                    runCatching { view?.evaluateJavascript(js, null) }
+                }
+            }
         }
         val html = runCatching {
             context.assets.open("cwapp/index.html").bufferedReader().use { it.readText() }
@@ -102,8 +115,32 @@ class CwAppHost private constructor(private val context: Context) {
 
     companion object {
         /** WebView 初始化（含 5.6MB 页面加载）在个别机型可能失败，统一捕获避免闪退 */
-        fun create(context: Context): CwAppHost? =
-            runCatching { CwAppHost(context.applicationContext) }.getOrNull()
+        fun create(context: Context, themeCss: String? = null): CwAppHost? =
+            runCatching { CwAppHost(context.applicationContext, themeCss) }.getOrNull()
+
+        /** 按 App 当前皮肤生成覆盖样式（资产内已内置默认蛙主题，此样式用于其他皮肤） */
+        fun themeCss(c: com.wc.cwtrainer.ui.WcColors): String {
+            fun hex(v: androidx.compose.ui.graphics.Color) =
+                String.format("#%06X", 0xFFFFFF and v.toArgb())
+            val bg = hex(c.bg); val panel = hex(c.surface1); val p2 = hex(c.surface2)
+            val line = hex(c.line); val green = hex(c.accentAlt); val amber = hex(c.accent)
+            val red = hex(c.danger); val txt = hex(c.textMain); val dim = hex(c.textDim)
+            val onA = hex(c.onAccent)
+            return """
+:root{--bg:$bg !important;--panel:$panel !important;--panel2:$p2 !important;--line:$line !important;--green:$green !important;--amber:$amber !important;--red:$red !important;--txt:$txt !important;--dim:$dim !important;}
+html,body{background:$bg!important;color:$txt!important;}
+h1,.stat .v,.ctl .val,.tune b{color:$amber!important;}
+h1 small,.hint,.tune,.badge,.ctl label{color:$dim!important;}
+.card,.stat,.btn2,textarea,#txtOut,#txMorse,#qbBoard button,#qbBar button,#qbInp,#trainRep{background:$p2!important;color:$txt!important;border-color:$line!important;}
+.btn2.on,.seg button.on,#btnQbAdd{background:$amber!important;color:$onA!important;border-color:$amber!important;}
+#btnStart{background:$green!important;color:$onA!important;}#btnStart.listening{background:$red!important;color:#fff!important;}
+#sigBar,.seg,#keyLed{background:$p2!important;border-color:$line!important;}
+#keyLed.on{background:$green!important;}#sigFill{background:linear-gradient(90deg,$green,$amber)!important;}
+.tabbar{background:${bg}f2!important;border-top-color:$line!important;}.tabbar button{color:$dim!important;}.tabbar button.on{color:$amber!important;border-top-color:$amber!important;}
+input[type=range]{accent-color:$amber!important;}select{background:$p2!important;color:$txt!important;border-color:$line!important;}
+#qbDel{background:$red!important;color:#fff!important;}
+""".trimIndent()
+        }
 
         fun hasPermissions(context: Context): Boolean {
             val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==

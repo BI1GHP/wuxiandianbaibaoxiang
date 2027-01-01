@@ -102,7 +102,10 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
         if (tab == TranslatorTab.AUDIO) {
             app.sidetone.stop()
             if (cwApp == null && !cwAppError) {
-                cwApp = CwAppHost.create(context)
+                val themeCss = runCatching {
+                    CwAppHost.themeCss(com.wc.cwtrainer.ui.paletteOf(app.prefs.data.theme))
+                }.getOrNull()
+                cwApp = CwAppHost.create(context, themeCss)
                 cwAppError = cwApp == null
             }
             if (cwApp != null && !CwAppHost.hasPermissions(context)) {

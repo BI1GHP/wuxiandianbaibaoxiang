@@ -104,6 +104,77 @@
   #pgDecode .tele{font-size:11px;color:#5f7a93;margin-top:3px;font-family:ui-monospace,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   #pgDecode .cv-label{margin:2px 0 2px;}
 </style>
+<style id="cw-frog-theme">
+/* ===== CW 解码器 · 蛙主题同步（默认主题 FROG，与 App/网页 cw.css 同色板）===== */
+:root{
+  --bg:#F5E7C9 !important; --panel:#FBF2DE !important; --panel2:#EFDDB8 !important;
+  --line:#2B1B0F !important; --green:#4C7A34 !important; --amber:#D97A22 !important;
+  --red:#A63A24 !important; --txt:#2B1B0F !important; --dim:#7A6548 !important;
+}
+html,body{background:#F5E7C9 !important;color:#2B1B0F !important;}
+h1{color:#4C7A34 !important;}
+h1 small{color:#7A6548 !important;}
+.badge{color:#7A6548 !important;border-color:#2B1B0F !important;}
+.card{background:#FBF2DE !important;border:1px solid #2B1B0F !important;}
+.btn2{background:#EFDDB8 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+.btn2.on{background:#D97A22 !important;color:#FFF7E6 !important;border-color:#D97A22 !important;}
+#btnStart{background:#4C7A34 !important;color:#FFF7E6 !important;}
+#btnStart.listening{background:#A63A24 !important;color:#fff !important;}
+.stat{background:#EFDDB8 !important;border:1px solid #2B1B0F !important;}
+.stat .v{color:#D97A22 !important;}
+canvas{border:1px solid #2B1B0F !important;}
+#sigBar{background:#D8C39A !important;border-color:#2B1B0F !important;}
+#sigFill{background:linear-gradient(90deg,#4C7A34,#7BA05B) !important;}
+#sigThr{background:#D97A22 !important;}
+#keyLed{background:#D8C39A !important;border-color:#2B1B0F !important;}
+#keyLed.on{background:#4C7A34 !important;box-shadow:0 0 12px #4C7A34 !important;}
+#txtOut{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#txtOut .fix{color:#A63A24 !important;}
+#txtOut .cur{color:#D97A22 !important;}
+#txtOut .lo{color:#D97A22 !important;border-bottom-color:#D97A22 !important;}
+.seg{background:#EFDDB8 !important;border:1px solid #2B1B0F !important;}
+.seg button{color:#7A6548 !important;}
+.seg button.on{background:#D97A22 !important;color:#FFF7E6 !important;}
+input[type=range]{accent-color:#D97A22 !important;}
+.ctl label{color:#7A6548 !important;}
+.ctl .val{color:#D97A22 !important;}
+textarea{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+textarea:focus{border-color:#D97A22 !important;}
+.tabbar{background:rgba(245,231,201,.96) !important;border-top:1px solid #2B1B0F !important;}
+.tabbar button{color:#7A6548 !important;}
+.tabbar button.on{color:#D97A22 !important;border-top-color:#D97A22 !important;}
+#log{color:#7A6548 !important;}
+#trainRep{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+.hint{color:#7A6548 !important;}
+.tune{color:#7A6548 !important;}
+.tune b{color:#D97A22 !important;}
+.qsoTag.p0{background:rgba(76,122,52,.15) !important;color:#4C7A34 !important;border:1px solid rgba(76,122,52,.42) !important;}
+.qsoTag.p1{background:rgba(217,122,34,.15) !important;color:#D97A22 !important;border:1px solid rgba(217,122,34,.42) !important;}
+.qsoTag.px{background:rgba(122,101,72,.13) !important;color:#7A6548 !important;border:1px solid rgba(122,101,72,.35) !important;}
+#txMorse{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#txQueue{color:#7A6548 !important;}
+#qbBoard button{background:#EFDDB8 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#qbBar button{background:#FBF2DE !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#qbDel{background:#A63A24 !important;color:#FFF7E6 !important;border-color:#A63A24 !important;}
+#qbSmart{background:#EFDDB8 !important;color:#D97A22 !important;border:1px solid #D97A22 !important;}
+#qbInp{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#btnQbAdd{background:#D97A22 !important;color:#FFF7E6 !important;}
+#btnTxUndo{background:#EFDDB8 !important;color:#2B1B0F !important;}
+#btnTxPlay{background:#4C7A34 !important;color:#FFF7E6 !important;}
+#btnTxCfg{background:#FBF2DE !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#btnEngineProbe,#btnGoSponsor{background:#EFDDB8 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#corrText{background:#FFF7E6 !important;color:#2B1B0F !important;}
+#btnExportSample{background:#4C7A34 !important;color:#FFF7E6 !important;}
+#btnFillCorr{background:#EFDDB8 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;}
+#rgTxWpm,#rgTxFreq,#rgTxVol{accent-color:#D97A22 !important;}
+select{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #2B1B0F !important;border-radius:8px;}
+#ossRepoUrl,a{color:#D97A22 !important;}
+/* 浅色主题下滚动条 */
+::-webkit-scrollbar{width:8px;height:8px;}
+::-webkit-scrollbar-thumb{background:#D8C39A;border-radius:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -114,6 +185,23 @@
 
   <!-- ============ 解码页 ============ -->
   <div class="page on" id="pgDecode">
+<style>
+.cw-srcbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:#FBF2DE;border:1px solid #2B1B0F;border-radius:12px;padding:8px 10px;margin:0 0 10px;font-size:12px;color:#2B1B0F;}
+.cw-srcbar .cw-src-title{font-weight:700;color:#D97A22;width:100%;font-size:12px;letter-spacing:.5px;}
+.cw-srcbar select{flex:1 1 150px;min-width:120px;padding:7px 8px;border-radius:8px;background:#FFF7E6;color:#2B1B0F;border:1px solid #2B1B0F;font-size:12px;}
+.cw-srcbar button{padding:7px 12px;border-radius:8px;font-size:12px;font-weight:600;background:#D97A22;color:#FFF7E6;border:1px solid #D97A22;cursor:pointer;}
+.cw-srcbar button.alt{background:#EFDDB8;color:#2B1B0F;border-color:#2B1B0F;}
+.cw-srcbar #cwSrcStat{width:100%;color:#7A6548;font-size:11px;line-height:1.5;}
+</style>
+<div class="cw-srcbar" id="cwSrcBar">
+  <div class="cw-src-title">电脑声卡输入（Windows 回环 / 外接设备 / 音频文件）</div>
+  <select id="cwDev" title="输入设备"></select>
+  <button type="button" class="alt" id="cwSys">系统声音</button>
+  <button type="button" id="cwFileBtn">上传音频</button>
+  <input id="cwFile" type="file" accept="audio/*,video/*" hidden>
+  <div id="cwSrcStat">选择设备后点「开始收听」；「系统声音」需在浏览器弹窗勾选共享音频（Chrome/Edge）。</div>
+</div>
+
   <div class="card">
     <div class="row" style="gap:6px;">
       <button id="btnStart">▶ 开始收听</button>
@@ -6212,5 +6300,167 @@ document.querySelectorAll(".tabbar button").forEach(b=>{
 /* 打开 App 即自动开始收听 */
 start();
 </script>
-<div style="position:fixed;left:10px;bottom:10px;z-index:99999"><a href="/cw-sync/cw.html" style="display:inline-block;padding:8px 14px;border-radius:20px;background:#1d2f42;color:#8fc3ff;border:1px solid #3a5a7a;font-size:13px;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.4)">📡 SDR 解码</a></div></body>
+<script>
+/* CW音频网页版：电脑声卡输入增强（设备选择 / 系统声音回环 / 音频上传自动播放并解码） */
+(function () {
+  if (window.__cwSrcPatch) return;
+  window.__cwSrcPatch = true;
+  var MD = navigator.mediaDevices;
+  if (!MD || !MD.getUserMedia) { return; }
+  var origGUM = MD.getUserMedia.bind(MD);
+  var mode = 'default';      // default | device | display | file
+  var deviceId = '';
+  var displayStream = null;
+  var fileEl = null, fileCtx = null, fileSrc = null;
+
+  function stopDisplay() {
+    if (displayStream) {
+      displayStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+      displayStream = null;
+    }
+  }
+  var btnStart = document.getElementById('btnStart');
+  var devSel = document.getElementById('cwDev');
+  var stat = document.getElementById('cwSrcStat');
+
+  function setStat(t) { if (stat) stat.textContent = t; }
+  function isListening() { return !!(btnStart && /停止/.test(btnStart.textContent || '')); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  MD.getUserMedia = function (constraints) {
+    if (mode === 'display') {
+      if (!MD.getDisplayMedia) return Promise.reject(new Error('当前浏览器不支持系统声音采集（需 Chrome/Edge 桌面版）'));
+      if (displayStream && displayStream.getAudioTracks().some(function (t) { return t.readyState === 'live'; })) {
+        return Promise.resolve(displayStream);
+      }
+      return MD.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+        .then(function (s) {
+          var vt = s.getVideoTracks()[0];
+          if (vt) { vt.enabled = false; vt.addEventListener('ended', function () { setStat('系统声音共享已结束'); mode = 'default'; }); }
+          displayStream = s;
+          setStat('系统声音采集中（若无声请重新共享并勾选「系统音频」）');
+          refreshDevices();
+          return s;
+        });
+    }
+    if (mode === 'file' && fileSrc) {
+      // 每次开始都新建一路 MediaStream，避免上游 stop() 关掉旧轨道后无法重启
+      if (fileEl) {
+        if (fileEl.ended) { try { fileEl.currentTime = 0; } catch (e) {} }
+        fileEl.play().catch(function () {});
+      }
+      var d = fileCtx.createMediaStreamDestination();
+      fileSrc.connect(d);
+      return Promise.resolve(d.stream);
+    }
+    if (mode === 'device' && deviceId) {
+      return origGUM({ audio: {
+        deviceId: { exact: deviceId },
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1
+      } });
+    }
+    return origGUM(constraints || { audio: true });
+  };
+
+  function refreshDevices() {
+    if (!MD.enumerateDevices || !devSel) return;
+    MD.enumerateDevices().then(function (ds) {
+      var inputs = ds.filter(function (d) { return d.kind === 'audioinput'; });
+      var prev = devSel.value;
+      devSel.innerHTML = '';
+      var o0 = document.createElement('option');
+      o0.value = ''; o0.textContent = '默认麦克风';
+      devSel.appendChild(o0);
+      inputs.forEach(function (d, i) {
+        var o = document.createElement('option');
+        o.value = d.deviceId;
+        o.textContent = d.label || ('收音设备 ' + (i + 1));
+        devSel.appendChild(o);
+      });
+      if (prev) devSel.value = prev;
+      else if (deviceId) devSel.value = deviceId;
+    }).catch(function () {});
+  }
+
+  if (devSel) devSel.addEventListener('change', function () {
+    deviceId = devSel.value;
+    if (mode !== 'display') stopDisplay();
+    mode = deviceId ? 'device' : 'default';
+    setStat(deviceId ? '已选外接/线路设备，点「开始收听」' : '使用默认麦克风');
+  });
+  if (MD.addEventListener) MD.addEventListener('devicechange', refreshDevices);
+
+  var sysBtn = document.getElementById('cwSys');
+  if (sysBtn) sysBtn.addEventListener('click', function () {
+    if (!MD.getDisplayMedia) { setStat('当前浏览器不支持系统声音采集，请用 Chrome/Edge 桌面版'); return; }
+    setStat('请在弹窗选择整个屏幕/标签页，并勾选「共享系统音频」…');
+    stopDisplay();
+    mode = 'display';
+    MD.getDisplayMedia({ video: true, audio: true }).then(function (s) {
+      var vt = s.getVideoTracks()[0];
+      if (vt) vt.enabled = false;
+      displayStream = s;
+      var at = s.getAudioTracks()[0];
+      if (!at) setStat('未共享到音频：请重新选择并勾选「共享系统音频」');
+      else setStat('系统声音已就绪，点「开始收听」即可解码电脑播放声');
+      refreshDevices();
+    }).catch(function (e) {
+      mode = 'default';
+      setStat('未授权系统声音：' + ((e && e.message) || e));
+    });
+  });
+
+  var fileInput = document.getElementById('cwFile');
+  var fileBtn = document.getElementById('cwFileBtn');
+  if (fileBtn && fileInput) fileBtn.addEventListener('click', function () { fileInput.click(); });
+  if (fileInput) fileInput.addEventListener('change', async function (ev) {
+    var f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    try {
+      stopDisplay();
+      teardownFile();
+      fileCtx = new (window.AudioContext || window.webkitAudioContext)();
+      fileEl = new Audio();
+      fileEl.src = URL.createObjectURL(f);
+      fileEl.loop = false;
+      fileSrc = fileCtx.createMediaElementSource(fileEl);
+      fileSrc.connect(fileCtx.destination); // 播放：电脑声卡出声
+      await fileCtx.resume();
+      await fileEl.play();
+      mode = 'file';
+      setStat('正在播放并解码：' + f.name);
+      fileEl.addEventListener('ended', function () {
+        setStat('播放结束，正在冲刷尾段…');
+        if (isListening()) btnStart.click();
+      });
+      if (isListening()) { btnStart.click(); await sleep(500); }
+      btnStart.click(); // 自动开始解码
+    } catch (e) {
+      setStat('音频打开失败：' + ((e && e.message) || e));
+    }
+  });
+
+  function teardownFile() {
+    try { fileEl && fileEl.pause(); } catch (e) {}
+    if (fileCtx) { try { fileCtx.close(); } catch (e) {} }
+    fileCtx = null; fileEl = null; fileSrc = null;
+  }
+
+  // 上游停止后暂停文件播放；状态文本变化监听
+  var lastText = btnStart ? btnStart.textContent : '';
+  setInterval(function () {
+    var t = btnStart ? btnStart.textContent : '';
+    if (t !== lastText) {
+      if (/开始收听/.test(t) && fileEl) { try { fileEl.pause(); } catch (e) {} }
+      lastText = t;
+    }
+  }, 300);
+
+  refreshDevices();
+  setTimeout(refreshDevices, 1200);
+})();
+
+</script>
+<div style="position:fixed;left:10px;bottom:10px;z-index:99999"><a href="/cw-sync/cw.html" style="display:inline-block;padding:8px 14px;border-radius:20px;background:#2B1B0F;color:#F5E7C9;border:1px solid #D97A22;font-size:13px;text-decoration:none;box-shadow:0 2px 10px rgba(0,0,0,.4)">📡 SDR 解码</a></div>
+</body>
 </html>
