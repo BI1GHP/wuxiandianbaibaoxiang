@@ -34,7 +34,9 @@ class DeepCwEngine(context: Context) {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
 
-    val webView: WebView
+    /** 个别机型 WebView 缺失/初始化失败时为 null，引擎所有调用安全空转 */
+    val webView: WebView?
+    val available: Boolean get() = webView != null
 
     /** idle/loading/ready/running/error/unsupported */
     val state = MutableStateFlow("idle")
@@ -64,7 +66,13 @@ class DeepCwEngine(context: Context) {
 
     init {
         @SuppressLint("SetJavaScriptEnabled")
-        val wv = WebView(appContext)
+        val wv = runCatching { WebView(appContext) }.getOrNull()
+        if (wv == null) {
+            webView = null
+            state.value = "error"
+            statusText.value = "当前设备 WebView 不可用，已使用传统引擎"
+            onEngineError?.invoke("webview_unavailable")
+        } else {
         wv.setBackgroundColor(Color.TRANSPARENT)
         wv.settings.apply {
             javaScriptEnabled = true
@@ -84,10 +92,20 @@ class DeepCwEngine(context: Context) {
         val html = runCatching {
             appContext.assets.open("deepcw/dcw-host.html").bufferedReader().use { it.readText() }
         }.getOrNull() ?: "<html><body>host missing</body></html>"
-        wv.loadDataWithBaseURL(
-            "https://dcw.local/", html, "text/html", "utf-8", null
-        )
-        webView = wv
+        val loaded = runCatching {
+            wv.loadDataWithBaseURL(
+                "https://dcw.local/", html, "text/html", "utf-8", null
+            )
+        }.isSuccess
+        if (!loaded) {
+            runCatching { wv.destroy() }
+            webView = null
+            state.value = "error"
+            statusText.value = "DeepCW 宿主页面加载失败，已使用传统引擎"
+        } else {
+            webView = wv
+        }
+        }
     }
 
     private fun intercept(path: String?): WebResourceResponse? {
@@ -116,12 +134,13 @@ class DeepCwEngine(context: Context) {
 
     /** 初始化引擎（加载 15MB 模型，首次较慢）；可重复调用 */
     fun init() {
+        val wv = webView ?: return
         main.post {
             if (initialized) return@post
             initialized = true
             state.value = "loading"
             statusText.value = "DeepCW 模型加载中…"
-            webView.evaluateJavascript("DcwHost.init();", null)
+            wv.evaluateJavascript("DcwHost.init();", null)
         }
     }
 
@@ -139,9 +158,10 @@ class DeepCwEngine(context: Context) {
     }
 
     private fun applyStart(sr: Int, cfgJson: String?) {
-        webView.evaluateJavascript("DcwHost.start($sr);", null)
+        val wv = webView ?: return
+        wv.evaluateJavascript("DcwHost.start($sr);", null)
         if (cfgJson != null) {
-            webView.evaluateJavascript("DcwHost.cfg(${jsString(cfgJson)});", null)
+            wv.evaluateJavascript("DcwHost.cfg(${jsString(cfgJson)});", null)
         }
         state.value = "running"
         statusText.value = "DeepCW 解码中"
@@ -179,9 +199,10 @@ class DeepCwEngine(context: Context) {
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         val count = pcmCount
         pcmCount = 0
+        val wv = webView ?: return
         main.post {
             if (state.value == "running" || state.value == "ready") {
-                webView.evaluateJavascript(
+                wv.evaluateJavascript(
                     "DcwHost.feedB64(${jsString(b64)},$sr);", null
                 )
             }
@@ -207,7 +228,7 @@ class DeepCwEngine(context: Context) {
                     main.postDelayed(timeout, FLUSH_TIMEOUT_MS)
                 }
             }
-            webView.evaluateJavascript("DcwHost.flush();", null)
+            webView?.evaluateJavascript("DcwHost.flush();", null)
         }
     }
 
@@ -217,7 +238,7 @@ class DeepCwEngine(context: Context) {
             text.value = ""
             tentative.value = ""
             stat.value = ""
-            webView.evaluateJavascript("DcwHost.reset();", null)
+            webView?.evaluateJavascript("DcwHost.reset();", null)
             if (state.value == "running") state.value = "ready"
         }
     }
@@ -228,14 +249,16 @@ class DeepCwEngine(context: Context) {
     }
 
     fun setCfg(json: String) {
-        main.post { webView.evaluateJavascript("DcwHost.cfg(${jsString(json)});", null) }
+        val wv = webView ?: return
+        main.post { wv.evaluateJavascript("DcwHost.cfg(${jsString(json)});", null) }
     }
 
     fun release() {
+        val wv = webView ?: return
         main.post {
-            runCatching { webView.stopLoading() }
-            runCatching { webView.removeJavascriptInterface("DcwBridge") }
-            runCatching { webView.destroy() }
+            runCatching { wv.stopLoading() }
+            runCatching { wv.removeJavascriptInterface("DcwBridge") }
+            runCatching { wv.destroy() }
         }
     }
 

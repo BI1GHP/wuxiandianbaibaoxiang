@@ -30,7 +30,7 @@ import androidx.core.content.ContextCompat
  * - CwRx 桥：驱动 microphone 类型前台服务，后台/息屏持续收听；
  * - 麦克风 Web 权限与 Android RECORD_AUDIO / POST_NOTIFICATIONS 运行时权限在此统一申请。
  */
-class CwAppHost(private val context: Context) {
+class CwAppHost private constructor(private val context: Context) {
 
     val webView: WebView
 
@@ -96,20 +96,30 @@ class CwAppHost(private val context: Context) {
     }
 
     /** 进入 CW音频 页时申请必要运行时权限；返回是否已全部授予 */
-    fun hasPermissions(): Boolean {
-        val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        val notif = if (Build.VERSION.SDK_INT >= 33) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        } else true
-        return mic && notif
-    }
+    fun hasPermissions(): Boolean = hasPermissions(context)
 
-    fun requiredPermissions(): Array<String> = buildList {
-        add(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-    }.toTypedArray()
+    fun requiredPermissions(): Array<String> = requiredPermissions()
+
+    companion object {
+        /** WebView 初始化（含 5.6MB 页面加载）在个别机型可能失败，统一捕获避免闪退 */
+        fun create(context: Context): CwAppHost? =
+            runCatching { CwAppHost(context.applicationContext) }.getOrNull()
+
+        fun hasPermissions(context: Context): Boolean {
+            val mic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+            val notif = if (Build.VERSION.SDK_INT >= 33) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+            } else true
+            return mic && notif
+        }
+
+        fun requiredPermissions(): Array<String> = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.toTypedArray()
+    }
 
     fun release() {
         runCatching { context.stopService(Intent(context, CwRxService::class.java)) }

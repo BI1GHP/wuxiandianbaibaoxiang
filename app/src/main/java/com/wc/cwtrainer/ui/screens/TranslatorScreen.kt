@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -90,23 +91,29 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
     val context = LocalContext.current
     // DeepCW 推理引擎（隐藏 WebView 宿主，SDR tap 用，随页面释放）
     val deepCw = remember { DeepCwEngine(context) }
-    // CW音频：上游 cw-decoder-android 全套页面宿主（麦克风解码/发送/反馈/设置）
-    val cwApp = remember { CwAppHost(context) }
+    // CW音频：延迟到首次进入标签时才创建（上游 5.6MB 页面，初始化较重）
+    var cwApp by remember { mutableStateOf<CwAppHost?>(null) }
+    var cwAppError by remember { mutableStateOf(false) }
     val cwPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { }
 
-    DisposableEffect(tab) {
-        app.sidetone.stop()
-        if (tab == TranslatorTab.AUDIO && !cwApp.hasPermissions()) {
-            cwPermLauncher.launch(cwApp.requiredPermissions())
+    LaunchedEffect(tab) {
+        if (tab == TranslatorTab.AUDIO) {
+            app.sidetone.stop()
+            if (cwApp == null && !cwAppError) {
+                cwApp = CwAppHost.create(context)
+                cwAppError = cwApp == null
+            }
+            if (cwApp != null && !CwAppHost.hasPermissions(context)) {
+                cwPermLauncher.launch(CwAppHost.requiredPermissions())
+            }
         }
-        onDispose { app.sidetone.stop() }
     }
     DisposableEffect(Unit) {
         onDispose {
-            deepCw.release()
-            cwApp.release()
+            runCatching { deepCw.release() }
+            runCatching { cwApp?.release() }
         }
     }
 
@@ -115,10 +122,13 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
 
         // DeepCW WebView 宿主：1dp 常驻、透明，仅用于 Worker 推理，不展示其 UI
-        AndroidView(
-            factory = { deepCw.webView },
-            modifier = Modifier.fillMaxWidth().height(1.dp)
-        )
+        val dcwWebView = deepCw.webView
+        if (dcwWebView != null) {
+            AndroidView(
+                factory = { dcwWebView },
+                modifier = Modifier.fillMaxWidth().height(1.dp)
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
@@ -136,10 +146,43 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
         when (tab) {
             TranslatorTab.SDR -> SdrBlock(app, audioTab = false, deepCw = deepCw)
             TranslatorTab.AUDIO -> Box(Modifier.fillMaxSize()) {
-                AndroidView(
-                    factory = { cwApp.webView },
-                    modifier = Modifier.fillMaxSize()
-                )
+                val host = cwApp
+                when {
+                    host != null -> AndroidView(
+                        factory = { host.webView },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    cwAppError -> Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("CW音频引擎初始化失败", color = TextMain, fontSize = 15.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("当前系统 WebView 不可用或版本过旧，请更新「Android System WebView」后重试；SDR 解码仍可正常使用。",
+                            color = TextDim, fontSize = 12.sp)
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .background(Amber.copy(alpha = 0.2f))
+                                .padding(horizontal = 18.dp, vertical = 10.dp)
+                                .clickable {
+                                    cwAppError = false
+                                    cwApp = CwAppHost.create(context)
+                                    cwAppError = cwApp == null
+                                }
+                        ) { Text("重试", color = Amber, fontSize = 14.sp) }
+                    }
+                    else -> Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CircularProgressIndicator(color = Amber)
+                        Spacer(Modifier.height(12.dp))
+                        Text("正在加载 CW音频…", color = TextDim, fontSize = 13.sp)
+                    }
+                }
             }
         }
     }
@@ -384,6 +427,8 @@ private fun SdrBlock(app: AppState, audioTab: Boolean, deepCw: DeepCwEngine) {
     }
 
     DisposableEffect(Unit) {
+        // WebView 不可用的机型直接默认传统引擎
+        if (!deepCw.available) deepEngine = false
         // DeepCW 初始化/运行期错误：自动摘除音频桥并切回传统引擎（与网页端行为一致）
         deepCw.onEngineError = {
             deepEngine = false

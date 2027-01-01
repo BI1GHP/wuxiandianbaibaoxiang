@@ -91,6 +91,23 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
+    /** 捕获未处理崩溃堆栈到本机 SP，下次启动弹窗可复制（无 adb 时用于排查闪退） */
+    private fun installCrashCapture() {
+        val prefs = getSharedPreferences("crash_report", Context.MODE_PRIVATE)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val sw = java.io.StringWriter()
+                throwable.printStackTrace(java.io.PrintWriter(sw))
+                val tag = "time=${java.text.SimpleDateFormat(
+                    "yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA
+                ).format(java.util.Date())} thread=${thread.name}\n"
+                prefs.edit().putString("last", tag + sw.toString().take(6000)).apply()
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             UsageTracker.touch()
@@ -113,6 +130,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashCapture()
         UpdateManager.init(this)
         SatelliteReminder.reschedule(this)
         Telemetry.onAppStart(this)
@@ -195,6 +213,47 @@ class MainActivity : ComponentActivity() {
                 val context = LocalContext.current
                 LaunchedEffect(Unit) {
                     UpdateManager.checkUpdateAsync(BuildConfig.VERSION_CODE)
+                }
+                // 上次崩溃堆栈：弹窗展示并可复制，帮助无 adb 环境定位闪退
+                val crashPrefs = remember {
+                    context.getSharedPreferences("crash_report", Context.MODE_PRIVATE)
+                }
+                var crashLog by remember { mutableStateOf(crashPrefs.getString("last", null)) }
+                if (crashLog != null) {
+                    AlertDialog(
+                        onDismissRequest = {
+                            crashPrefs.edit().remove("last").apply()
+                            crashLog = null
+                        },
+                        title = { Text("上次运行发生崩溃") },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text(
+                                    text = crashLog ?: "",
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    color = TextDim
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                    as android.content.ClipboardManager
+                                cm.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("crash", crashLog)
+                                )
+                                crashPrefs.edit().remove("last").apply()
+                                crashLog = null
+                            }) { Text("复制堆栈") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = {
+                                crashPrefs.edit().remove("last").apply()
+                                crashLog = null
+                            }) { Text("忽略") }
+                        }
+                    )
                 }
                 val updateFlow by UpdateManager.flow.collectAsState()
                 var promptedVersion by remember { mutableStateOf<String?>(null) }
