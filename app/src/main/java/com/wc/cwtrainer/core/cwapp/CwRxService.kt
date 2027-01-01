@@ -57,12 +57,13 @@ class CwRxService : Service() {
         } else {
             startForeground(1, builder.build())
         }
-        wakeLock?.takeIf { !it.isHeld }?.acquire()
+        // 个别定制 ROM 可能拒绝唤醒锁（权限缺失/策略限制），失败不应导致服务崩溃
+        runCatching { wakeLock?.takeIf { !it.isHeld }?.acquire() }
         return START_STICKY
     }
 
     override fun onDestroy() {
-        wakeLock?.takeIf { it.isHeld }?.release()
+        runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
         @Suppress("DEPRECATION")
         stopForeground(true)
         super.onDestroy()

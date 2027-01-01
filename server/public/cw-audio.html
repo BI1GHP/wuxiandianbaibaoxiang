@@ -174,6 +174,21 @@ select{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #
 ::-webkit-scrollbar-thumb{background:#D8C39A;border-radius:4px;}
 ::-webkit-scrollbar-track{background:transparent;}
 
+/* ===== V3.8.3 窄屏适配 / 解码文本框放大（两端共用）===== */
+/* 顶部控制行窄屏允许换行，避免整行横向溢出（手机上“头栏过宽/被裁切”） */
+#pgDecode .row{flex-wrap:wrap !important;}
+#pgDecode #btnStart{flex:0 0 auto !important;}
+#pgDecode #modeSeg{flex:1 1 150px !important;min-width:0;}
+#pgDecode #frontSeg2{flex:1 1 180px !important;min-width:0;}
+#pgDecode .card{min-width:0 !important;}
+#cwSrcBar{min-width:0;max-width:100%;box-sizing:border-box;}
+/* 解码页不再锁死一屏高度：旧 WebView 不支持 dvh 时文本框不会被压没；
+   解码文本框放大并随内容多少自动增高，整页可自然下滚 */
+#pgDecode.on{height:auto !important;overflow:visible !important;}
+#pgDecode .card:last-child{flex:0 0 auto !important;}
+#pgDecode #txtOut{flex:none !important;min-height:180px !important;max-height:none !important;height:auto;
+  font-size:18px !important;line-height:1.45 !important;}
+
 </style>
 </head>
 <body>
@@ -429,21 +444,16 @@ select{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #
       内置模型资产读取、ONNX 会话与试推理。全部 PASS 即具备换内核条件；有 FAIL 请截图反馈。</div>
   </div>
   <div class="card" style="text-align:center;">
-    <button class="btn2" id="btnGoSponsor" style="padding:8px 18px;font-size:14px;">❤ 资助开发者</button>
-    <div class="hint" style="margin-top:6px;margin-bottom:2px;">软件免费、全功能开放，资助纯自愿。</div>
+    <button class="btn2" id="btnGoSponsor" style="padding:8px 18px;font-size:14px;">❤ 鸣谢开发者</button>
+    <div class="hint" style="margin-top:6px;margin-bottom:2px;">开源致谢：解码内核 DeepCW（AGPL-3.0），框架 UI 及逻辑由 BG4ICC 移植开发。</div>
   </div>
   </div><!-- /pgSet -->
   <div class="page" id="pgSponsor">
   <div class="card" style="text-align:center;">
-    <div class="cv-label" style="justify-content:center;"><span>❤ 资助开发者</span></div>
-    <div style="font-size:17px;line-height:1.9;margin:12px 0 2px;color:var(--txt);font-weight:bold;">
-      声明：软件免费、全功能开放，资助纯自愿。</div>
-    <!-- v2.28r3：开发者声明（DeepCW 内核署名 + 开源宣告，AGPL-3.0 义务） -->
-    <div class="hint" style="margin:8px 0 4px;line-height:1.8;text-align:left;display:inline-block;">
-      开发者声明：本 App 使用 <b>DeepCW</b> 开源内核
-      （<a href="https://github.com/e04/deepcw-engine" style="color:var(--amber);">e04/deepcw-engine</a>，AGPL-3.0），
-      由 <b>BG4ICC</b> 开发，<b>完全免费、开源</b>。<br>
-      源代码仓库：<a id="ossRepoUrl" href="#" style="color:var(--amber);">GitHub 发布中</a></div>
+    <div class="cv-label" style="justify-content:center;"><span>❤ 鸣谢开发者</span></div>
+    <div style="font-size:15px;line-height:2;margin:14px 0 6px;color:var(--txt);text-align:left;display:inline-block;max-width:100%;">
+      本模块解码引擎使用 <b>DeepCW</b> 开源内核（<a href="https://github.com/e04/deepcw-engine" style="color:var(--amber);">e04/deepcw-engine</a>，AGPL-3.0），框架 UI 及逻辑由 <b>BG4ICC</b> 开发移植。
+    </div>
     <!-- 开源版：赞赏码与扫码提示不随仓库发布（作者收款信息属个人隐私） -->
     
   </div>
@@ -456,7 +466,7 @@ select{background:#FFF7E6 !important;color:#2B1B0F !important;border:1px solid #
   <button data-p="pgTx">📢 发送</button>
   <button data-p="pgTrain">🎙️ 反馈</button>
   <button data-p="pgSet">⚙️ 设置</button>
-  <button data-p="pgSponsor">❤ 资助</button>
+  <button data-p="pgSponsor">❤ 鸣谢</button>
 </nav>
 
 <script>
@@ -6458,6 +6468,28 @@ start();
 
   refreshDevices();
   setTimeout(refreshDevices, 1200);
+})();
+
+</script>
+<script>
+/* V3.8.3：解码文本框改为随内容增高后，收听中若用户停留在页面底部则自动跟随最新文本 */
+(function () {
+  var out = document.getElementById('txtOut');
+  if (!out) return;
+  var nearBottom = true;
+  function onScroll() {
+    nearBottom = (window.innerHeight + window.scrollY) >=
+      (document.documentElement.scrollHeight - 160);
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  function follow() {
+    if (nearBottom) requestAnimationFrame(function () {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
+  }
+  new MutationObserver(follow).observe(out, {
+    childList: true, characterData: true, subtree: true
+  });
 })();
 
 </script>
