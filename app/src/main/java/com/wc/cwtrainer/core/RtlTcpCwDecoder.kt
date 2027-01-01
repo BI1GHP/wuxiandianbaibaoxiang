@@ -41,6 +41,14 @@ class RtlTcpCwDecoder : CwSdrSource {
     private var maxChannels = 16
     private var bandwidthHz = 400.0
 
+    @Volatile
+    private var audioSink: ((FloatArray, Int) -> Unit)? = null
+
+    override fun setAudioSink(sink: ((FloatArray, Int) -> Unit)?) {
+        audioSink = sink
+        engine?.audioSink = sink
+    }
+
     override fun isRunning(): Boolean = running
 
     fun connect(
@@ -67,7 +75,10 @@ class RtlTcpCwDecoder : CwSdrSource {
             centerHz = centerHz,
             invert = invert,
             initialOffsetHz = this.tone
-        ).also { it.setChannelBandwidth(bandwidthHz) }
+        ).also {
+            it.setChannelBandwidth(bandwidthHz)
+            it.audioSink = audioSink
+        }
         running = true
         status = "连接 $host:$port …"
         worker = Thread { loop(host.trim(), port) }.also {

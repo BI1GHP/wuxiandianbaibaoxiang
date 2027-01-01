@@ -22,4 +22,10 @@ interface CwSdrSource {
 
     /** CAT 同步中心频率（Hz） */
     fun setCenterFreq(hz: Long) {}
+
+    /**
+     * DeepCW 音频 tap：输出解调/采集后的单声道音频（归一化 ±1 Float）。
+     * 由神经网络引擎消费；传统包络解码不受影响。
+     */
+    fun setAudioSink(sink: ((FloatArray, Int) -> Unit)?) {}
 }

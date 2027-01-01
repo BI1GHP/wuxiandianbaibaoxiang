@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>CW 翻译器 · 网页版</title>
-<link rel="stylesheet" href="cw.css?v=20261231a" />
+<title>CW 解码器 · 网页版</title>
+<link rel="stylesheet" href="cw.css?v=20270101a" />
 <link rel="stylesheet" href="/cw-sync/shared/bi1ghp-theme.css?v=20261231a" />
 </head>
 <body data-page="other">
@@ -12,8 +12,8 @@
   <header class="top">
     <span class="led" id="led"></span>
     <div>
-      <h1>CW 翻译器</h1>
-      <p class="sub">WEB · 流式解码 / 频谱 / CAT</p>
+      <h1>CW 解码器</h1>
+      <p class="sub">DEEPCW 神经网络 · 流式解码 / 频谱 / CAT</p>
     </div>
     <div class="status" id="status">未连接</div>
   </header>
@@ -22,23 +22,35 @@
   <section class="card">
     <div class="src-tabs" id="srcTabs" role="tablist">
       <button type="button" class="src-tab" data-group="sdr" role="tab">SDR</button>
-      <button type="button" class="src-tab on" data-group="audio" role="tab">音频/麦克风</button>
+      <button type="button" class="src-tab on" data-group="mic" role="tab">麦克风</button>
+      <button type="button" class="src-tab" data-group="file" role="tab">音频文件</button>
     </div>
+
     <div class="row between" style="margin-top:12px">
       <span class="label">输入源</span>
       <div class="chips" id="sourceChips">
-        <button class="chip on" data-src="mic" data-group="audio">麦克风</button>
-        <button class="chip" data-src="audio" data-group="audio">音频 I/Q</button>
+        <button class="chip on" data-src="mic" data-group="mic">麦克风 / 线路音频</button>
         <button class="chip" data-src="tcp" data-group="sdr">rtl_tcp</button>
       </div>
     </div>
 
-    <label class="field" style="margin-top:10px">
+    <!-- 音频文件 -->
+    <div class="file-box" id="fileBox" hidden>
+      <input type="file" id="fileInput" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden />
+      <div class="row wrap" style="gap:8px">
+        <button class="ghost" id="filePick" type="button">选择音频文件</button>
+        <span class="file-name" id="fileName">未选择文件</span>
+      </div>
+      <div class="progress" id="fileProgress" hidden><div class="progress__bar" id="fileProgressBar"></div></div>
+      <p class="hint" id="fileHint">支持 WAV / MP3 / M4A 等常见格式，文件仅在本机浏览器内解码，不会上传。</p>
+    </div>
+
+    <label class="field" id="freqField" style="margin-top:10px">
       <span>中心频率 (kHz)</span>
       <input id="freq" value="7020" inputmode="decimal" />
     </label>
 
-    <div class="grid2" id="tcpFields">
+    <div class="grid2" id="tcpFields" hidden>
       <label class="field">
         <span>rtl_tcp 主机</span>
         <input id="tcpHost" value="192.168.1.100" />
@@ -77,12 +89,21 @@
       </div>
     </div>
 
+    <div class="engine-row">
+      <span class="label">解码引擎</span>
+      <div class="chips" id="engineChips">
+        <button class="chip on" data-eng="deep">DeepCW 神经网络</button>
+        <button class="chip" data-eng="legacy">传统 DSP</button>
+      </div>
+      <span class="engine-state" id="engineState"></span>
+    </div>
+
     <div class="row actions">
       <button class="primary" id="connectBtn">开始解码</button>
       <button class="ghost" id="clearBtn">清空</button>
     </div>
     <p class="hint" id="hint">
-      麦克风模式采集环境中的电报音（单声道，自动构造解析信号）；音频 I/Q 需要立体声输入，左 I / 右 Q。
+      麦克风模式采集环境中的电报音（单声道）；请将侧音或电台扬声器音量调整适中。
     </p>
   </section>
 
@@ -135,6 +156,7 @@
       <span class="mono dim" id="stats">0 WPM</span>
     </div>
     <div class="textout" id="text">—</div>
+    <div class="tentative" id="tentative" hidden></div>
     <div class="channels" id="channels"></div>
   </section>
 
@@ -158,6 +180,19 @@
     </p>
   </section>
 
+  <!-- 开源署名 -->
+  <section class="card notice-card">
+    <span class="card-title">开源引擎</span>
+    <p class="hint">
+      DeepCW 神经网络解码引擎来自
+      <a href="https://github.com/BI1GHP/cw-decoder-android" target="_blank" rel="noopener noreferrer">cw-decoder-android</a>（BG4ICC，AGPL-3.0）与
+      <a href="https://github.com/e04/deepcw-engine" target="_blank" rel="noopener noreferrer">deepcw-engine</a>（MIT），
+      推理基于 <a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener noreferrer">ONNX Runtime Web</a>（MIT）。
+      音频仅在本机处理。许可全文见 <a href="deepcw/LICENSE.AGPL" target="_blank" rel="noopener noreferrer">AGPL-3.0</a> 与
+      <a href="deepcw/NOTICE.md" target="_blank" rel="noopener noreferrer">NOTICE</a>。
+    </p>
+  </section>
+
   <div class="foot">·−·−  蛤蟆HAM宝典 · LOCAL FIRST · 73  ·−·−·</div>
   <div class="beian-bar" aria-label="备案信息">
     <div class="beian-bar__inner">
@@ -166,7 +201,8 @@
     </div>
   </div>
 </div>
-<script src="cw.js?v=20261231a"></script>
+<script src="deepcw-client.js?v=20270101a"></script>
+<script src="cw.js?v=20270101a"></script>
 <script src="/cw-sync/shared/site-nav.js?v=20261228d" defer></script>
 </body>
 </html>

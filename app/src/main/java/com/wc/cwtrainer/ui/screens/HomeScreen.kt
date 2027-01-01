@@ -221,7 +221,7 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ToolChip("翻译器", "SDR 解码", Cyan, Modifier.weight(1f)) {
+            ToolChip("解码器", "DeepCW 解码", Cyan, Modifier.weight(1f)) {
                 onOpen(AppScreen.TRANSLATOR)
             }
             ToolChip("手册", "Q 短语速查", Green, Modifier.weight(1f)) {
@@ -335,7 +335,7 @@ private fun screenLabel(s: AppScreen): String = when (s) {
     AppScreen.CONTEST -> "赛事"
     AppScreen.ACCENT -> "口音适应"
     AppScreen.COACH -> "AI 教练"
-    AppScreen.TRANSLATOR -> "翻译器"
+    AppScreen.TRANSLATOR -> "解码器"
     AppScreen.HANDBOOK -> "手册"
     AppScreen.EXAM -> "考试"
     else -> s.name
@@ -871,7 +871,7 @@ private fun AdvTile(
     }
 }
 
-/** 工具网格卡：翻译器 / 卫星 / 星图 / 手册 / 考试 / APRS */
+/** 工具网格卡：解码器 / 卫星 / 星图 / 手册 / 考试 / APRS */
 @Composable
 private fun ToolChip(
     title: String,

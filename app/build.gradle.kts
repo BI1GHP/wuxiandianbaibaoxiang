@@ -31,8 +31,8 @@ android {
         applicationId = "com.wc.cwtrainer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3609
-        versionName = "V3.6.9"
+        versionCode = 3700
+        versionName = "V3.7.0"
     }
 
     signingConfigs {
@@ -61,7 +61,8 @@ android {
 
     // 词库 mp3 必须保持未压缩，运行时才能用 AssetFileDescriptor 交给 MediaCodec 解码
     androidResources {
-        noCompress += listOf("mp3")
+        // DeepCW 引擎：模型与 WASM 不压缩，保证 WebView 以真实 MIME 直接读取/流式编译
+        noCompress += listOf("mp3", "onnx", "wasm", "mjs")
     }
 
     compileOptions {

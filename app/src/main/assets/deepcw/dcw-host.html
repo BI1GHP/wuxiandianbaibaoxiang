@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>DeepCW Host</title>
+</head>
+<body>
+<!--
+  DeepCW 引擎 WebView 宿主（本地资产，不显示 UI）。
+  引擎与协议源自 BI1GHP/cw-decoder-android（AGPL-3.0-only，BG4ICC）。
+  与 Kotlin 侧 DcwBridge 双向通信；音频经 feedB64 注入 Int16 PCM。
+-->
+<script>
+(function () {
+  var BASE = 'https://dcw.local/deepcw/';
+  var worker = null;
+  var ready = false;
+  var cfgSig = '';
+
+  function post(o) { if (worker) worker.postMessage(o); }
+
+  function b64ToInt16(b64) {
+    var bin = atob(b64);
+    var n = bin.length >> 1;
+    var a = new Int16Array(n);
+    for (var i = 0; i < n; i++) {
+      var lo = bin.charCodeAt(i * 2);
+      var hi = bin.charCodeAt(i * 2 + 1);
+      a[i] = (hi << 8) | lo;
+    }
+    return a;
+  }
+
+  window.DcwHost = {
+    init: function () {
+      if (worker) return;
+      try {
+        worker = new Worker(BASE + 'dcwworker.js');
+      } catch (e) {
+        DcwBridge.onError('worker', String(e && e.message || e));
+        return;
+      }
+      worker.onmessage = function (ev) {
+        var m = ev.data || {};
+        if (m.type === 'ready') {
+          ready = true;
+          DcwBridge.onReady(String(m.ms || 0));
+        } else if (m.type === 'commit') {
+          DcwBridge.onCommit(m.text || '');
+        } else if (m.type === 'tnt') {
+          DcwBridge.onTentative(m.text || '');
+        } else if (m.type === 'stat') {
+          DcwBridge.onStat(
+            String(m.frames || 0) + '|' + String(m.ms || 0) + '|' +
+            String(m.pendS || 0) + '|' + String(m.n || 0)
+          );
+        } else if (m.type === 'flushed') {
+          DcwBridge.onFlushed();
+        } else if (m.type === 'error') {
+          DcwBridge.onError(String(m.where || '?'), String(m.msg || 'error'));
+        }
+      };
+      worker.onerror = function (e) {
+        DcwBridge.onError('worker', String((e && e.message) || 'worker error'));
+      };
+      worker.postMessage({ type: 'init', base: BASE });
+    },
+    start: function (sr) {
+      cfgSig = '';
+      post({ type: 'start', sr: sr | 0 });
+    },
+    feedB64: function (b64, sr) {
+      if (!ready || !worker) return;
+      var i16 = b64ToInt16(b64);
+      var f32 = new Float32Array(i16.length);
+      for (var i = 0; i < i16.length; i++) f32[i] = i16[i] / 32768;
+      try {
+        worker.postMessage(
+          { type: 'audio', sr: sr | 0, buf: f32.buffer },
+          [f32.buffer]
+        );
+      } catch (e) {}
+    },
+    cfg: function (json) {
+      if (!worker) return;
+      try {
+        var o = JSON.parse(json || '{}');
+        var sig = json;
+        if (sig === cfgSig) return;
+        cfgSig = sig;
+        post({
+          type: 'cfg',
+          narrow: !!o.narrow,
+          fc: Math.round(o.fc || 700),
+          beam: o.beam !== false,
+          alpha: o.alpha != null ? o.alpha : 0.3,
+          bw: o.bw || 16,
+          scale: o.scale != null ? o.scale : (o.beam !== false ? 1 : 0)
+        });
+      } catch (e) {}
+    },
+    flush: function () { post({ type: 'flush' }); },
+    reset: function () { post({ type: 'start', sr: 16000 }); },
+    dispose: function () {
+      if (worker) { try { worker.terminate(); } catch (e) {} }
+      worker = null; ready = false;
+    }
+  };
+})();
+</script>
+</body>
+</html>

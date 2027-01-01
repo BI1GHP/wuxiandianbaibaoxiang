@@ -79,6 +79,8 @@ class CwSdrEngine(
         const val PEAK_SNR_DB = 12f
         const val CHANNEL_LOCK_HZ = 150.0
         const val MAX_CHANNELS = 32
+        const val AUDIO_TAP_RATE = 8000
+        const val AUDIO_BLOCK_SAMPLES = 1024
     }
 
     @Volatile
@@ -134,6 +136,10 @@ class CwSdrEngine(
 
     @Volatile
     private var frame: CwSpectrumFrame? = null
+
+    /** DeepCW 音频 tap：选中通道解调后抽取到 8kHz 的单声道音频 */
+    @Volatile
+    var audioSink: ((FloatArray, Int) -> Unit)? = null
 
     private val channels = ArrayList<Channel>()
     private var nextChannelId = 1
@@ -560,6 +566,14 @@ class CwSdrEngine(
     }
 
     @Synchronized
+    /** 仅把选中（或自动模式下最强）通道的解调音频送给 DeepCW */
+    private fun dispatchAudio(ch: Channel, samples: FloatArray) {
+        val sel = selectedId
+        if (sel != null && ch.id != sel) return
+        if (sel == null && mainChannel() !== ch) return
+        audioSink?.invoke(samples, AUDIO_TAP_RATE)
+    }
+
     fun mainChannel(): Channel? {
         if (channels.isEmpty()) return null
         if (!autoMode) return channels[0]
@@ -598,6 +612,11 @@ class CwSdrEngine(
         private var sum2Q = 0.0
         private var acc = 0
         private var mag = 0.0
+
+        // DeepCW 音频 tap：滤波后重载波到音调频率，按 8kHz 抽取
+        private val audioDecim = max(1, outputRate / AUDIO_TAP_RATE)
+        private val audioBlock = ArrayList<Double>(audioDecim)
+        private val audioOut = ArrayList<Float>(AUDIO_BLOCK_SAMPLES)
 
         @Volatile
         var level = 0f
@@ -677,6 +696,8 @@ class CwSdrEngine(
         }
 
         fun process(iv: Double, qv: Double, nowMs: Long) {
+            val phaseCos = cosP
+            val phaseSin = sinP
             // 与 RTL2832 I/Q 定义一致：x * e^{-jωt} 把 +offset 信号搬到零频
             val mI = iv * cosP + qv * sinP
             val mQ = -iv * sinP + qv * cosP
@@ -698,6 +719,25 @@ class CwSdrEngine(
             ring2Q[pos2] = sum1Q
             pos2++
             if (pos2 >= ring2I.size) pos2 = 0
+
+            // 解调音频 tap：二级滤波输出（零中频复基带）重载波回 offsetHz 音调
+            val l2 = ring2I.size.coerceAtLeast(1)
+            val zI = sum2I / l2
+            val zQ = sum2Q / l2
+            val audio = zI * phaseCos - zQ * phaseSin
+            audioBlock.add(audio)
+            if (audioBlock.size >= audioDecim) {
+                var sum = 0.0
+                for (v in audioBlock) sum += v
+                audioBlock.clear()
+                audioOut.add((sum / audioDecim).toFloat())
+                if (audioOut.size >= AUDIO_BLOCK_SAMPLES) {
+                    val out = FloatArray(audioOut.size)
+                    for (i in out.indices) out[i] = audioOut[i]
+                    audioOut.clear()
+                    this@CwSdrEngine.dispatchAudio(this, out)
+                }
+            }
 
             acc++
             if (acc < frameSamples) return

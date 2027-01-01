@@ -76,6 +76,8 @@ fun SettingsScreen(
 ) {
     val s = app.prefs.data
     var showLicense by remember { mutableStateOf(false) }
+    var showComponents by remember { mutableStateOf(false) }
+    var componentNotice by remember { mutableStateOf("") }
     var presetMsg by remember { mutableStateOf<String?>(null) }
     var advOpen by remember { mutableStateOf(false) }
 
@@ -453,7 +455,7 @@ fun SettingsScreen(
                 )
                 Text(
                     text = "训练：听抄 · 背码 · 赛事听抄 · AI 教练 · 口音适应\n" +
-                        "工具：CW 翻译器 · 卫星追踪 · 通联手册 · 业余无线电考试\n" +
+                        "工具：CW 解码器 · 卫星追踪 · 通联手册 · 业余无线电考试\n" +
                         "制作者 BI1GHP",
                     color = Amber,
                     fontSize = 11.sp,
@@ -462,6 +464,22 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(10.dp))
                 CheckForUpdateButton()
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "开源组件许可 · DeepCW 引擎 / ONNX Runtime",
+                    color = Amber,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .clickable {
+                            componentNotice = runCatching {
+                                context.assets.open("deepcw/NOTICE.md")
+                                    .bufferedReader().use { it.readText() }
+                            }.getOrDefault("许可声明见 deepcw/NOTICE.md")
+                            showComponents = true
+                        }
+                        .padding(vertical = 6.dp)
+                )
             }
 
             // 版权链接（纯文字，点击弹出 GNU AGPLv3 许可头）
@@ -520,6 +538,26 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingImport = null }) { Text("取消") }
+            }
+        )
+    }
+
+    if (showComponents) {
+        AlertDialog(
+            onDismissRequest = { showComponents = false },
+            title = { Text("开源组件与引擎许可") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = componentNotice,
+                        fontSize = 11.sp,
+                        color = TextMain,
+                        lineHeight = 16.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showComponents = false }) { Text("知道了") }
             }
         )
     }

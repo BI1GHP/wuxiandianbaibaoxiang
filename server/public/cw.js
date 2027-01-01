@@ -686,6 +686,16 @@
       }));
     }
 
+    /** 取出主通道累积的解调音频（供 DeepCW），返回 Float32Array 或 null */
+    drainAudioTap() {
+      const ch = this.mainChannel();
+      if (!ch || !ch.audioBuf.length) return null;
+      const out = new Float32Array(ch.audioBuf.length);
+      for (let i = 0; i < out.length; i++) out[i] = ch.audioBuf[i];
+      ch.audioBuf.length = 0;
+      return out;
+    }
+
     commit() { for (const ch of this.channels) ch.core.commit(); }
     reset() { for (const ch of this.channels) ch.core.reset(); }
   }
@@ -703,6 +713,7 @@
       this.sum1I = 0; this.sum1Q = 0; this.sum2I = 0; this.sum2Q = 0;
       this.acc = 0; this.mag = 0; this.level = 0;
       this.snrDb = 0; this.lastPeakMs = 0; this.seeded = false;
+      this.audioBuf = [];
       this.updateStep();
       this.rebuildFilter();
     }
@@ -756,6 +767,13 @@
       this.ring2I[this.pos2] = this.sum1I;
       this.ring2Q[this.pos2] = this.sum1Q;
       this.pos2 = this.pos2 + 1 >= l ? 0 : this.pos2 + 1;
+
+      // DeepCW 音频 tap：滤波后零中频复基带，重载波回 offsetHz 音调，
+      // 得到该通道的单声道音频（供神经网络引擎；传统包络解码仍在下方）。
+      const zI = this.sum2I / l;
+      const zQ = this.sum2Q / l;
+      this.audioSample = zI * this.cosP - zQ * this.sinP;
+      if (this.audioBuf.length < 8192) this.audioBuf.push(this.audioSample);
 
       this.acc++;
       if (this.acc < this.eng.frameSamples) return;
@@ -838,11 +856,23 @@
     advToggle: document.getElementById('advToggle'),
     advBody: document.getElementById('advBody'),
     pitch: document.getElementById('pitch'),
-    sidebandChips: document.getElementById('sidebandChips')
+    sidebandChips: document.getElementById('sidebandChips'),
+    fileBox: document.getElementById('fileBox'),
+    fileInput: document.getElementById('fileInput'),
+    filePick: document.getElementById('filePick'),
+    fileName: document.getElementById('fileName'),
+    fileProgress: document.getElementById('fileProgress'),
+    fileProgressBar: document.getElementById('fileProgressBar'),
+    fileHint: document.getElementById('fileHint'),
+    engineChips: document.getElementById('engineChips'),
+    engineState: document.getElementById('engineState'),
+    tentative: document.getElementById('tentative'),
+    freqField: document.getElementById('freqField')
   };
 
   const state = {
-    mode: 'mic',
+    mode: 'mic',        // mic | tcp | file
+    decoder: 'deep',    // deep | legacy
     running: false,
     engine: null,
     bandwidth: 400,
@@ -852,9 +882,43 @@
     pitch: 700
   };
 
+  // DeepCW 神经网络引擎（单例 Worker，跨源复用）
+  const dcw = new window.DeepCw.Client({
+    onState: (s) => {
+      if (s === 'loading') els.engineState.textContent = '模型加载中…';
+      else if (s === 'ready') els.engineState.textContent = 'DeepCW 就绪';
+      else if (s === 'running') els.engineState.textContent = 'DeepCW 解码中';
+      else if (s === 'error') { els.engineState.textContent = 'DeepCW 不可用'; els.engineState.classList.add('err'); }
+    },
+    onProgress: (p) => { els.engineState.textContent = `模型加载 ${Math.round(p * 100)}%`; },
+    onReady: (m) => { els.engineState.textContent = `DeepCW 就绪（${m.ms}ms）`; },
+    onCommit: (t) => { dcwCommit(t); },
+    onTentative: (t) => { els.tentative.textContent = t ? '~ ' + t : ''; els.tentative.hidden = !t; },
+    onStat: (m) => { state.dcwStat = m; },
+    onError: (e) => {
+      setStatus('DeepCW 错误：' + (e && e.message ? e.message : e));
+      maybeFallbackLegacy();
+    }
+  });
+  let dcwSessionSr = 0;
+  let dcwStarting = false;
+  let dcwText = '';
+  let dcwCommitAccum = '';
+
+  function dcwCommit(t) {
+    // 引擎文本按提交块到达；直接追加（模型已含词间空格），段尾补一个空格便于后续拼接
+    dcwText += t;
+    if (dcwText && !/\s$/.test(dcwText)) dcwText += ' ';
+    els.text.textContent = dcwText.trim() || '—';
+    els.text.scrollTop = els.text.scrollHeight;
+  }
+
   let audio = null;
   let hilbert = null;
   let ws = null;
+  let fileHandle = null;
+  let fileCancel = false;
+  let tcpAudioAccum = [];
   let iqQueue = [];
   let iqHeader = null;
   let rigWs = null;
@@ -869,57 +933,86 @@
   };
   const setStatus = (t) => { els.status.textContent = t; };
 
+  // ---------------- DeepCW 会话管理 ----------------
+  async function ensureDcwSession(sr) {
+    if (dcw.state === 'error') dcw.dispose();
+    if (!dcw.worker) {
+      setStatus('DeepCW 模型加载中（首次约 15MB）…');
+      await dcw.init();
+    }
+    if (dcwSessionSr !== sr || dcw.state !== 'running') {
+      dcw.start(sr);
+      dcw.cfg({ narrow: false, fc: state.pitch, beam: true });
+      dcwSessionSr = sr;
+    }
+    dcwStarting = false;
+  }
+
+  function maybeFallbackLegacy(reason) {
+    if (state.decoder !== 'deep') return;
+    state.decoder = 'legacy';
+    for (const b of els.engineChips.querySelectorAll('.chip')) {
+      b.classList.toggle('on', b.dataset.eng === 'legacy');
+    }
+    els.engineState.textContent = '已回退传统 DSP';
+    els.engineState.classList.add('err');
+    setStatus('DeepCW 不可用（' + (reason || '加载失败') + '），已自动切换传统解码');
+    if (state.running && state.mode !== 'file') {
+      // 麦克风：显示用引擎仍在运行，文本改由传统引擎渲染
+      lastText = '';
+    }
+  }
+
+  function resetDcwText() {
+    dcwText = '';
+    els.tentative.textContent = '';
+    els.tentative.hidden = true;
+  }
+
   // ---------------- 音频 / rtl_tcp 启动 ----------------
-  async function startMic(stereo) {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: stereo ? 2 : 1
+  async function startMic() {
+    const wantDeep = state.decoder === 'deep';
+    let eng = null;
+    let ready = false;
+
+    const handle = await window.DeepCw.startMicCapture((pcm, sr) => {
+      if (!ready) return; // 首块在引擎就绪前丢弃
+      // 传统显示链
+      const n = pcm.length;
+      for (let i = 0; i < n; i++) {
+        hilbert.process(pcm[i]);
+        eng.feedComplex(hilbert.i, hilbert.q);
+      }
+      // DeepCW 解码链
+      if (state.decoder === 'deep' && dcw.state === 'running') {
+        dcw.feed(pcm, sr);
       }
     });
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new Ctx();
-    await ctx.resume();
-    const rate = ctx.sampleRate;
-    const eng = new CwEngine(rate, {
+    audio = handle;
+    const rate = handle.sr;
+
+    // 显示用传统引擎（频谱/瀑布/通道）始终保留
+    eng = new CwEngine(rate, {
       maxChannels: state.maxChannels,
       centerHz: freqHz(),
       bandwidth: state.bandwidth,
       invert: state.invert,
       sensitivity: 0.6
     });
-    const src = ctx.createMediaStreamSource(stream);
-    const proc = ctx.createScriptProcessor(2048, 2, 1);
-    const mute = ctx.createGain();
-    mute.gain.value = 0;
-    hilbert = stereo ? null : new Hilbert(63);
-    proc.onaudioprocess = (ev) => {
-      const ib = ev.inputBuffer;
-      const n = ib.length;
-      const l = ib.getChannelData(0);
-      const r = ib.numberOfChannels > 1 ? ib.getChannelData(1) : null;
-      if (stereo && r) {
-        for (let i = 0; i < n; i++) eng.feedComplex(l[i], r[i]);
-      } else if (hilbert) {
-        for (let i = 0; i < n; i++) {
-          hilbert.process(l[i]);
-          eng.feedComplex(hilbert.i, hilbert.q);
-        }
-      } else {
-        for (let i = 0; i < n; i++) eng.feedComplex(l[i], 0);
-      }
-      const ob = ev.outputBuffer;
-      for (let c = 0; c < ob.numberOfChannels; c++) ob.getChannelData(c).fill(0);
-    };
-    src.connect(proc);
-    proc.connect(mute);
-    mute.connect(ctx.destination);
-    audio = { ctx, stream, src, proc, mute };
     state.engine = eng;
+    hilbert = new Hilbert(63);
+
+    if (wantDeep) {
+      try {
+        dcwStarting = true;
+        await ensureDcwSession(rate);
+      } catch (e) {
+        maybeFallbackLegacy(e && e.message ? e.message : '模型加载失败');
+      }
+    }
+    ready = true;
     state.running = true;
-    setStatus(`音频输入 · ${(rate / 1000).toFixed(1)} kHz`);
+    setStatus(`麦克风输入 · ${(rate / 1000).toFixed(1)} kHz · ${state.decoder === 'deep' ? 'DeepCW' : '传统'}`);
     return eng;
   }
 
@@ -1007,29 +1100,38 @@
       const chunk = iqQueue.shift();
       eng.feedIq8(chunk);
     }
+    // DeepCW：取选中通道的解调音频（约 outputRate 单声道）
+    if (state.decoder === 'deep' && dcw.state === 'running') {
+      const tap = eng.drainAudioTap();
+      if (tap && tap.length) dcw.feed(tap, eng.outputRate);
+    }
     requestAnimationFrame(pumpIq);
   }
 
   function stopAudio() {
     if (!audio) return;
-    try { audio.proc.disconnect(); } catch {}
-    try { audio.src.disconnect(); } catch {}
-    try { audio.mute.disconnect(); } catch {}
-    try { audio.stream.getTracks().forEach((t) => t.stop()); } catch {}
-    try { audio.ctx.close(); } catch {}
+    // V3.7.0：采集句柄统一为 {sr, stop()}（DeepCw.startMicCapture）
+    try { if (typeof audio.stop === 'function') audio.stop(); } catch {}
     audio = null;
     hilbert = null;
   }
 
   function stopAll() {
     state.running = false;
+    fileCancel = true;
     stopAudio();
+    if (fileHandle) { try { fileHandle.stop && fileHandle.stop(); } catch {} fileHandle = null; }
     if (ws) {
       try { ws.close(); } catch {}
       ws = null;
     }
     iqQueue = [];
     iqHeader = null;
+    // 冲刷 DeepCW 尾段后复位会话（Worker 保留，避免重新加载模型）
+    if (dcw.worker && dcw.state === 'running') {
+      dcw.flush().then(() => { try { dcw.reset(); } catch {} dcwSessionSr = 0; });
+    }
+    els.fileProgress.hidden = true;
     syncUi();
   }
 
@@ -1044,10 +1146,18 @@
           return;
         }
         stopAudio();
+        resetDcwText();
         startTcp(host, port, Number(els.rate.value) * 1000);
+        if (state.decoder === 'deep') {
+          try { await ensureDcwSession(state.engine.outputRate); }
+          catch (e) { maybeFallbackLegacy(e && e.message); }
+        }
+      } else if (mode === 'file') {
+        await startFile();
       } else {
         if (ws) { try { ws.close(); } catch {} ws = null; }
-        await startMic(mode === 'audio');
+        resetDcwText();
+        await startMic();
       }
       syncUi();
     } catch (e) {
@@ -1056,18 +1166,86 @@
     }
   }
 
+  // ---------------- 音频文件解码 ----------------
+  async function startFile() {
+    const file = els.fileInput.files && els.fileInput.files[0];
+    if (!file) { setStatus('请先选择音频文件'); return; }
+    fileCancel = false;
+    resetDcwText();
+    els.fileProgress.hidden = false;
+    els.fileProgressBar.style.width = '0%';
+    els.fileHint.textContent = '正在本地解码文件…';
+    setStatus('解码音频文件…');
+
+    const decoded = await window.DeepCw.decodeFile(file);
+    if (fileCancel) return;
+    const { pcm, sr, seconds } = decoded;
+
+    // 显示用引擎（希尔伯特 → 频谱/通道），离线快速喂入
+    const eng = new CwEngine(sr, {
+      maxChannels: state.maxChannels,
+      centerHz: freqHz(),
+      bandwidth: state.bandwidth,
+      invert: state.invert,
+      sensitivity: 0.6
+    });
+    state.engine = eng;
+    hilbert = new Hilbert(63);
+    state.running = true;
+
+    if (state.decoder === 'deep') {
+      await ensureDcwSession(sr);
+      if (dcw.state !== 'running') maybeFallbackLegacy('模型不可用');
+    }
+
+    const chunk = sr * 2; // 2 秒一块
+    const total = pcm.length;
+    for (let off = 0; off < total && !fileCancel; off += chunk) {
+      const n = Math.min(chunk, total - off);
+      const part = pcm.slice(off, off + n);
+      // 传统显示链（同步离线处理）
+      for (let i = 0; i < n; i++) {
+        hilbert.process(part[i]);
+        eng.feedComplex(hilbert.i, hilbert.q);
+      }
+      if (state.decoder === 'deep' && dcw.state === 'running') {
+        dcw.feed(part, sr);
+      }
+      const pct = Math.round((off + n) / total * 100);
+      els.fileProgressBar.style.width = pct + '%';
+      els.fileHint.textContent = `解码中 ${pct}%（${(off / sr).toFixed(0)}s / ${seconds.toFixed(0)}s）`;
+      // 让出主线程，使进度与渲染可见
+      await new Promise((r) => setTimeout(r, 0));
+    }
+
+    if (fileCancel) return;
+    if (state.decoder === 'deep' && dcw.state === 'running') {
+      await dcw.flush();
+    }
+    els.fileHint.textContent = `解码完成：${file.name}（${seconds.toFixed(1)}s）。可清空后重新选择文件。`;
+    setStatus('文件解码完成');
+    state.running = false;
+    els.connectBtn.textContent = '开始解码';
+    els.led.classList.remove('on');
+    els.fileProgress.hidden = true;
+  }
+
   function syncUi() {
     els.led.classList.toggle('on', state.running);
     els.connectBtn.classList.toggle('stop', state.running);
     els.connectBtn.textContent = state.running ? '停止解码' : '开始解码';
-    els.rateField.style.display = state.mode === 'tcp' ? '' : 'none';
-    els.tcpFields.style.display = state.mode === 'tcp' ? '' : 'none';
-    els.hint.classList.toggle('warn', state.mode === 'audio');
-    els.hint.textContent = state.mode === 'mic'
-      ? '麦克风模式采集环境中的电报音（单声道，自动构造解析信号）；侧音或电台扬声器音量适中即可。'
-      : state.mode === 'audio'
-        ? '音频 I/Q：USB 声卡 / 线路输入的立体声，左声道 I、右声道 Q（SoftRock 等 SDR）。单声道设备无法形成复数频谱。'
-        : 'rtl_tcp：在局域网电脑 / 树莓派上运行 rtl_tcp -a 0.0.0.0 -p 1234，本页经服务端 WebSocket 桥接取流。';
+    const isTcp = state.mode === 'tcp';
+    const isFile = state.mode === 'file';
+    els.rateField.style.display = isTcp ? '' : 'none';
+    els.tcpFields.hidden = !isTcp;
+    els.freqField.style.display = isTcp ? '' : 'none';
+    els.fileBox.hidden = !isFile;
+    els.hint.classList.toggle('warn', false);
+    els.hint.textContent = isFile
+      ? '选择本地音频文件后点击「开始解码」，全程在本机浏览器内完成。'
+      : isTcp
+        ? 'rtl_tcp：在局域网电脑 / 树莓派上运行 rtl_tcp -a 0.0.0.0 -p 1234，本页经服务端 WebSocket 桥接取流。'
+        : '麦克风模式采集环境中的电报音（单声道）；侧音或电台扬声器音量适中即可。';
   }
 
   // ---------------- CAT（rigctld over WebSocket） ----------------
@@ -1348,13 +1526,21 @@
     const snap = eng ? eng.snapshot() : null;
     drawSpectrum();
     syncModeButtons();
-    if (!snap) { els.stats.textContent = '0 WPM'; return; }
-    els.stats.textContent = `${snap.wpm.toFixed(0)} WPM · ${snap.dotMs.toFixed(0)} ms`;
-    const t = snap.text || '—';
-    if (t !== lastText) {
-      lastText = t;
-      els.text.textContent = t;
-      els.text.scrollTop = els.text.scrollHeight;
+    if (!snap) { els.stats.textContent = state.decoder === 'deep' && state.dcwStat ? 'DeepCW' : '0 WPM'; return; }
+    if (state.decoder === 'deep') {
+      const st = state.dcwStat;
+      els.stats.textContent = st
+        ? `DeepCW · ${st.ms || 0} ms · ${(st.pendS || 0).toFixed(1)}s`
+        : `${snap.wpm.toFixed(0)} WPM · ${snap.dotMs.toFixed(0)} ms`;
+      // 文本由 DeepCW commit/tentative 回调维护，这里不覆盖
+    } else {
+      els.stats.textContent = `${snap.wpm.toFixed(0)} WPM · ${snap.dotMs.toFixed(0)} ms`;
+      const t = snap.text || '—';
+      if (t !== lastText) {
+        lastText = t;
+        els.text.textContent = t;
+        els.text.scrollTop = els.text.scrollHeight;
+      }
     }
     const states = eng.channelStates().filter((s) => s.text || s.selected);
     const sig = states.map((s) => `${s.id}:${s.text}:${s.snrDb.toFixed(0)}:${s.selected ? 1 : 0}`).join('|');
@@ -1388,8 +1574,8 @@
   }
 
   // ---------------- 事件绑定 ----------------
-  // 输入源分组：SDR（rtl_tcp）/ 音频·麦克风（麦克风、音频 I/Q）
-  const SRC_GROUP = { tcp: 'sdr', mic: 'audio', audio: 'audio' };
+  // 输入源分组：SDR（rtl_tcp）/ 麦克风 / 音频文件
+  const SRC_GROUP = { tcp: 'sdr', mic: 'mic', file: 'file' };
 
   function applySourceGroup(group) {
     for (const tab of els.srcTabs.querySelectorAll('.src-tab')) {
@@ -1398,10 +1584,16 @@
     for (const chip of els.sourceChips.querySelectorAll('.chip')) {
       chip.style.display = chip.dataset.group === group ? '' : 'none';
     }
-    // 当前模式不属于该组时，自动选中该组第一个源（复用 chip 点击逻辑：停流 + 切模式 + 刷新 UI）
+    // 当前模式不属于该组时，自动切到该组第一个源（文件组无 chip，直接切模式）
     if (SRC_GROUP[state.mode] !== group) {
-      const first = els.sourceChips.querySelector(`.chip[data-group="${group}"]`);
-      if (first) first.click();
+      if (state.running) stopAll();
+      if (group === 'file') {
+        state.mode = 'file';
+      } else {
+        const first = els.sourceChips.querySelector(`.chip[data-group="${group}"]`);
+        if (first) first.click();
+      }
+      syncUi();
     }
   }
 
@@ -1420,6 +1612,40 @@
     state.mode = src;
     for (const b of els.sourceChips.querySelectorAll('.chip')) b.classList.toggle('on', b === btn);
     syncUi();
+  });
+
+  // 音频文件选择
+  els.filePick.addEventListener('click', () => els.fileInput.click());
+  els.fileInput.addEventListener('change', () => {
+    const f = els.fileInput.files && els.fileInput.files[0];
+    els.fileName.textContent = f ? f.name : '未选择文件';
+    els.fileName.title = f ? f.name : '';
+    els.fileProgress.hidden = true;
+    els.fileProgressBar.style.width = '0%';
+    els.fileHint.textContent = f
+      ? `已选择 ${f.name}，点击「开始解码」（${(f.size / 1048576).toFixed(1)} MB）。`
+      : '支持 WAV / MP3 / M4A 等常见格式，文件仅在本机浏览器内解码，不会上传。';
+  });
+
+  // 引擎选择
+  els.engineChips.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-eng]');
+    if (!btn) return;
+    const eng = btn.dataset.eng;
+    if (eng === state.decoder) return;
+    state.decoder = eng;
+    for (const b of els.engineChips.querySelectorAll('.chip')) b.classList.toggle('on', b === btn);
+    if (eng === 'deep') {
+      els.engineState.classList.remove('err');
+      els.engineState.textContent = dcw.worker ? 'DeepCW 就绪' : 'DeepCW 待加载';
+    } else {
+      els.engineState.textContent = '传统 DSP 引擎';
+    }
+    // 运行中切换：停止当前源，由用户重新开始（避免两条解码链状态错乱）
+    if (state.running) {
+      setStatus('引擎已切换，请重新开始解码');
+      stopAll();
+    }
   });
 
   els.bwChips.addEventListener('click', (e) => {
@@ -1446,6 +1672,9 @@
     if (state.engine) state.engine.reset();
     lastText = '';
     lastChSig = '';
+    resetDcwText();
+    els.text.textContent = '—';
+    if (dcw.worker) dcw.reset();
   });
   els.autoBtn.addEventListener('click', () => {
     if (state.engine) state.engine.setAutoMode();
@@ -1499,7 +1728,7 @@
 
   setInterval(render, 80);
   // 初始标签与默认模式（麦克风）保持一致
-  applySourceGroup(SRC_GROUP[state.mode] || 'audio');
+  applySourceGroup('mic');
   syncUi();
   fitSpectrumCanvas();
   drawSpectrum();

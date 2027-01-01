@@ -295,3 +295,66 @@ body > .site-nav {
   width: 100%;
   align-self: flex-start;
 }
+
+/* ===== V3.7.0 DeepCW 三标签新增组件 ===== */
+.file-box {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface2);
+}
+.file-name {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.progress {
+  margin-top: 10px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255,255,255,.08);
+  overflow: hidden;
+}
+.progress__bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--amber), #ffd98a);
+  transition: width .15s ease;
+}
+.engine-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.engine-row .label { white-space: nowrap; }
+.engine-state {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--green);
+}
+.engine-state.err { color: #ff7a7a; }
+.tentative {
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: rgba(61,220,151,.55);
+  min-height: 18px;
+  word-break: break-all;
+}
+.notice-card .hint a { color: var(--amber); text-decoration: underline; }
+@media (max-width: 380px) {
+  .engine-state { margin-left: 0; width: 100%; }
+}
+
+/* hidden 属性兜底：避免 .grid2/.file-box/.tentative 的 display 覆盖 UA hidden */
+[hidden] { display: none !important; }

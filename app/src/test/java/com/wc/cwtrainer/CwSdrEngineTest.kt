@@ -4,6 +4,7 @@ import com.wc.cwtrainer.core.CwSdrEngine
 import com.wc.cwtrainer.core.Fist
 import com.wc.cwtrainer.core.Seg
 import com.wc.cwtrainer.core.buildSegments
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -172,6 +173,32 @@ class CwSdrEngineTest {
             "抽取后应检测到 +700 Hz 峰，实际 $peaks",
             peaks.any { kotlin.math.abs(it.freqHz - 700.0) < 100.0 }
         )
+    }
+
+    @Test
+    fun audioTapCarriesDemodulatedTone() {
+        val engine = CwSdrEngine(24000, 0.6f)
+        val captured = java.util.Collections.synchronizedList(ArrayList<Float>())
+        engine.audioSink = { samples, sr ->
+            assertEquals(8000, sr)
+            captured.addAll(samples.toList())
+        }
+        feedTones(
+            engine,
+            listOf(CwTone(700.0, 60.0, "E", 20.0, startMs = 100.0, continuous = true)),
+            24000
+        )
+        assertTrue("应收到解调音频块，实际 ${captured.size}", captured.size > 1000)
+        // 过零法估频：应有约 700Hz 正弦（±80Hz 容差，覆盖抽取/滤波误差）
+        var crossings = 0
+        var prev = captured[0]
+        for (i in 1 until captured.size) {
+            val v = captured[i]
+            if (prev <= 0f && v > 0f) crossings++
+            prev = v
+        }
+        val freq = crossings.toDouble() * 8000.0 / (2.0 * captured.size)
+        assertTrue("tap 频率应接近 700Hz，实际 $freq", kotlin.math.abs(freq - 700.0) < 90.0)
     }
 
     @Test

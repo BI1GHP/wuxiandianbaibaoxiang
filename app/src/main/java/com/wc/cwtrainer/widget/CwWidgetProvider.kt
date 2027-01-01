@@ -85,7 +85,7 @@ class CwWidgetProvider : AppWidgetProvider() {
             AppScreen.COPY -> "听抄练习"
             AppScreen.LEARN -> "背码训练"
             AppScreen.CONTEST -> "赛事听抄"
-            AppScreen.TRANSLATOR -> "CW 翻译器"
+            AppScreen.TRANSLATOR -> "CW 解码器"
             AppScreen.EXAM -> "考证刷题"
             else -> "听抄练习"
         }

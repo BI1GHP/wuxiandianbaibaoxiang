@@ -141,6 +141,14 @@ class AudioIqDecoder : CwSdrSource {
         engine?.setCenterFreq(hz)
     }
 
+    @Volatile
+    private var audioSink: ((FloatArray, Int) -> Unit)? = null
+
+    override fun setAudioSink(sink: ((FloatArray, Int) -> Unit)?) {
+        audioSink = sink
+        engine?.audioSink = sink
+    }
+
     private fun openAndRead() {
         var rec: AudioRecord? = null
         var rate = 0
@@ -182,6 +190,7 @@ class AudioIqDecoder : CwSdrSource {
             initialOffsetHz = tone
         )
         eng.setChannelBandwidth(bandwidthHz)
+        eng.audioSink = audioSink
         engine = eng
 
         try {

@@ -6,7 +6,7 @@
  * - /api 请求一律不缓存、不拦截，避免把账号数据写入磁盘。
  */
 
-const VERSION = 'hma-v15'
+const VERSION = 'hma-v16'
 const SHELL_CACHE = `${VERSION}-shell`
 const RUNTIME_CACHE = `${VERSION}-runtime`
 
@@ -83,6 +83,8 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/cw-sync/api/') ||
+    // DeepCW 引擎模型/WASM 体积大且文件名固定，不进 SW CacheStorage，交由 HTTP 缓存
+    url.pathname.startsWith('/cw-sync/deepcw/') ||
     url.pathname === '/geo'
   ) {
     return

@@ -40,6 +40,14 @@ class AudioFileCwDecoder : CwSdrSource {
     @Volatile
     var fileName = ""
 
+    /** 归一化单声道 PCM 输出（文件原始采样率），供 DeepCW 引擎消费 */
+    @Volatile
+    private var audioSink: ((FloatArray, Int) -> Unit)? = null
+
+    override fun setAudioSink(sink: ((FloatArray, Int) -> Unit)?) {
+        audioSink = sink
+    }
+
     private var worker: Thread? = null
     private var stereoIq = false
     private var hilbert: Hilbert? = null
@@ -317,19 +325,19 @@ class AudioFileCwDecoder : CwSdrSource {
             fb.get(floats)
             val samples = DoubleArray(count)
             for (i in 0 until count) samples[i] = floats[i].toDouble()
-            feedSamples(eng, samples, channels)
+            feedSamples(eng, samples, channels, rate)
         } else {
             val sb = buffer.asShortBuffer()
             val count = sb.remaining()
             if (count <= 0) return
             val samples = DoubleArray(count)
             for (i in 0 until count) samples[i] = sb.get(i) / 32768.0
-            feedSamples(eng, samples, channels)
+            feedSamples(eng, samples, channels, rate)
         }
     }
 
     /** samples 为归一化到 ±1 的交错 PCM */
-    private fun feedSamples(eng: CwSdrEngine, samples: DoubleArray, channels: Int) {
+    private fun feedSamples(eng: CwSdrEngine, samples: DoubleArray, channels: Int, rate: Int) {
         val scale = 32768.0 / 256.0 // 与 feedIq16 的幅度量级对齐
         if (stereoIq && channels >= 2) {
             val n = samples.size / 2
@@ -349,6 +357,10 @@ class AudioFileCwDecoder : CwSdrSource {
             var sum = 0.0
             for (c in 0 until channels) sum += samples[i * channels + c]
             mono[i] = sum / channels
+        }
+        audioSink?.let { sink ->
+            val f = FloatArray(frames) { mono[it].toFloat() }
+            runCatching { sink(f, rate) }
         }
         val hil = hilbert ?: Hilbert().also { hilbert = it }
         val out = DoubleArray(frames * 2)

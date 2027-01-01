@@ -66,8 +66,8 @@ fun ToolsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ToolTile(
                     glyph = "RX",
-                    title = "CW 翻译器",
-                    desc = "SDR 实时解码\n文本转 CW 播放",
+                    title = "CW 解码器",
+                    desc = "DeepCW 神经网络解码\n麦克风 / 文件 / SDR",
                     accent = Color(0xFF7ED4FF),
                     modifier = Modifier.weight(1f)
                 ) { onOpen(AppScreen.TRANSLATOR) }
@@ -154,7 +154,7 @@ fun ToolsScreen(
                 SectionTitle("使用提示")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "翻译器解码需要麦克风权限；把「检测频率」设成电台实际侧音频率（默认 700 Hz）识别率最高。卫星追踪与太阳系星图均与网页端同源，联网时数据最新。",
+                    text = "解码器需要麦克风权限；把「检测频率」设成电台实际侧音频率（默认 700 Hz）识别率最高。卫星追踪与太阳系星图均与网页端同源，联网时数据最新。",
                     color = TextDim,
                     fontSize = 11.sp,
                     lineHeight = 17.sp

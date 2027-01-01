@@ -44,6 +44,10 @@ class CwAudioDecoder(
     private var worker: Thread? = null
     private val frameBuf = ShortArray(FRAME)
 
+    /** 原始 PCM 输出（16kHz 单声道），供 DeepCW 神经网络引擎消费；每次回调为独立副本 */
+    @Volatile
+    var pcmSink: ((ShortArray, Int) -> Unit)? = null
+
     fun configure(toneHz: Double, sensitivity: Float) {
         tone = toneHz.coerceIn(250.0, 1200.0)
         core.configure(sensitivity)
@@ -138,6 +142,10 @@ class CwAudioDecoder(
                 val n = rec.read(frameBuf, 0, FRAME)
                 if (n <= 0) continue
                 sampleCount += n
+                pcmSink?.let { sink ->
+                    val copy = frameBuf.copyOf(n)
+                    runCatching { sink(copy, SAMPLE_RATE) }
+                }
                 val now = sampleCount * 1000L / SAMPLE_RATE
 
                 val amp = toneAmplitude(frameBuf, n, tone)

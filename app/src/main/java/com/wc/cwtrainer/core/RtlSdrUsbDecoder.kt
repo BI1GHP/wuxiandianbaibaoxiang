@@ -49,6 +49,14 @@ class RtlSdrUsbDecoder : CwSdrSource {
     private var maxChannels = 16
     private var bandwidthHz = 400.0
 
+    @Volatile
+    private var audioSink: ((FloatArray, Int) -> Unit)? = null
+
+    override fun setAudioSink(sink: ((FloatArray, Int) -> Unit)?) {
+        audioSink = sink
+        engine?.audioSink = sink
+    }
+
     override fun isRunning(): Boolean = running
 
     fun connect(
@@ -282,6 +290,7 @@ class RtlSdrUsbDecoder : CwSdrSource {
             initialOffsetHz = tone
         )
         eng.setChannelBandwidth(bandwidthHz)
+        eng.audioSink = audioSink
         engine = eng
         RtlSdrNative.nativeResetBuffer(h)
 

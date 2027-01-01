@@ -40,6 +40,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.collectAsState
+import com.wc.cwtrainer.core.deepcw.DeepCwEngine
+import com.wc.cwtrainer.core.deepcw.MicCwSource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,15 +86,27 @@ enum class TranslatorTab { SDR, AUDIO }
 @Composable
 fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(TranslatorTab.SDR) }
+    val context = LocalContext.current
+    // DeepCW 推理引擎（隐藏 WebView 宿主，跨 SDR/音频标签共享，随页面释放）
+    val deepCw = remember { DeepCwEngine(context) }
 
     DisposableEffect(tab) {
         app.sidetone.stop()
         onDispose { app.sidetone.stop() }
     }
+    DisposableEffect(Unit) {
+        onDispose { deepCw.release() }
+    }
 
     Column(Modifier.fillMaxSize().background(Bg)) {
-        ScreenHeader("CW 翻译器", onBack, subtitle = "TRANSLATOR · CW")
+        ScreenHeader("CW 解码器", onBack, subtitle = "CW DECODER · DeepCW")
         Spacer(Modifier.height(8.dp))
+
+        // DeepCW WebView 宿主：1dp 常驻、透明，仅用于 Worker 推理，不展示其 UI
+        AndroidView(
+            factory = { deepCw.webView },
+            modifier = Modifier.fillMaxWidth().height(1.dp)
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)
@@ -106,8 +122,8 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
         Spacer(Modifier.height(10.dp))
 
         when (tab) {
-            TranslatorTab.SDR -> SdrBlock(app, audioTab = false)
-            TranslatorTab.AUDIO -> SdrBlock(app, audioTab = true)
+            TranslatorTab.SDR -> SdrBlock(app, audioTab = false, deepCw = deepCw)
+            TranslatorTab.AUDIO -> SdrBlock(app, audioTab = true, deepCw = deepCw)
         }
     }
 }
@@ -138,20 +154,28 @@ private fun TabBtn(label: String, selected: Boolean, modifier: Modifier = Modifi
 // ============ SDR（USB OTG / rtl_tcp）与 音频/麦克风（音频 I/Q / 音频文件） ============
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SdrBlock(app: AppState, audioTab: Boolean) {
+private fun SdrBlock(app: AppState, audioTab: Boolean, deepCw: DeepCwEngine) {
     val s = app.prefs.data
     val context = LocalContext.current
     // 每个标签只保留归属的输入源；进入标签时若上次选择不属于本标签，则取该标签默认源
     var input by remember {
         mutableStateOf(
             when {
-                audioTab && s.sdrInput in listOf(SdrInput.AUDIO, SdrInput.FILE) -> s.sdrInput
-                audioTab -> SdrInput.AUDIO
+                audioTab && s.sdrInput in listOf(SdrInput.FILE, SdrInput.MIC) -> s.sdrInput
+                audioTab && s.sdrInput == SdrInput.AUDIO -> SdrInput.MIC
+                audioTab -> SdrInput.MIC
                 !audioTab && s.sdrInput in listOf(SdrInput.USB, SdrInput.TCP) -> s.sdrInput
                 else -> SdrInput.USB
             }
         )
     }
+    // DeepCW 默认引擎；设备不支持 WASM 时由引擎错误回调自动回退
+    var deepEngine by remember { mutableStateOf(true) }
+    val dcwText by deepCw.text.collectAsState()
+    val dcwTentative by deepCw.tentative.collectAsState()
+    val dcwStatus by deepCw.statusText.collectAsState()
+    val dcwStat by deepCw.stat.collectAsState()
+    val dcwState by deepCw.state.collectAsState()
     var host by remember { mutableStateOf(s.sdrHost) }
     var port by remember { mutableStateOf(s.sdrPort.toString()) }
     var freqKHz by remember { mutableStateOf(formatKHz(s.sdrFreqHz)) }
@@ -181,6 +205,7 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
     val usbDecoder = remember { RtlSdrUsbDecoder() }
     val tcpDecoder = remember { RtlTcpCwDecoder() }
     val audioDecoder = remember { AudioIqDecoder() }
+    val micDecoder = remember { MicCwSource() }
     val fileDecoder = remember { AudioFileCwDecoder() }
     val rig = remember { RigCtlClient() }
     val scrollState = rememberScrollState()
@@ -189,6 +214,7 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
         SdrInput.USB -> usbDecoder
         SdrInput.TCP -> tcpDecoder
         SdrInput.AUDIO -> audioDecoder
+        SdrInput.MIC -> micDecoder
         SdrInput.FILE -> fileDecoder
     }
 
@@ -271,6 +297,8 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     f, pitch.toDouble(), s.micSensitivity, invert,
                     maxCh, chanBw.toDouble()
                 )
+            SdrInput.MIC ->
+                micDecoder.connect(pitch.toDouble(), s.micSensitivity)
             SdrInput.FILE -> {
                 val uri = fileUri
                 if (uri == null) {
@@ -282,6 +310,21 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     maxCh, chanBw.toDouble(), stereoIq
                 )
             }
+        }
+        // DeepCW 引擎接线：音频 tap → WebView Worker；传统模式下摘除 sink
+        val cfgJson = "{\"fc\":$pitch,\"narrow\":false,\"beam\":true}"
+        if (deepEngine) {
+            active().setAudioSink { pcm, sr -> deepCw.feedFloats(pcm, sr) }
+            deepCw.clearText()
+            // 采样率由各源首包自适应：MIC=16k，SDR tap=8k，文件=原始率
+            val startSr = when (input) {
+                SdrInput.MIC -> 16000
+                SdrInput.FILE -> 48000
+                else -> 8000
+            }
+            deepCw.start(startSr, cfgJson)
+        } else {
+            active().setAudioSink(null)
         }
         running = true
         snap = snapshotNow()
@@ -307,12 +350,12 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
             connectInternal()
         } else {
             pendingAudio = false
-            snap = CwSnapshot(status = "需要录音权限才能采集音频 I/Q")
+            snap = CwSnapshot(status = "需要录音权限才能采集麦克风音频")
         }
     }
 
     fun connect() {
-        val needMic = input == SdrInput.AUDIO &&
+        val needMic = (input == SdrInput.AUDIO || input == SdrInput.MIC) &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         if (needMic) {
@@ -328,8 +371,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
             usbDecoder.disconnect()
             tcpDecoder.disconnect()
             audioDecoder.disconnect()
+            micDecoder.disconnect()
             fileDecoder.disconnect()
             rig.disconnect()
+            deepCw.resetSession()
         }
     }
     LaunchedEffect(snap.text) {
@@ -342,7 +387,13 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                 delay(80)
                 snap = snapshotNow()
                 pollExtras()
-                if (!active().isRunning()) running = false
+                if (!active().isRunning()) {
+                    running = false
+                    // 文件离线解码结束：冲刷 DeepCW 尾段
+                    if (input == SdrInput.FILE && deepEngine) {
+                        deepCw.flush { deepCw.resetSession() }
+                    }
+                }
             }
         }
         snap = snapshotNow()
@@ -369,16 +420,20 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
         usbDecoder.disconnect()
         tcpDecoder.disconnect()
         audioDecoder.disconnect()
+        micDecoder.disconnect()
         fileDecoder.disconnect()
         stopRigClient()
         running = false
         spectrum = null
         channelList = emptyList()
         snap = CwSnapshot(status = "已断开")
+        if (deepEngine) deepCw.flush { deepCw.resetSession() }
     }
 
     fun clearAll() {
         active().reset()
+        deepCw.clearText()
+        deepCw.resetSession()
         snap = snapshotNow()
     }
 
@@ -394,6 +449,7 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     SdrInput.USB -> "RTL-SDR · USB OTG 直连"
                     SdrInput.TCP -> "RTL-SDR · rtl_tcp"
                     SdrInput.AUDIO -> "音频 I/Q · 立体声输入"
+                    SdrInput.MIC -> "手机麦克风 · DeepCW"
                     SdrInput.FILE -> "音频文件 · 离线解码"
                 },
                 color = Amber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
@@ -407,10 +463,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ChoiceChip("音频 I/Q", input == SdrInput.AUDIO) {
-                        if (input != SdrInput.AUDIO) {
+                    ChoiceChip("麦克风", input == SdrInput.MIC) {
+                        if (input != SdrInput.MIC) {
                             stop()
-                            input = SdrInput.AUDIO
+                            input = SdrInput.MIC
                         }
                     }
                     ChoiceChip("音频文件", input == SdrInput.FILE) {
@@ -450,6 +506,11 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     FieldBox("主机", host, Modifier.weight(1.7f)) { host = it }
                     FieldBox("端口", port, Modifier.weight(1f), KeyboardType.Number) { port = it }
                 }
+                SdrInput.MIC -> Text(
+                    "使用手机麦克风或线路音频输入采集电报音（16 kHz 单声道），" +
+                        "默认由 DeepCW 神经网络引擎解码，弱信号更准；需要录音权限。",
+                    color = TextDim, fontSize = 10.sp, lineHeight = 14.sp
+                )
                 SdrInput.AUDIO -> Text(
                     "USB 声卡 / 线路输入的立体声 I/Q：左声道 I、右声道 Q（SoftRock 等 SDR）。" +
                         "固定 48 kHz，需要录音权限；单声道输入无法形成复数频谱。",
@@ -457,8 +518,41 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                 )
                 SdrInput.FILE -> Text(
                     "音频文件：选择手机里的 CW 录音（WAV / MP3 / M4A / OGG 等），按最快速度离线解码；" +
-                        "单声道自动构造解析信号，立体声勾选 I/Q 时按左 I / 右 Q 处理。",
+                        "默认 DeepCW 神经网络识别，本地处理不上传。",
                     color = TextDim, fontSize = 10.sp, lineHeight = 14.sp
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("解码引擎", color = TextDim, fontSize = 10.sp)
+            Spacer(Modifier.height(4.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ChoiceChip("DeepCW 神经网络", deepEngine) {
+                    if (!deepEngine) {
+                        if (running) stop()
+                        deepEngine = true
+                    }
+                }
+                ChoiceChip("传统 DSP", !deepEngine) {
+                    if (deepEngine) {
+                        if (running) stop()
+                        deepEngine = false
+                    }
+                }
+            }
+            if (deepEngine) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    when (dcwState) {
+                        "loading" -> dcwStatus
+                        "error" -> "DeepCW 不可用，将自动使用传统引擎"
+                        else -> dcwStatus
+                    },
+                    color = if (dcwState == "error") Red else Green,
+                    fontSize = 10.sp, lineHeight = 14.sp
                 )
             }
 
@@ -487,7 +581,6 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                         color = Amber, fontSize = 12.sp
                     )
                 }
-                ChoiceChip("立体声 I/Q", stereoIq) { stereoIq = !stereoIq }
             }
             if (fileUri != null) {
                 Spacer(Modifier.height(6.dp))
@@ -534,7 +627,7 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     if (it.length <= 4) pitchText = it
                 }
 
-                if (input != SdrInput.AUDIO && input != SdrInput.FILE) {
+                if (input == SdrInput.USB || input == SdrInput.TCP) {
                     Spacer(Modifier.height(10.dp))
                     Text("采样率", color = TextDim, fontSize = 10.sp)
                     Spacer(Modifier.height(4.dp))
@@ -575,6 +668,7 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                         } else when (input) {
                             SdrInput.USB -> "连接 USB SDR"
                             SdrInput.TCP -> "连接 rtl_tcp"
+                            SdrInput.MIC -> "开始麦克风解码"
                             SdrInput.AUDIO -> "连接音频 I/Q"
                             SdrInput.FILE -> if (fileUri == null) "选择并解码" else "重新解码"
                         },
@@ -686,11 +780,12 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                 .background(Surface2).border(1.dp, Line, RoundedCornerShape(14.dp)).padding(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("SDR 解码结果", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace)
+                Text("解码结果", color = TextDim, fontSize = 11.sp, letterSpacing = 2.sp, fontFamily = FontFamily.Monospace)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = if (snap.signal) "● 信号" else if (running) "○ 静默" else "○ 停止",
-                    color = if (snap.signal) Green else TextDim,
+                    text = if (deepEngine && dcwState == "running") "● DeepCW"
+                    else if (snap.signal) "● 信号" else if (running) "○ 静默" else "○ 停止",
+                    color = if ((deepEngine && dcwState == "running") || snap.signal) Green else TextDim,
                     fontSize = 10.sp, fontFamily = FontFamily.Monospace
                 )
             }
@@ -701,14 +796,29 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     .border(1.dp, Line, RoundedCornerShape(8.dp))
                     .padding(12.dp).verticalScroll(scrollState)
             ) {
-                Text(
-                    text = snap.text.ifEmpty { "等待 SDR 电码…" },
-                    color = if (snap.text.isEmpty()) TextDim else Green,
-                    fontSize = 24.sp, fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp,
-                    lineHeight = 32.sp
-                )
+                Column {
+                    val showDcw = deepEngine && (dcwState == "running" || dcwText.isNotEmpty() || dcwState == "ready")
+                    val resultText = when {
+                        showDcw -> dcwText.ifEmpty { "等待 DeepCW 识别…" }
+                        else -> snap.text.ifEmpty { "等待 SDR 电码…" }
+                    }
+                    Text(
+                        text = resultText,
+                        color = if (resultText.endsWith("…")) TextDim else Green,
+                        fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 2.sp,
+                        lineHeight = 32.sp
+                    )
+                    if (showDcw && dcwTentative.isNotEmpty()) {
+                        Text(
+                            "~ $dcwTentative",
+                            color = Green.copy(alpha = 0.55f),
+                            fontSize = 16.sp, fontFamily = FontFamily.Monospace,
+                            lineHeight = 24.sp
+                        )
+                    }
+                }
             }
         }
 
@@ -717,7 +827,10 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            StatChip("估测 ${"%.0f".format(snap.wpm)} WPM", Green)
+            if (deepEngine && dcwStat.isNotEmpty()) {
+            StatChip(dcwStat, Green)
+        }
+        StatChip("估测 ${"%.0f".format(snap.wpm)} WPM", Green)
             StatChip("平均点 ${"%.0f".format(snap.dotMs)} ms", Amber)
             StatChip("偏移 ${"%+.0f".format(snap.toneHz)} Hz", TextDim)
         }
@@ -820,14 +933,17 @@ private fun SdrBlock(app: AppState, audioTab: Boolean) {
                     "rtl_tcp：在电脑 / 树莓派上接好 RTL-SDR，运行  rtl_tcp -a 0.0.0.0 -p 1234 ，" +
                         "手机与主机连同一局域网。频谱显示约 ±100 kHz，中心 ±24 kHz 内自动检测全部 CW 信号并行解码；" +
                         "点带外信号搬移中心频率，收不到时可切换上/下边带翻转频谱。"
+                SdrInput.MIC ->
+                    "麦克风：手机麦克风或线路输入采集环境中的电报音（16 kHz 单声道）。" +
+                        "默认 DeepCW 神经网络引擎识别，自动跟随音调；也可切换传统 DSP 引擎。" +
+                        "请把电台侧音或扬声器音量调到适中，避免削波。"
                 SdrInput.AUDIO ->
                     "音频 I/Q：把 SDR 的立体声 I/Q 输出（左 I / 右 Q）接到手机的 USB 声卡或线路输入，" +
                         "中心频率填电台频率（kHz）。固定 48 kHz 采样，频谱与解码窗口均为 ±24 kHz；" +
                         "CAT 同步开启后，频谱中心跟随电台 VFO，点频谱会把信号频率下发给电台（QSY）。"
                 SdrInput.FILE ->
                     "音频文件：选择手机里的 CW 录音（WAV / MP3 / M4A / OGG 等），离线以最快速度解码，" +
-                        "进度条显示解析进度，结果与频谱同步显示。单声道自动构造解析信号；" +
-                        "立体声勾选 I/Q 时按左 I / 右 Q 处理，否则按双声道取均值。"
+                        "进度条显示解析进度。默认 DeepCW 神经网络识别，全程本地处理、不上传音频。"
             },
             color = TextDim, fontSize = 11.sp, lineHeight = 16.sp
         )
