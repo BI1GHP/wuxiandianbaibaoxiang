@@ -1,4 +1,4 @@
-/* CW 翻译器 · 网页版
+/* CW 解码器 · 网页版
  * 与 App 端同源的流式解码思路：
  *   I/Q 或音频 → 抗混叠抽取 → 宽带 FFT 频谱 + 48 kHz 解码链
  *   → 多路 NCO + 可调带宽滤波 → 4 ms 包络 → 自适应摩尔斯时序解码
@@ -686,10 +686,13 @@
       }));
     }
 
-    /** 取出主通道累积的解调音频（供 DeepCW），返回 Float32Array 或 null */
+    /** 取出主通道累积的解调音频（供 DeepCW），返回 Float32Array 或 null。
+     *  DeepCW 模型仅覆盖约 400–1200Hz 音调，窗外侧通道清空缓存不送引擎。 */
     drainAudioTap() {
       const ch = this.mainChannel();
       if (!ch || !ch.audioBuf.length) return null;
+      const off = Math.abs(ch.offsetHz);
+      if (off < 350 || off > 1300) { ch.audioBuf.length = 0; return null; }
       const out = new Float32Array(ch.audioBuf.length);
       for (let i = 0; i < out.length; i++) out[i] = ch.audioBuf[i];
       ch.audioBuf.length = 0;
@@ -749,8 +752,10 @@
       if (env > 0) { this.core.seedNoise(env * 1.5); this.seeded = true; }
     }
     process(iv, qv, nowMs) {
-      const mI = iv * this.cosP + qv * this.sinP;
-      const mQ = -iv * this.sinP + qv * this.cosP;
+      // 与 Kotlin 端一致：混频与 tap 重载波使用同一（NCO 更新前）相位
+      const phaseCos = this.cosP, phaseSin = this.sinP;
+      const mI = iv * phaseCos + qv * phaseSin;
+      const mQ = -iv * phaseSin + qv * phaseCos;
       const nc = this.cs * this.cosP - this.sn * this.sinP;
       this.sinP = this.sn * this.cosP + this.cs * this.sinP;
       this.cosP = nc;
@@ -768,11 +773,12 @@
       this.ring2Q[this.pos2] = this.sum1Q;
       this.pos2 = this.pos2 + 1 >= l ? 0 : this.pos2 + 1;
 
-      // DeepCW 音频 tap：滤波后零中频复基带，重载波回 offsetHz 音调，
-      // 得到该通道的单声道音频（供神经网络引擎；传统包络解码仍在下方）。
-      const zI = this.sum2I / l;
-      const zQ = this.sum2Q / l;
-      this.audioSample = zI * this.cosP - zQ * this.sinP;
+      // DeepCW 音频 tap：两级滑动和稳态为 l²·A，必须 /l² 并按 8-bit I/Q 尺度
+      // /127.5 归一化到 ±1，否则 log1p 频谱特征饱和。
+      const norm = l * l * 127.5;
+      const zI = this.sum2I / norm;
+      const zQ = this.sum2Q / norm;
+      this.audioSample = zI * phaseCos - zQ * phaseSin;
       if (this.audioBuf.length < 8192) this.audioBuf.push(this.audioSample);
 
       this.acc++;
@@ -901,7 +907,9 @@
     }
   });
   let dcwSessionSr = 0;
-  let dcwStarting = false;
+  let starting = false; // 启动防重入（模型加载/文件解码 await 期间按钮不可重复触发）
+  let startGen = 0;     // 源切换/停止代次，使迟到的异步启动失效
+  let dcwGen = 0;       // flush/reset 代次，避免旧 flush 回调冲掉新会话
   let dcwText = '';
   let dcwCommitAccum = '';
 
@@ -945,7 +953,6 @@
       dcw.cfg({ narrow: false, fc: state.pitch, beam: true });
       dcwSessionSr = sr;
     }
-    dcwStarting = false;
   }
 
   function maybeFallbackLegacy(reason) {
@@ -972,6 +979,7 @@
   // ---------------- 音频 / rtl_tcp 启动 ----------------
   async function startMic() {
     const wantDeep = state.decoder === 'deep';
+    const myGen = startGen;
     let eng = null;
     let ready = false;
 
@@ -1004,12 +1012,12 @@
 
     if (wantDeep) {
       try {
-        dcwStarting = true;
         await ensureDcwSession(rate);
       } catch (e) {
         maybeFallbackLegacy(e && e.message ? e.message : '模型加载失败');
       }
     }
+    if (myGen !== startGen) { audio && audio.stop(); return eng; }
     ready = true;
     state.running = true;
     setStatus(`麦克风输入 · ${(rate / 1000).toFixed(1)} kHz · ${state.decoder === 'deep' ? 'DeepCW' : '传统'}`);
@@ -1118,6 +1126,8 @@
 
   function stopAll() {
     state.running = false;
+    starting = false;
+    startGen++; // 使所有在途的异步启动/解码失效
     fileCancel = true;
     stopAudio();
     if (fileHandle) { try { fileHandle.stop && fileHandle.stop(); } catch {} fileHandle = null; }
@@ -1127,15 +1137,23 @@
     }
     iqQueue = [];
     iqHeader = null;
-    // 冲刷 DeepCW 尾段后复位会话（Worker 保留，避免重新加载模型）
+    // 冲刷 DeepCW 尾段后复位会话（Worker 保留，避免重新加载模型）。
+    // 会话号同步清零；flush 回调按代次判断，避免冲掉重启后的新会话。
+    dcwSessionSr = 0;
+    const gen = ++dcwGen;
     if (dcw.worker && dcw.state === 'running') {
-      dcw.flush().then(() => { try { dcw.reset(); } catch {} dcwSessionSr = 0; });
+      dcw.flush().then(() => {
+        if (gen === dcwGen) { try { dcw.reset(); } catch {} }
+      });
     }
     els.fileProgress.hidden = true;
     syncUi();
   }
 
   async function start() {
+    if (starting) return; // 模型加载/文件解码期间防重入
+    starting = true;
+    startGen++;
     const mode = state.mode;
     try {
       if (mode === 'tcp') {
@@ -1163,6 +1181,8 @@
     } catch (e) {
       setStatus(`启动失败：${e && e.message ? e.message : e}`);
       stopAll();
+    } finally {
+      starting = false;
     }
   }
 
@@ -1170,6 +1190,7 @@
   async function startFile() {
     const file = els.fileInput.files && els.fileInput.files[0];
     if (!file) { setStatus('请先选择音频文件'); return; }
+    const myGen = startGen;
     fileCancel = false;
     resetDcwText();
     els.fileProgress.hidden = false;
@@ -1177,8 +1198,14 @@
     els.fileHint.textContent = '正在本地解码文件…';
     setStatus('解码音频文件…');
 
-    const decoded = await window.DeepCw.decodeFile(file);
-    if (fileCancel) return;
+    let decoded;
+    try {
+      decoded = await window.DeepCw.decodeFile(file);
+    } catch (e) {
+      setStatus('音频文件读取失败：' + (e && e.message ? e.message : e));
+      return;
+    }
+    if (fileCancel || myGen !== startGen) return;
     const { pcm, sr, seconds } = decoded;
 
     // 显示用引擎（希尔伯特 → 频谱/通道），离线快速喂入
@@ -1194,9 +1221,14 @@
     state.running = true;
 
     if (state.decoder === 'deep') {
-      await ensureDcwSession(sr);
+      try {
+        await ensureDcwSession(sr);
+      } catch (e) {
+        maybeFallbackLegacy(e && e.message ? e.message : '模型加载失败');
+      }
       if (dcw.state !== 'running') maybeFallbackLegacy('模型不可用');
     }
+    if (fileCancel || myGen !== startGen) return;
 
     const chunk = sr * 2; // 2 秒一块
     const total = pcm.length;
@@ -1218,10 +1250,11 @@
       await new Promise((r) => setTimeout(r, 0));
     }
 
-    if (fileCancel) return;
+    if (fileCancel || myGen !== startGen) return;
     if (state.decoder === 'deep' && dcw.state === 'running') {
       await dcw.flush();
     }
+    if (fileCancel || myGen !== startGen) return;
     els.fileHint.textContent = `解码完成：${file.name}（${seconds.toFixed(1)}s）。可清空后重新选择文件。`;
     setStatus('文件解码完成');
     state.running = false;
@@ -1586,7 +1619,7 @@
     }
     // 当前模式不属于该组时，自动切到该组第一个源（文件组无 chip，直接切模式）
     if (SRC_GROUP[state.mode] !== group) {
-      if (state.running) stopAll();
+      if (state.running || starting) stopAll();
       if (group === 'file') {
         state.mode = 'file';
       } else {
@@ -1608,7 +1641,7 @@
     if (!btn) return;
     const src = btn.dataset.src;
     if (src === state.mode) return;
-    if (state.running) stopAll();
+    if (state.running || starting) stopAll();
     state.mode = src;
     for (const b of els.sourceChips.querySelectorAll('.chip')) b.classList.toggle('on', b === btn);
     syncUi();

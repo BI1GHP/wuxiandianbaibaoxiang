@@ -565,13 +565,23 @@ class CwSdrEngine(
         }
     }
 
+    /** DeepCW 模型仅覆盖约 400–1200Hz 音调，窗外侧信号不送神经网络（传统引擎照常解码） */
+    private val audioToneMinHz = 350.0
+    private val audioToneMaxHz = 1300.0
+
+    /** 抽取系数：把 outputRate 降到最接近 8kHz 的整数分频，实际上报 [audioTapRate] */
+    private val audioDecimation: Int get() = max(1, outputRate / AUDIO_TAP_RATE)
+    val audioTapRate: Int get() = outputRate / audioDecimation
+
     @Synchronized
-    /** 仅把选中（或自动模式下最强）通道的解调音频送给 DeepCW */
+    /** 仅把选中（或自动模式下最强）且音调落在模型频窗内的通道解调音频送给 DeepCW */
     private fun dispatchAudio(ch: Channel, samples: FloatArray) {
         val sel = selectedId
         if (sel != null && ch.id != sel) return
         if (sel == null && mainChannel() !== ch) return
-        audioSink?.invoke(samples, AUDIO_TAP_RATE)
+        val off = kotlin.math.abs(ch.offsetHz)
+        if (off < audioToneMinHz || off > audioToneMaxHz) return
+        audioSink?.invoke(samples, audioTapRate)
     }
 
     fun mainChannel(): Channel? {
@@ -613,9 +623,9 @@ class CwSdrEngine(
         private var acc = 0
         private var mag = 0.0
 
-        // DeepCW 音频 tap：滤波后重载波到音调频率，按 8kHz 抽取
-        private val audioDecim = max(1, outputRate / AUDIO_TAP_RATE)
-        private val audioBlock = ArrayList<Double>(audioDecim)
+        // DeepCW 音频 tap：滤波后重载波到音调频率，按引擎级抽取系数降到约 8kHz
+        private val audioDecim get() = this@CwSdrEngine.audioDecimation
+        private val audioBlock = ArrayList<Double>(max(1, outputRate / AUDIO_TAP_RATE))
         private val audioOut = ArrayList<Float>(AUDIO_BLOCK_SAMPLES)
 
         @Volatile
@@ -685,6 +695,8 @@ class CwSdrEngine(
             sum2Q = 0.0
             acc = 0
             mag = 0.0
+            audioBlock.clear()
+            audioOut.clear()
         }
 
         private fun updateStep() {
@@ -720,10 +732,13 @@ class CwSdrEngine(
             pos2++
             if (pos2 >= ring2I.size) pos2 = 0
 
-            // 解调音频 tap：二级滤波输出（零中频复基带）重载波回 offsetHz 音调
+            // 解调音频 tap：二级滤波输出（零中频复基带）重载波回 offsetHz 音调。
+            // sum2 是两级窗长 l 的级联滑动和，稳态幅度为 l²·A；必须 /l² 并按
+            // 8-bit I/Q 尺度 /127.5 归一化到 ±1，否则 Android 端会被硬削波。
             val l2 = ring2I.size.coerceAtLeast(1)
-            val zI = sum2I / l2
-            val zQ = sum2Q / l2
+            val norm = l2.toDouble() * l2 * 127.5
+            val zI = sum2I / norm
+            val zQ = sum2Q / norm
             val audio = zI * phaseCos - zQ * phaseSin
             audioBlock.add(audio)
             if (audioBlock.size >= audioDecim) {

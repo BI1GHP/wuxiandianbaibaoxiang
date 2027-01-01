@@ -20,9 +20,10 @@
     this.sr = 48000;
     this.cfgSig = '';
     this._readyWait = null;
-    this._flushedWait = null;
+    this._flushedWaits = [];
     this._loadMs = 0;
     this._disposed = false;
+    this._gen = 0;
   }
 
   DeepCwClient.prototype._emit = function (name, arg) {
@@ -56,7 +57,10 @@
 
   DeepCwClient.prototype.init = function () {
     var self = this;
+    // dispose 后允许重建：复位标志与代次
+    this._disposed = false;
     if (this.worker) return this._readyWait;
+    var gen = ++this._gen;
     this.state = 'loading';
     this._emit('onState', 'loading');
 
@@ -69,11 +73,13 @@
 
     this._readyWait = new Promise(function (resolve, reject) {
       var timer = setTimeout(function () {
+        if (gen !== self._gen) return;
         self._fail(new Error('DeepCW 引擎加载超时（120s）'));
         reject(new Error('timeout'));
       }, 120000);
 
       self.worker.onmessage = function (ev) {
+        if (gen !== self._gen) return; // 旧 Worker 的晚到消息一律忽略
         var m = ev.data || {};
         if (m.type === 'ready') {
           clearTimeout(timer);
@@ -98,11 +104,8 @@
         } else if (m.type === 'stat') {
           self._emit('onStat', m);
         } else if (m.type === 'flushed') {
-          if (self._flushedWait) {
-            var r = self._flushedWait;
-            self._flushedWait = null;
-            r();
-          }
+          var wait = self._flushedWaits.shift();
+          if (wait) wait();
         } else if (m.type === 'error') {
           self._emit('onError', new Error(m.where + ': ' + (m.msg || 'error')));
         }
@@ -110,15 +113,16 @@
       };
 
       self.worker.onerror = function (e) {
+        if (gen !== self._gen) return;
         clearTimeout(timer);
         var err = new Error((e && e.message) || 'worker error');
         self._fail(err);
         reject(err);
       };
 
-      // 先预取（带进度），再让 Worker 初始化（命中缓存）
+      // 先预取（带进度），再让 Worker 初始化（命中 HTTP 缓存）
       self._prefetchModel().then(function () {
-        if (self._disposed) return;
+        if (self._disposed || gen !== self._gen) return;
         try {
           self.worker.postMessage({ type: 'init', base: BASE });
         } catch (e) {
@@ -177,15 +181,16 @@
     });
   };
 
-  /** 收尾：冲刷尾部数据，等待 flushed 回执 */
+  /** 收尾：冲刷尾部数据，等待 flushed 回执；多次 flush 按序配对，8s 超时兜底 */
   DeepCwClient.prototype.flush = function () {
     var self = this;
     if (!this.worker) return Promise.resolve();
     return new Promise(function (resolve) {
-      self._flushedWait = resolve;
+      self._flushedWaits.push(resolve);
       self.worker.postMessage({ type: 'flush' });
       setTimeout(function () {
-        if (self._flushedWait === resolve) { self._flushedWait = null; resolve(); }
+        var i = self._flushedWaits.indexOf(resolve);
+        if (i >= 0) { self._flushedWaits.splice(i, 1); resolve(); }
       }, 8000);
     });
   };
@@ -197,6 +202,8 @@
 
   DeepCwClient.prototype.dispose = function () {
     this._disposed = true;
+    this._gen++;
+    this._flushedWaits = [];
     if (this.worker) {
       try { this.worker.terminate(); } catch (e) {}
       this.worker = null;
@@ -217,6 +224,15 @@
     var src = null;
     var proc = null;
     var mute = null;
+
+    function teardown() {
+      stopped = true;
+      try { proc && proc.disconnect(); } catch (e) {}
+      try { src && src.disconnect(); } catch (e) {}
+      try { mute && mute.disconnect(); } catch (e) {}
+      try { stream && stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      try { ctx && ctx.close(); } catch (e) {}
+    }
 
     return navigator.mediaDevices.getUserMedia({
       audio: {
@@ -247,17 +263,11 @@
         src.connect(proc);
         proc.connect(mute);
         mute.connect(ctx.destination);
-        return {
-          sr: ctx.sampleRate,
-          stop: function () {
-            stopped = true;
-            try { proc.disconnect(); } catch (e) {}
-            try { src.disconnect(); } catch (e) {}
-            try { mute.disconnect(); } catch (e) {}
-            try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
-            try { ctx.close(); } catch (e) {}
-          }
-        };
+        return { sr: ctx.sampleRate, stop: teardown };
+      }).catch(function (e) {
+        // resume 失败等异常：释放已获取的麦克风轨道与 AudioContext
+        teardown();
+        throw e;
       });
     });
   }

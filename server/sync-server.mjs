@@ -176,7 +176,7 @@ const FEATURE_CATALOG = [
   { key: 'contest', label: '赛事听抄/赛事日志', surfaces: ['app', 'web'] },
   { key: 'accent', label: '口音适应', surfaces: ['app', 'web'] },
   { key: 'coach', label: 'AI 教练', surfaces: ['app', 'web'] },
-  { key: 'translator', label: 'CW 翻译器', surfaces: ['app', 'web'] },
+  { key: 'translator', label: 'CW 解码器', surfaces: ['app', 'web'] },
   { key: 'handbook', label: '通联手册', surfaces: ['app'] },
   { key: 'exam', label: '模拟考试', surfaces: ['app', 'web'] },
   { key: 'log', label: '通联电子日志', surfaces: ['web'] },
@@ -1762,10 +1762,17 @@ function readBody(req, maxBytes = MAX_BODY) {
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
-  '.json': 'application/json; charset=utf-8'
+  '.wasm': 'application/wasm',
+  '.onnx': 'application/octet-stream',
+  '.md': 'text/markdown; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav'
 }
 
 async function serveStatic(res, pathname) {
@@ -1779,9 +1786,11 @@ async function serveStatic(res, pathname) {
   if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, { ok: false, error: 'forbidden' })
   try {
     const data = await readFile(file)
+    // DeepCW 模型/WASM 等固定大文件可长缓存（文件名随引擎版本整体替换）
+    const isDeepcw = rel.startsWith('deepcw/')
     res.writeHead(200, {
-      'content-type': MIME[path.extname(file)] || 'application/octet-stream',
-      'cache-control': 'no-cache'
+      'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      'cache-control': isDeepcw ? 'public, max-age=86400' : 'no-cache'
     })
     res.end(data)
   } catch {

@@ -189,6 +189,8 @@ class CwSdrEngineTest {
             24000
         )
         assertTrue("应收到解调音频块，实际 ${captured.size}", captured.size > 1000)
+        val peak = captured.maxOf { kotlin.math.abs(it) }
+        assertTrue("tap 幅度应归一化在 ±1 内（防削波），实际峰值 $peak", peak <= 1.05f)
         // 过零法估频：应有约 700Hz 正弦（±80Hz 容差，覆盖抽取/滤波误差）
         var crossings = 0
         var prev = captured[0]

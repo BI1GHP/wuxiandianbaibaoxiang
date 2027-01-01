@@ -3,11 +3,16 @@ Copyright (C) 2026 BG4ICC
 
 本软件包含以下第三方组件：
 
-1. DeepCW 内核（模型与参考实现）
+1. DeepCW 神经网络模型（权重）
    https://github.com/e04/deepcw-engine
-   License: AGPL-3.0-only
-   本仓库 deepcw/ 目录下的 model.onnx、ednet.onnx、model.onnx.json 来自该项目；
-   dcwpre.js / dcwlm.js / dcwworker.js 为基于其参考实现的移植与扩展。
+   License: MIT License（Copyright (c) 2026 e04）
+   本目录 model.onnx、model.onnx.json 来自该项目。
+   上游另有可选的 ednet.onnx（影子纠错网络），本产品未集成、未随包分发。
+
+1b. 引擎移植脚本与 Worker
+   https://github.com/BI1GHP/cw-decoder-android
+   License: AGPL-3.0-only（Copyright (C) 2026 BG4ICC）
+   本目录 dcwpre.js / dcwlm.js / dcwworker.js 为该项目实现的移植与扩展。
 
 2. ONNX Runtime Web
    https://github.com/microsoft/onnxruntime
@@ -15,8 +20,8 @@ Copyright (C) 2026 BG4ICC
    本仓库 deepcw/ 目录下的 ort.wasm.min.js、ort-wasm-simd-threaded.mjs、
    ort-wasm-simd-threaded.wasm 来自该项目。
 
-3. 内嵌于 index.html 的 CWNET / KEYNET 权重（Base64 数据块）
-   为本项目作者 BG4ICC 自行训练的键控/纠错网络，随本仓库以 AGPL-3.0-only 发布。
+3. CWNET / KEYNET 键控/纠错网络权重（内嵌于 dcwlm.js）
+   为 CW AI Decoder for Android 作者 BG4ICC 训练，随该项目以 AGPL-3.0-only 发布。
 
 ---
 

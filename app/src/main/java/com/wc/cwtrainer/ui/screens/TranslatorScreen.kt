@@ -367,7 +367,13 @@ private fun SdrBlock(app: AppState, audioTab: Boolean, deepCw: DeepCwEngine) {
     }
 
     DisposableEffect(Unit) {
+        // DeepCW 初始化/运行期错误：自动摘除音频桥并切回传统引擎（与网页端行为一致）
+        deepCw.onEngineError = {
+            deepEngine = false
+            runCatching { active().setAudioSink(null) }
+        }
         onDispose {
+            deepCw.onEngineError = null
             usbDecoder.disconnect()
             tcpDecoder.disconnect()
             audioDecoder.disconnect()

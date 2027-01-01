@@ -47,7 +47,15 @@ class DeepCwEngine(context: Context) {
     @Volatile private var initialized = false
     @Volatile private var pendingSr = 0
     @Volatile private var pendingCfg: String? = null
-    @Volatile private var flushListener: (() -> Unit)? = null
+
+    /** 致命/运行期错误回调（主线程），UI 据此自动回退传统引擎 */
+    @Volatile var onEngineError: ((String) -> Unit)? = null
+
+    // flush 代次：支持多个尾段冲刷并发，超时兜底防止 Worker 无回执时卡死
+    private val flushLock = Any()
+    private val flushListeners = HashMap<Int, () -> Unit>()
+    private val flushTimeouts = HashMap<Int, Runnable>()
+    private var flushSeq = 0
 
     // PCM 累积缓冲（音频线程写入，主线程读走编码）
     private val pcmLock = Any()
@@ -141,6 +149,7 @@ class DeepCwEngine(context: Context) {
 
     /** 送入 Int16 单声道 PCM（任意线程）；内部累积到约 128ms 再编码发送 */
     fun feedShorts(samples: ShortArray, sr: Int) {
+        if (sr > 0) pendingSr = sr // 以实际流采样率为准（文件可能 44.1k/16k，SDR tap 非整 8k）
         synchronized(pcmLock) {
             var off = 0
             while (off < samples.size) {
@@ -157,7 +166,7 @@ class DeepCwEngine(context: Context) {
     /** 送入归一化 Float PCM（文件/SDR tap），转 Int16 后走同一通道 */
     fun feedFloats(samples: FloatArray, sr: Int) {
         val shorts = ShortArray(samples.size) { i ->
-            (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            (samples[i].coerceIn(-1f, 1f) * 32768f).toInt().coerceIn(-32768, 32767).toShort()
         }
         feedShorts(shorts, sr)
     }
@@ -179,11 +188,25 @@ class DeepCwEngine(context: Context) {
         }
     }
 
-    /** 冲刷尾段；onDone 在引擎 flushed 回执后回调（主线程） */
+    /** 冲刷尾段；onDone 在引擎 flushed 回执后（或 8s 超时）回调，始终在主线程 */
     fun flush(onDone: (() -> Unit)? = null) {
         main.post {
             synchronized(pcmLock) { flushLocked(pendingSr.ifZero(16000)) }
-            if (onDone != null) flushListener = onDone
+            var id = -1
+            if (onDone != null) {
+                synchronized(flushLock) {
+                    id = ++flushSeq
+                    flushListeners[id] = onDone
+                    val timeout = Runnable {
+                        synchronized(flushLock) {
+                            flushTimeouts.remove(id)
+                            flushListeners.remove(id)?.invoke()
+                        }
+                    }
+                    flushTimeouts[id] = timeout
+                    main.postDelayed(timeout, FLUSH_TIMEOUT_MS)
+                }
+            }
             webView.evaluateJavascript("DcwHost.flush();", null)
         }
     }
@@ -273,9 +296,13 @@ class DeepCwEngine(context: Context) {
         @JavascriptInterface
         fun onFlushed() {
             main.post {
-                val l = flushListener
-                flushListener = null
-                l?.invoke()
+                synchronized(flushLock) {
+                    // 取最早未完成的一次 flush（Worker 按序回执）
+                    val id = flushListeners.keys.sorted().firstOrNull() ?: return@post
+                    val cb = flushListeners.remove(id)
+                    flushTimeouts.remove(id)?.let { main.removeCallbacks(it) }
+                    cb?.invoke()
+                }
             }
         }
 
@@ -285,11 +312,14 @@ class DeepCwEngine(context: Context) {
                 val full = "$where: $msg"
                 error.value = full
                 if (where == "init") {
+                    // 允许用户再次选择 DeepCW 时重新加载模型（init 门控复位）
+                    initialized = false
                     state.value = "error"
-                    statusText.value = "DeepCW 不可用"
+                    statusText.value = "DeepCW 不可用，已回退传统引擎"
                 } else {
                     statusText.value = "DeepCW 错误：$full"
                 }
+                onEngineError?.invoke(full)
             }
         }
     }
@@ -297,5 +327,6 @@ class DeepCwEngine(context: Context) {
     companion object {
         // 约 128ms@16kHz；缓冲数组按双倍上限
         private const val ACCUM_SAMPLES = 2048
+        private const val FLUSH_TIMEOUT_MS = 8000L
     }
 }
