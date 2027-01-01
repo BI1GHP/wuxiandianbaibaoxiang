@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>CW 解码器 · 网页版</title>
-<link rel="stylesheet" href="cw.css?v=20270101b" />
+<link rel="stylesheet" href="cw.css?v=20270101c" />
 <link rel="stylesheet" href="/cw-sync/shared/bi1ghp-theme.css?v=20261231a" />
 </head>
 <body data-page="other">
@@ -21,16 +21,14 @@
   <!-- 输入连接 -->
   <section class="card">
     <div class="src-tabs" id="srcTabs" role="tablist">
-      <button type="button" class="src-tab" data-group="sdr" role="tab">SDR</button>
-      <button type="button" class="src-tab on" data-group="mic" role="tab">麦克风</button>
-      <button type="button" class="src-tab" data-group="file" role="tab">音频文件</button>
+      <button type="button" class="src-tab on" data-group="sdr" role="tab">SDR</button>
+      <a class="src-tab" href="cw-audio.html" style="text-decoration:none;text-align:center;display:flex;align-items:center;justify-content:center;">CW音频</a>
     </div>
 
     <div class="row between" style="margin-top:12px">
       <span class="label">输入源</span>
       <div class="chips" id="sourceChips">
-        <button class="chip on" data-src="mic" data-group="mic">麦克风 / 线路音频</button>
-        <button class="chip" data-src="tcp" data-group="sdr">rtl_tcp</button>
+        <button class="chip on" data-src="tcp" data-group="sdr">rtl_tcp</button>
       </div>
     </div>
 
@@ -201,8 +199,8 @@
     </div>
   </div>
 </div>
-<script src="deepcw-client.js?v=20270101b"></script>
-<script src="cw.js?v=20270101b"></script>
+<script src="deepcw-client.js?v=20270101c"></script>
+<script src="cw.js?v=20270101c"></script>
 <script src="/cw-sync/shared/site-nav.js?v=20261228d" defer></script>
 </body>
 </html>

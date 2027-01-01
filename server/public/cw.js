@@ -877,7 +877,7 @@
   };
 
   const state = {
-    mode: 'mic',        // mic | tcp | file
+    mode: 'tcp',        // tcp（SDR）；mic/file 入口已迁至 cw-audio.html 上游全套页
     decoder: 'deep',    // deep | legacy
     running: false,
     engine: null,
@@ -1761,7 +1761,7 @@
 
   setInterval(render, 80);
   // 初始标签与默认模式（麦克风）保持一致
-  applySourceGroup('mic');
+  applySourceGroup('sdr');
   syncUi();
   fitSpectrumCanvas();
   drawSpectrum();

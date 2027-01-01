@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.collectAsState
+import com.wc.cwtrainer.core.cwapp.CwAppHost
 import com.wc.cwtrainer.core.deepcw.DeepCwEngine
 import com.wc.cwtrainer.core.deepcw.MicCwSource
 import androidx.compose.ui.text.TextStyle
@@ -87,15 +88,26 @@ enum class TranslatorTab { SDR, AUDIO }
 fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(TranslatorTab.SDR) }
     val context = LocalContext.current
-    // DeepCW 推理引擎（隐藏 WebView 宿主，跨 SDR/音频标签共享，随页面释放）
+    // DeepCW 推理引擎（隐藏 WebView 宿主，SDR tap 用，随页面释放）
     val deepCw = remember { DeepCwEngine(context) }
+    // CW音频：上游 cw-decoder-android 全套页面宿主（麦克风解码/发送/反馈/设置）
+    val cwApp = remember { CwAppHost(context) }
+    val cwPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { }
 
     DisposableEffect(tab) {
         app.sidetone.stop()
+        if (tab == TranslatorTab.AUDIO && !cwApp.hasPermissions()) {
+            cwPermLauncher.launch(cwApp.requiredPermissions())
+        }
         onDispose { app.sidetone.stop() }
     }
     DisposableEffect(Unit) {
-        onDispose { deepCw.release() }
+        onDispose {
+            deepCw.release()
+            cwApp.release()
+        }
     }
 
     Column(Modifier.fillMaxSize().background(Bg)) {
@@ -116,14 +128,19 @@ fun TranslatorScreen(app: AppState, onBack: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             TabBtn("SDR", tab == TranslatorTab.SDR, Modifier.weight(1f)) { tab = TranslatorTab.SDR }
-            TabBtn("音频/麦克风", tab == TranslatorTab.AUDIO, Modifier.weight(1f)) { tab = TranslatorTab.AUDIO }
+            TabBtn("CW音频", tab == TranslatorTab.AUDIO, Modifier.weight(1f)) { tab = TranslatorTab.AUDIO }
         }
 
         Spacer(Modifier.height(10.dp))
 
         when (tab) {
             TranslatorTab.SDR -> SdrBlock(app, audioTab = false, deepCw = deepCw)
-            TranslatorTab.AUDIO -> SdrBlock(app, audioTab = true, deepCw = deepCw)
+            TranslatorTab.AUDIO -> Box(Modifier.fillMaxSize()) {
+                AndroidView(
+                    factory = { cwApp.webView },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }
