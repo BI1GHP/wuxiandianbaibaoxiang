@@ -44,3 +44,13 @@ gradle/wrapper/gradle-wrapper.jar
 # TRAE 本地工具目录（技能、文档、部署临时包），不入库
 .trae/
 .trae-html-share-packages/
+
+# 本地素材与临时工作目录（口音/小样音频、同步服务包、题库修复与预览等），不入库
+/SSB*.mp3
+/SSB*.wav
+/CW*.zip
+/deploy-log.txt
+/preview/
+/tikufix/
+/.uploads/
+/.pai/
